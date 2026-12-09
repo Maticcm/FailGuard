@@ -13,6 +13,7 @@ const recovering = mode === 'recover' || mode === 'recover-baseline'
 const expectedDeposit = mode === 'recover-baseline' ? !deposit : deposit
 const expectedDenial = {
   denied: 'Recovery fixture is closed',
+  'denied-readiness': 'Recovered checkpoint is not ready',
   'denied-direct': 'This server requires you to connect with Velocity.'
 }[mode]
 const effects = new Set([
@@ -65,8 +66,18 @@ function gated () {
   return clicked && (mode === 'hold' || (drainPermit && !fs.existsSync(drainPermit)))
 }
 
+function confirmClosedAdmission () {
+  if (mode !== 'denied-readiness' || failed) return false
+  if (!passed) {
+    passed = true
+    clearTimeout(deadline)
+    console.log('Connection closed before gameplay')
+  }
+  return true
+}
+
 client.on('error', error => {
-  if (error.code !== 'ECONNRESET' || !confirmKilledPrimary()) fail(error)
+  if (error.code !== 'ECONNRESET' || (!confirmKilledPrimary() && !confirmClosedAdmission())) fail(error)
 })
 client.on('packet', (packet, metadata) => {
   if (drains && clicked && effects.has(metadata.name)) {
@@ -77,16 +88,18 @@ client.on('packet', (packet, metadata) => {
       else if (!failed) console.log('Committed prefix received: ' + metadata.name)
     }
   }
-  if (expectedDenial && metadata.name === 'disconnect') {
+  if (expectedDenial && (metadata.name === 'disconnect' || metadata.name === 'kick_disconnect')) {
     rejectionSeen = JSON.stringify(packet).includes(expectedDenial)
   }
+  if (expectedDenial && metadata.name === 'login') fail(new Error('Denied connection reached gameplay'))
 })
 client.on('end', reason => {
-  if (expectedDenial && rejectionSeen) {
+  if (expectedDenial && rejectionSeen && !failed) {
     passed = true
     clearTimeout(deadline)
     console.log('Admission rejected: ' + expectedDenial)
   }
+  if (reason === 'socketClosed') confirmClosedAdmission()
   if (reason === 'socketClosed' || mode === 'prefix') confirmKilledPrimary()
   if (!passed) fail(new Error('Connection ended before transfer: ' + reason))
 })

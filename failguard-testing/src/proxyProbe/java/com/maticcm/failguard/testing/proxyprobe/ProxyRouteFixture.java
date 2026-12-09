@@ -3,6 +3,7 @@ package com.maticcm.failguard.testing.proxyprobe;
 import com.google.inject.Inject;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.RouteClosureStore;
+import com.maticcm.failguard.database.RouteReadinessStore;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
@@ -19,6 +20,8 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import net.kyori.adventure.text.Component;
 import org.mariadb.jdbc.MariaDbDataSource;
 import org.slf4j.Logger;
 
@@ -33,10 +36,13 @@ public final class ProxyRouteFixture {
     private final boolean acceptsClosedFrontend = Boolean.getBoolean("failguard.fixture.crashAfterDrain");
     private OwnershipStore ownership;
     private RouteClosureStore closures;
+    private RouteReadinessStore readiness;
     private PrivateKey closureKey;
     private String route = "primary";
     private Channel admitted;
     private boolean revoked;
+    private final AtomicBoolean polling = new AtomicBoolean();
+    private boolean failed;
 
     @Inject
     public ProxyRouteFixture(ProxyServer proxy, Logger logger) {
@@ -58,7 +64,12 @@ public final class ProxyRouteFixture {
             closureKey = (PrivateKey) credentials.getKey("local", password);
             ownership = new OwnershipStore(database);
             closures = new RouteClosureStore(database, proxySession, credentials.getCertificate("local").getPublicKey());
-            proxy.getScheduler().buildTask(this, this::poll).repeat(Duration.ofMillis(100)).schedule();
+            var standbyTrust = KeyStore.getInstance("PKCS12");
+            try (var input = Files.newInputStream(directory.resolve("standby-cert.p12"))) {
+                standbyTrust.load(input, password);
+            }
+            readiness = new RouteReadinessStore(database, proxySession, standbyTrust.getCertificate("peer").getPublicKey());
+            proxy.getScheduler().buildTask(this, this::poll).repeat(Duration.ofMillis(200)).schedule();
         } catch (Exception failure) {
             synchronized (this) {
                 route = null;
@@ -72,6 +83,10 @@ public final class ProxyRouteFixture {
         if (route == null || !(event.getPlayer() instanceof ConnectedPlayer player)
                 || !player.getUsername().equals("FailGuardProbe")) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
+            if (route == null) {
+                logger.info("M6_PROXY_READINESS_DENIED");
+                event.getPlayer().disconnect(Component.text("Recovered checkpoint is not ready"));
+            }
             return;
         }
         var channel = player.getConnection().getChannel();
@@ -84,17 +99,51 @@ public final class ProxyRouteFixture {
     }
 
     private void poll() {
-        if (Files.exists(directory.resolve("revoke-proxy-route"))) {
-            revoke();
+        if (!polling.compareAndSet(false, true)) {
+            return;
         }
-        if (Files.exists(directory.resolve("enable-standby-route"))) {
+        try {
+            if (Files.exists(directory.resolve("revoke-proxy-route"))) {
+                revoke();
+            }
+            if (!revoked || failed) {
+                return;
+            }
+            boolean eligible = readiness.current(stream).isPresent();
+            Channel stale = null;
             synchronized (this) {
-                if (revoked && route == null) {
+                if (eligible && route == null) {
                     route = "standby";
                     logger.info("M6_PROXY_STANDBY_ROUTE");
+                } else if (!eligible && "standby".equals(route)) {
+                    route = null;
+                    stale = admitted;
+                    admitted = null;
+                    failed = true;
                 }
             }
+            if (stale != null) {
+                stale.close();
+            }
+        } catch (SQLException failure) {
+            failClosed(failure);
+        } finally {
+            polling.set(false);
         }
+    }
+
+    private void failClosed(SQLException failure) {
+        Channel stale;
+        synchronized (this) {
+            route = null;
+            stale = admitted;
+            admitted = null;
+            failed = true;
+        }
+        if (stale != null) {
+            stale.close();
+        }
+        logger.error("M6_FIXTURE_FAILED checking signed standby readiness", failure);
     }
 
     private void revoke() {

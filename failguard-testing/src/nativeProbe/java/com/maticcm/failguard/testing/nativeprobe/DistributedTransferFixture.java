@@ -3,6 +3,7 @@ package com.maticcm.failguard.testing.nativeprobe;
 import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.RouteClosureStore;
+import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
 import com.maticcm.failguard.storage.StandbyPrepare;
@@ -82,6 +83,7 @@ final class DistributedTransferFixture implements Listener {
     private volatile boolean ready;
     private volatile CompoundTag recovered;
     private volatile OwnershipStore.Fence owner;
+    private RouteReadinessStore readiness;
     private ChestBlockEntity chest;
     private boolean clicked;
     private boolean baselineReady;
@@ -102,7 +104,8 @@ final class DistributedTransferFixture implements Listener {
             var database = database();
             try (var connection = database.getConnection(); var statement = connection.createStatement()) {
                 for (String migration : new String[] {
-                        "V001__ownership.sql", "V002__committed_ticks.sql", "V003__route_closures.sql"}) {
+                        "V001__ownership.sql", "V002__committed_ticks.sql", "V003__route_closures.sql",
+                        "V004__route_readiness.sql"}) {
                     try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream("/db/" + migration))) {
                         statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
                     }
@@ -130,8 +133,13 @@ final class DistributedTransferFixture implements Listener {
             var owners = new OwnershipStore(database());
             if (!standby) {
                 owner = owners.tryAcquire(stream, UUID.randomUUID(), 0, LEASE).orElseThrow();
-            } else if (owners.current(stream).filter(Objects.requireNonNull(owner)::equals).isEmpty()) {
-                throw new IllegalStateException("Standby lost recovery ownership before admission");
+            } else {
+                var expected = Objects.requireNonNull(owner);
+                boolean eligible = readiness == null ? owners.current(stream).filter(expected::equals).isPresent()
+                        : readiness.current(stream).filter(proof -> proof.owner().equals(expected)).isPresent();
+                if (!eligible) {
+                    throw new IllegalStateException("Standby lost recovery readiness before admission");
+                }
             }
         } catch (Exception failure) {
             event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, Component.text("Fixture admission denied"));
@@ -394,7 +402,8 @@ final class DistributedTransferFixture implements Listener {
             var proofKey = credentials.getCertificate("local").getPublicKey();
             var database = database();
             var commits = new CommitStore(database, proofKey);
-            var closures = proxySession == null ? null : new RouteClosureStore(database, UUID.fromString(proxySession),
+            UUID proxyIdentity = proxySession == null ? null : UUID.fromString(proxySession);
+            var closures = proxyIdentity == null ? null : new RouteClosureStore(database, proxyIdentity,
                     keys("proxy-cert").getCertificate("peer").getPublicKey());
             var target = new StandbyPrepare(journal, key);
             plugin.getLogger().info("M6_STANDBY_READY");
@@ -456,12 +465,30 @@ final class DistributedTransferFixture implements Listener {
                     if (rollbackFixture && (commits.head(stream) != 1 || replay.getFirst().tick() != 1)) {
                         throw new IllegalStateException("Recovery departed from the committed baseline");
                     }
-                    recovered = NbtIo.readCompressed(new ByteArrayInputStream(replay.getFirst().payload()),
+                    var checkpoint = replay.getFirst();
+                    recovered = NbtIo.readCompressed(new ByteArrayInputStream(checkpoint.payload()),
                             NbtAccounter.create(NBT_LIMIT));
                     stagePlayerFiles(recovered);
                     stageChest();
                     owner = acquired.get();
+                    if (proxyIdentity != null) {
+                        readiness = new RouteReadinessStore(database, proxyIdentity, proofKey);
+                        if ("proxy-fence".equals(boundary)) {
+                            plugin.getLogger().info("M6_STAGED_ADMISSION_CLOSED");
+                            awaitMarker("resume-readiness");
+                        }
+                    }
                     ready = true;
+                    if (readiness != null) {
+                        var proof = RouteReadinessStore.sign(owner, proxyIdentity, checkpoint, key);
+                        try {
+                            readiness.publish(proof);
+                        } catch (java.sql.SQLException failure) {
+                            if (!readiness.isCurrent(proof)) {
+                                throw failure;
+                            }
+                        }
+                    }
                     plugin.getLogger().info("M6_RECOVERY_READY");
                     return;
                 }
@@ -557,12 +584,18 @@ final class DistributedTransferFixture implements Listener {
         var player = UUID.fromString(snapshot.getCompound("state").orElseThrow().getString("player").orElseThrow());
         Files.createDirectories(playerData);
         Files.createDirectories(playerAdvancements);
+        var savedPlayer = snapshot.getCompound("playerData").orElseThrow();
+        var savedProgress = snapshot.getString("advancementFile").orElseThrow();
+        var dataFile = playerData.resolve(player + ".dat");
+        var advancementFile = playerAdvancements.resolve(player + ".json");
         for (int pass = 0; pass < 2; pass++) {
             // Admission is closed until both files and the live chest are installed.
-            NbtIo.writeCompressed(snapshot.getCompound("playerData").orElseThrow(),
-                    playerData.resolve(player + ".dat"));
-            Files.writeString(playerAdvancements.resolve(player + ".json"),
-                    snapshot.getString("advancementFile").orElseThrow());
+            NbtIo.writeCompressed(savedPlayer, dataFile);
+            Files.writeString(advancementFile, savedProgress);
+        }
+        if (!savedPlayer.equals(NbtIo.readCompressed(dataFile, NbtAccounter.create(NBT_LIMIT)))
+                || !savedProgress.equals(Files.readString(advancementFile))) {
+            throw new IllegalStateException("Staged native player files differ from the committed checkpoint");
         }
     }
 

@@ -43,7 +43,12 @@ final class DistributedTransferState {
     }
 
     static void restoreChest(net.minecraft.server.level.ServerLevel level, Container chest, CompoundTag tag) {
-        restore(chest, tag.getCompound("container").orElseThrow(), RegistryOps.create(NbtOps.INSTANCE, level.registryAccess()));
+        var expected = tag.getCompound("container").orElseThrow();
+        var ops = RegistryOps.create(NbtOps.INSTANCE, level.registryAccess());
+        restore(chest, expected, ops);
+        if (!expected.equals(capture(chest, ops))) {
+            throw new IllegalStateException("Staged chest differs from the committed checkpoint");
+        }
     }
 
     static void restoreCursor(ServerPlayer player, CompoundTag tag) {

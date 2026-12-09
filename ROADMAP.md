@@ -15,12 +15,12 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **6** partial · **7** experimental · **2** blocked · **54** not implemented
+**14/83** verified requirements · **6** partial · **8** experimental · **2** blocked · **53** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Core architecture and project foundation | 2/5 | 40.0% | 1 | 0 | 0 | 2 |
-| Paper and Velocity integration | 2/4 | 50.0% | 0 | 0 | 0 | 2 |
+| Paper and Velocity integration | 2/4 | 50.0% | 0 | 1 | 0 | 1 |
 | Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 3 | 0 | 1 |
 | Tick-accurate replication | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
 | Durable transaction journals | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
@@ -54,8 +54,8 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48371892917) passed the build, MariaDB and both connected-client lanes at `f831420`. Nine local MariaDB tests passed with signed readiness and release checks. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: Signed proxy closure now gates replacement ownership. Autonomous release authorization and readiness, partition and restart qualification, broader state coverage and protected writes after reconnect remain open.
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48371892917) passed all four lanes at `f831420`. Nine local MariaDB tests and all six proxy cases passed, including suppressed admission before signed readiness in both transfer directions. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: Signed closure and checkpoint readiness now gate replacement and routing in the fixture. Autonomous primary release, failure detection, partition and restart qualification, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -74,7 +74,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | [ ] | Backend admission and proxy routing fences | Enforce single-writer routing, safe degraded mode, proxy races and direct-backend restrictions. |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, signed readiness and direct-backend refusal before read-only recovery. Automatic failure detection and partition qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration
@@ -115,7 +115,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | DB-01 | [x] | Standalone transactional ownership admission | MariaDB 11.8.6 tests cover racing candidates, stale renewals and ownership readback. [Database ownership](docs/DATABASE_OWNERSHIP.md) |
-| DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | Real MariaDB tests cover signed closure, checkpoint readiness and release permission for an exact live commit. The Velocity fixture publishes signed closure for guarded Paper promotion. Readiness and release integration and production provisioning remain open. [Evidence](docs/DATABASE_OWNERSHIP.md) |
+| DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | Real MariaDB tests cover closure, readiness and exact release permission. Both hosts consume closure and readiness in the connected recovery fixture. Release integration and production provisioning remain open. [Evidence](docs/DATABASE_OWNERSHIP.md) |
 | DB-03 | [ ] | Schema migration, pooled connections and outage policy | Isolate DDL and operational grants. Test deadlines, fail-closed retries, restore/rollback and compatible migrations. |
 
 ## Player inventory and entity synchronization

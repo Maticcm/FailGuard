@@ -150,7 +150,7 @@ def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding
         f'bind = "127.0.0.1:{port}"\nonline-mode = false\nforce-key-authentication = false\n'
         'config-version = "2.9"\nplayer-info-forwarding-mode = "modern"\nforwarding-secret-file = "forwarding.secret"\n'
         f'[servers]\nprimary = "127.0.0.1:{primary_port}"\nstandby = "127.0.0.1:{standby_port}"\n'
-        'try = ["primary"]\n[forced-hosts]\n', encoding="ascii")
+        'try = ["primary"]\n[forced-hosts]\n[advanced]\nlogin-ratelimit = 0\n', encoding="ascii")
     log = work / "velocity.log"
     command = [java, "-Xms128m", "-Xmx512m", *properties,
                f"-Dfailguard.fixture.crashAfterDrain={str(drain).lower()}", "-jar", str(velocity)]
@@ -302,11 +302,15 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         if not drain:
             run(client_command(client, primary_port, direction, "denied-direct"),
                 case, 35, case / "direct-primary-client.log")
+            wait_for_start(standby, standby_log, "M6_STAGED_ADMISSION_CLOSED")
+            run(client_command(client, port, direction, "denied-readiness"),
+                case, 10, case / "readiness-denial-client.log")
+            wait_for_log(proxy, proxy_log, "M6_PROXY_READINESS_DENIED")
+            (case / "resume-readiness").touch(exist_ok=False)
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
         if not drain:
             (case / "retry-stale-drain").touch(exist_ok=False)
             wait_for_start(primary, primary_log, "M6_REVOKED_DRAIN_REJECTED oldEpoch=1 currentEpoch=2")
-        (case / "enable-standby-route").touch(exist_ok=False)
         wait_for_log(proxy, proxy_log, "M6_PROXY_STANDBY_ROUTE")
         run(client_command(client, port, direction, "recover", item), case, 35, case / "standby-client.log")
         wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
