@@ -1,0 +1,9 @@
+# Database ownership dependency
+
+The standalone database module starts M4 with a versioned InnoDB ownership table and a JDBC store. A row is provisioned explicitly for each stream. A process creates a fresh session UUID. Acquisition compares the candidate's previously observed epoch and increments it only if the existing lease is vacant or expired. Renewal checks both the exact epoch and session. The store locks the stream's row in a transaction and samples UTC time in a separate statement after lock acquisition so lock wait time cannot extend a stale decision.
+
+A SQLException during or after commit is an ambiguous outcome. Use a fresh connection to the authoritative database and compare the expected epoch and unique session UUID through serialized readback. A missing current lease permits no protected effect. Database availability, time stability, durable SQL configuration and independent fences at egress and other mutation sinks remain safety dependencies. The positive test of response ambiguity delegates a real SQL commit and then injects a JDBC exception. It does not simulate a network partition.
+
+The current implementation handles ownership admission and renewal only. Still required are receipt identity binding, a protected commit and head update serialized against the same ownership row, authenticated routing, DB outage policy, migration runner, and integration into the plugin runtime.
+
+For isolated Windows testing use a verified portable MariaDB archive and run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/mariadb-ownership-smoke.ps1 -MariaDbHome <extracted-directory>`. The helper starts its own loopback MariaDB process and schema. On other platforms start a disposable MariaDB fixture, set the three `FAILGUARD_TEST_MARIADB_*` environment variables, and run `./gradlew :failguard-database:mariadbTest`.

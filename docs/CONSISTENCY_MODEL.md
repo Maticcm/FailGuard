@@ -33,3 +33,6 @@ stateDiagram-v2
 | Database unavailable or rolled back | Stop protected decisions and routing; a restored DB needs explicit lineage reconciliation |
 
 Pin prepared payloads until the decision can no longer commit or an independently recoverable checkpoint supersedes them. A timeout alone cannot release a pin. Restore and replay must operate on isolated generations so a crash halfway through applying after-images cannot expose partial state. A newer head or different deployment identity invalidates readiness. Model lease expiry during locks and safety during clock jumps, pauses, partitions, and stale buffered release before implementing a production serving fence.
+
+
+The local journal and database ownership admission now have standalone tests. Neither is attached to plugin egress. A row-based ownership token and a locally forced journal record must be correlated with an authoritative commit marker and independent serving fence before any protected release.

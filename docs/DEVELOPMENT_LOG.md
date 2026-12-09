@@ -17,3 +17,6 @@
 
 
 - M2: Ran the native transfer experiment on fresh stock Paper processes for both directions and verified two destination applications each. The embedded gate held two native slot messages through a forced file write. A negative fixture with the normal slot listener rejected ClientboundRecipeBookAddPacket before release. Recorded cold capture times, allocations and force timing in NATIVE_TRANSFER_EXPERIMENT.md. A live client and full operation closure are still open.
+
+
+- M4: Implemented JDBC ownership acquisition, fenced renewal and serialized readback with an InnoDB ownership table. Two integration tests passed on MariaDB 11.8.6 with Connector/J 3.5.7. They exercised a real acquisition race, expiry, stale epochs and an injected post-commit response failure. Commit-marker coordination and distributed serving fences remain open.

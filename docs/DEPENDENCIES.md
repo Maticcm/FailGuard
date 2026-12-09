@@ -12,3 +12,6 @@ No runtime libraries are shaded in the foundation. Candidate Connector/J, Hikari
 
 
 Bouncy Castle bcprov-jdk18on 1.87 supplies BLAKE3 to the standalone storage module. Its published license and notices will need to accompany any future plugin packaging. It is not currently bundled in a plugin JAR.
+
+
+MariaDB Connector/J 3.5.7 is pinned for the database integration fixture. It is not currently bundled in a plugin JAR.

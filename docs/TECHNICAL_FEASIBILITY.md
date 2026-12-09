@@ -48,3 +48,6 @@ Paper 26.3 build 273 (source f9a9898347343ac23a52f51fa1ac31180b560177) loaded bo
 ## Native transfer follow-up
 
 Stock Paper 26.3 build 273 round-tripped the bounded native single-chest transfer in both directions. The normal native slot listener emitted a recipe-book update, which the fixture rejected. The positive fixture isolates the menu synchronizer, uses an embedded channel, and holds slot updates until a forced local file receipt. A connected client, distributed commit, authoritative fencing and live activation remain open. See [the experiment](NATIVE_TRANSFER_EXPERIMENT.md) and [compatibility matrix](COMPATIBILITY.md).
+
+
+MariaDB ownership admission and epoch monotonicity were demonstrated on the isolated 11.8.6 fixture. Acquisition raced across separate JDBC connections. The JDBC fault test injected a lost response after a real commit and resolved the outcome through serialized readback. The server-side gameplay fences and commit coordination remain unqualified.

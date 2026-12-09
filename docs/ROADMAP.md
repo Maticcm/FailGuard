@@ -6,7 +6,7 @@
 | M1 Foundation | M0 | Verified locally | Wrapper, tests, two JARs, CI and observed stock-server startup where available |
 | M2 Feasibility | M1 | Bounded transfer verified, live client open | Reproducible tick/capture/restore/egress experiments and explicit gaps |
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
-| M4 Database | M3 | Planned | Real MariaDB race, stale epoch and ambiguous commit tests pass |
+| M4 Database | M3 | Ownership verified locally, commit coordination open | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | Planned | Authenticated bounded streams, resume and durable receipt tests |
 | M6 First protected operation | M2–M5 | Research gate | Real gameplay operation survives abrupt crash with exact replay evidence |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |

@@ -1,0 +1,172 @@
+package com.maticcm.failguard.database;
+
+import java.nio.ByteBuffer;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import javax.sql.DataSource;
+
+/** Database-side authority. A successful response is not a fence for external sinks. */
+public final class OwnershipStore {
+    private static final String LOCK = """
+            SELECT ownership_epoch FROM failguard_ownership_v1 WHERE stream_id = ? FOR UPDATE
+            """;
+    private static final String ACQUIRE = """
+            UPDATE failguard_ownership_v1
+            SET owner_session = ?, ownership_epoch = ownership_epoch + 1,
+                lease_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? MICROSECOND)
+            WHERE stream_id = ? AND (lease_until IS NULL OR lease_until <= UTC_TIMESTAMP(6))
+            """;
+    private static final String RENEW = """
+            UPDATE failguard_ownership_v1 SET lease_until = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL ? MICROSECOND)
+            WHERE stream_id = ? AND owner_session = ? AND ownership_epoch = ?
+                AND lease_until > UTC_TIMESTAMP(6)
+            """;
+    private static final String CURRENT = """
+            SELECT owner_session, ownership_epoch FROM failguard_ownership_v1
+            WHERE stream_id = ? AND lease_until > UTC_TIMESTAMP(6)
+            """;
+    private static final int TIMEOUT_SECONDS = 5;
+
+    public record Fence(UUID stream, UUID session, long epoch) {
+        public Fence {
+            Objects.requireNonNull(stream);
+            Objects.requireNonNull(session);
+            if (epoch <= 0) {
+                throw new IllegalArgumentException("Expected a positive ownership epoch");
+            }
+        }
+    }
+
+    private final DataSource source;
+
+    public OwnershipStore(DataSource source) {
+        this.source = Objects.requireNonNull(source);
+    }
+
+    /** expectedEpoch binds an acquisition to the prepared candidate's observed ownership generation. */
+    public Optional<Fence> tryAcquire(UUID stream, UUID session, long expectedEpoch, Duration ttl)
+            throws SQLException {
+        long micros = leaseMicros(ttl);
+        byte[] streamBytes = id(stream);
+        byte[] sessionBytes = id(session);
+        return inTransaction(connection -> {
+            long actualEpoch = lockEpoch(connection, streamBytes);
+            if (expectedEpoch != actualEpoch) {
+                return Optional.empty();
+            }
+            if (actualEpoch == Long.MAX_VALUE) {
+                throw new SQLException("Ownership epoch exhausted");
+            }
+            try (var acquire = statement(connection, ACQUIRE)) {
+                acquire.setBytes(1, sessionBytes);
+                acquire.setLong(2, micros);
+                acquire.setBytes(3, streamBytes);
+                return acquire.executeUpdate() == 1
+                        ? Optional.of(new Fence(stream, session, actualEpoch + 1)) : Optional.empty();
+            }
+        });
+    }
+
+    public boolean renew(Fence fence, Duration ttl) throws SQLException {
+        long micros = leaseMicros(ttl);
+        byte[] stream = id(fence.stream());
+        return inTransaction(connection -> {
+            if (lockEpoch(connection, stream) != fence.epoch()) {
+                return false;
+            }
+            try (var renew = statement(connection, RENEW)) {
+                renew.setLong(1, micros);
+                renew.setBytes(2, stream);
+                renew.setBytes(3, id(fence.session()));
+                renew.setLong(4, fence.epoch());
+                return renew.executeUpdate() == 1;
+            }
+        });
+    }
+
+    /** Serializes with acquisitions and renewals for readback after an ambiguous response. */
+    public Optional<Fence> current(UUID stream) throws SQLException {
+        byte[] streamBytes = id(stream);
+        return inTransaction(connection -> {
+            lockEpoch(connection, streamBytes);
+            try (var select = statement(connection, CURRENT)) {
+                select.setBytes(1, streamBytes);
+                try (var rows = select.executeQuery()) {
+                    if (!rows.next()) {
+                        return Optional.empty();
+                    }
+                    var session = ByteBuffer.wrap(rows.getBytes(1));
+                    return Optional.of(new Fence(stream, new UUID(session.getLong(), session.getLong()),
+                            rows.getLong(2)));
+                }
+            }
+        });
+    }
+
+    private static long lockEpoch(Connection connection, byte[] stream) throws SQLException {
+        // Sample database time in a separate statement after acquiring the row lock.
+        try (var lock = statement(connection, LOCK)) {
+            lock.setBytes(1, stream);
+            try (var row = lock.executeQuery()) {
+                if (!row.next()) {
+                    throw new SQLException("Ownership stream is not provisioned");
+                }
+                return row.getLong(1);
+            }
+        }
+    }
+
+    private static PreparedStatement statement(Connection connection, String sql) throws SQLException {
+        PreparedStatement statement = connection.prepareStatement(sql);
+        try {
+            statement.setQueryTimeout(TIMEOUT_SECONDS);
+            return statement;
+        } catch (SQLException failure) {
+            try {
+                statement.close();
+            } catch (SQLException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private static long leaseMicros(Duration ttl) {
+        if (ttl.compareTo(Duration.ofMillis(1)) < 0 || ttl.compareTo(Duration.ofMinutes(1)) > 0) {
+            throw new IllegalArgumentException("Lease duration must be from 1 ms to 1 minute");
+        }
+        return ttl.toNanos() / 1000;
+    }
+
+    private static byte[] id(UUID uuid) {
+        return ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits())
+                .putLong(uuid.getLeastSignificantBits()).array();
+    }
+
+    private interface Transaction<T> {
+        T run(Connection connection) throws SQLException;
+    }
+
+    private <T> T inTransaction(Transaction<T> transaction) throws SQLException {
+        try (var connection = source.getConnection()) {
+            connection.setAutoCommit(false);
+            try {
+                T result = transaction.run(connection);
+                connection.commit();
+                return result;
+            } catch (SQLException | RuntimeException error) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackError) {
+                    error.addSuppressed(rollbackError);
+                }
+                throw error;
+            }
+        }
+    }
+}
