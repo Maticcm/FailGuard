@@ -1,5 +1,11 @@
 # Database ownership dependency
 
+## Signed route closure
+
+The guarded acquisition path accepts a closure only for the previous stream, epoch, backend owner session and expected Velocity process session. The proxy signs these fields with its pinned Ed25519 key after it closes the old frontend. MariaDB stores the proof in `V003__route_closures.sql`. The publishing transaction locks the recorded owner row and rejects stale or conflicting records. The acquisition takes that same row lock, verifies the proof, and then checks lease expiry before advancing the epoch. A closure receipt never grants authority through a live SQL lease.
+
+The isolated MariaDB tests cover missing proofs after lease expiry, wrong signing keys and process sessions, a valid proof with a live lease, stale publication, duplicate publication and readback after an ambiguous commit. Binding the proxy signing operation to connection teardown is a separate integration gate. Callers granting a production route must use guarded acquisition for replacement. The earlier lease-only API remains available for initial enrollment and tests scoped to database authority.
+
 The standalone database module starts M4 with a versioned InnoDB ownership table and a JDBC store. A row is provisioned explicitly for each stream. A process creates a fresh session UUID. Acquisition compares the candidate's previously observed epoch and increments it only if the existing lease is vacant or expired. Renewal checks both the exact epoch and session. The store locks the stream's row in a transaction and samples UTC time in a separate statement after lock acquisition so lock wait time cannot extend a stale decision.
 
 A SQLException during or after commit is an ambiguous outcome. Use a fresh connection to the authoritative database and compare the expected epoch and unique session UUID through serialized readback. A missing current lease permits no protected effect. Database availability, time stability, durable SQL configuration and independent fences at egress and other mutation sinks remain safety dependencies. The positive test of response ambiguity delegates a real SQL commit and then injects a JDBC exception. It does not simulate a network partition.

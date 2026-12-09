@@ -46,11 +46,61 @@ class MariaDbOwnershipTest {
             try (var commits = getClass().getResourceAsStream("/db/V002__committed_ticks.sql")) {
                 sql.execute(new String(Objects.requireNonNull(commits).readAllBytes(), StandardCharsets.UTF_8));
             }
+            try (var closures = getClass().getResourceAsStream("/db/V003__route_closures.sql")) {
+                sql.execute(new String(Objects.requireNonNull(closures).readAllBytes(), StandardCharsets.UTF_8));
+            }
             try (var provision = conn.prepareStatement("INSERT INTO failguard_ownership_v1 (stream_id) VALUES (?)")) {
                 provision.setBytes(1, streamBytes());
                 assertEquals(1, provision.executeUpdate());
             }
         }
+    }
+
+    @Test
+    void protectedAcquisitionRequiresTheExactProxyClosureEvenAfterLeaseExpiry() throws Exception {
+        var generator = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var trusted = generator.generateKeyPair();
+        var other = generator.generateKeyPair();
+        var proxy = UUID.randomUUID();
+        var replacement = UUID.randomUUID();
+        var owner = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var routes = new RouteClosureStore(source, proxy, trusted.getPublic());
+        var proof = RouteClosureStore.sign(owner, proxy, trusted.getPrivate());
+        var unknownOwner = new OwnershipStore.Fence(stream, UUID.randomUUID(), owner.epoch());
+        assertThrows(IllegalStateException.class,
+                () -> routes.publish(RouteClosureStore.sign(unknownOwner, proxy, trusted.getPrivate())));
+        assertThrows(IllegalArgumentException.class,
+                () -> routes.publish(RouteClosureStore.sign(owner, proxy, other.getPrivate())));
+        assertThrows(IllegalArgumentException.class,
+                () -> routes.publish(RouteClosureStore.sign(owner, UUID.randomUUID(), trusted.getPrivate())));
+        assertFalse(routes.isClosed(stream, 1));
+        expire();
+        assertTrue(routes.tryAcquireAfterClose(stream, replacement, 1, TTL).isEmpty());
+
+        var faulty = new RouteClosureStore(withLostCommitResponse(source), proxy, trusted.getPublic());
+        assertThrows(SQLException.class, () -> faulty.publish(proof));
+        assertTrue(routes.isClosed(stream, 1));
+        routes.publish(proof);
+        var wrongKey = new RouteClosureStore(source, proxy, other.getPublic());
+        var wrongSession = new RouteClosureStore(source, UUID.randomUUID(), trusted.getPublic());
+        assertTrue(wrongKey.tryAcquireAfterClose(stream, replacement, 1, TTL).isEmpty());
+        assertTrue(wrongSession.tryAcquireAfterClose(stream, replacement, 1, TTL).isEmpty());
+        assertEquals(new OwnershipStore.Fence(stream, replacement, 2),
+                routes.tryAcquireAfterClose(stream, replacement, 1, TTL).orElseThrow());
+        assertFalse(routes.isClosed(stream, 1));
+        assertThrows(IllegalStateException.class, () -> routes.publish(proof));
+    }
+
+    @Test
+    void closureDoesNotBypassTheOldLease() throws Exception {
+        var key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var proxy = UUID.randomUUID();
+        var owner = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var routes = new RouteClosureStore(source, proxy, key.getPublic());
+        routes.publish(RouteClosureStore.sign(owner, proxy, key.getPrivate()));
+        assertTrue(routes.isClosed(stream, 1));
+        assertTrue(routes.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+        assertEquals(owner, store.current(stream).orElseThrow());
     }
 
     private static String requiredFixtureEnv(String key) {

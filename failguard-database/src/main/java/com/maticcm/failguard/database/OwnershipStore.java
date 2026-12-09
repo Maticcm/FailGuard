@@ -30,6 +30,9 @@ public final class OwnershipStore {
             SELECT owner_session, ownership_epoch FROM failguard_ownership_v1
             WHERE stream_id = ? AND lease_until > UTC_TIMESTAMP(6)
             """;
+    private static final String RECORDED_SESSION = """
+            SELECT owner_session FROM failguard_ownership_v1 WHERE stream_id = ?
+            """;
     private static final int TIMEOUT_SECONDS = 5;
 
     public record Fence(UUID stream, UUID session, long epoch) {
@@ -51,12 +54,17 @@ public final class OwnershipStore {
     /** expectedEpoch binds an acquisition to the prepared candidate's observed ownership generation. */
     public Optional<Fence> tryAcquire(UUID stream, UUID session, long expectedEpoch, Duration ttl)
             throws SQLException {
+        return tryAcquire(stream, session, expectedEpoch, ttl, ignored -> true);
+    }
+
+    Optional<Fence> tryAcquire(UUID stream, UUID session, long expectedEpoch, Duration ttl,
+                               Transaction<Boolean> guard) throws SQLException {
         long micros = leaseMicros(ttl);
         byte[] streamBytes = id(stream);
         byte[] sessionBytes = id(session);
         return inTransaction(connection -> {
             long actualEpoch = lockEpoch(connection, streamBytes);
-            if (expectedEpoch != actualEpoch) {
+            if (expectedEpoch != actualEpoch || !guard.run(connection)) {
                 return Optional.empty();
             }
             if (actualEpoch == Long.MAX_VALUE) {
@@ -70,6 +78,15 @@ public final class OwnershipStore {
                         ? Optional.of(new Fence(stream, session, actualEpoch + 1)) : Optional.empty();
             }
         });
+    }
+
+    static boolean hasRecordedOwner(Connection connection, Fence expected) throws SQLException {
+        try (var select = statement(connection, RECORDED_SESSION)) {
+            select.setBytes(1, id(expected.stream()));
+            try (var rows = select.executeQuery()) {
+                return rows.next() && java.util.Arrays.equals(rows.getBytes(1), id(expected.session()));
+            }
+        }
     }
 
     public boolean renew(Fence fence, Duration ttl) throws SQLException {

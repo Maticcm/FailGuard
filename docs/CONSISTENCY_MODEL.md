@@ -57,3 +57,5 @@ The experimental drain keeps writes parked until the signed prepare and MariaDB 
 A parked batch can be committed and still be ineligible for delivery. The supervised live route case revokes epoch 1's route, lets the verified standby acquire epoch 2, and then resumes the old primary at the normal drain guard. The already committed batch remains recoverable through the successor. The old connection stays closed.
 
 The authenticated prepare receiver invokes its journal handler only after the complete body passes framing and mutation decoding. The connected fixture tests both an authenticated frame with a truncated body and a valid request parked before the journal handler appends. Neither leaves a pending gameplay record or authorizes admission.
+
+The signed route closure store verifies the source owner and expected proxy session under the ownership row lock. Guarded acquisition requires both that proof and an expired lease. A live proxy must publish the receipt only after withdrawing the old route and completing the frontend close. Credential rotation and proxy restart behavior still require qualification.

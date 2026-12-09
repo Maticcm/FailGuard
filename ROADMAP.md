@@ -54,7 +54,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48301396196) passed the build, 4 real MariaDB tests and the then-current 16 connected distributed and proxy cases. Both local transfer directions subsequently passed late-drain rejection, crashes during and after drain, and two inbound interruption cases before journal preparation. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48301396196) passed the build, 4 real MariaDB tests and the then-current 16 connected cases. All 6 local MariaDB tests now pass, including signed closure checks. The local client fixtures also verified late-drain rejection, crashes during and after drain, and two interruption cases before durability in both directions. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: The fixture can drain and revoke routes under test coordination. Authenticated epoch-bound release and revocation during partitions, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -115,7 +115,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | DB-01 | [x] | Standalone transactional ownership admission | MariaDB 11.8.6 tests cover racing candidates, stale renewals and ownership readback. [Database ownership](docs/DATABASE_OWNERSHIP.md) |
-| DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | Standalone fenced marker and ownership SQL pass on MariaDB 11.8.6. Runtime wiring, provisioning and safe activation remain open. |
+| DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | Real MariaDB tests pass for commit markers, fenced recovery and replacement conditioned on a signed proxy closure. Runtime proof issuance, provisioning and safe activation remain open. [Evidence](docs/DATABASE_OWNERSHIP.md) |
 | DB-03 | [ ] | Schema migration, pooled connections and outage policy | Isolate DDL and operational grants. Test deadlines, fail-closed retries, restore/rollback and compatible migrations. |
 
 ## Player inventory and entity synchronization
