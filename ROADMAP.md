@@ -15,7 +15,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **6** partial · **5** experimental · **3** blocked · **55** not implemented
+**14/83** verified requirements · **6** partial · **6** experimental · **2** blocked · **55** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -24,7 +24,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 3 | 0 | 1 |
 | Tick-accurate replication | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
 | Durable transaction journals | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
-| Distributed commit protocol | 1/3 | 33.3% | 1 | 0 | 1 | 0 |
+| Distributed commit protocol | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Player inventory and entity synchronization | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
 | World, chunk and region synchronization | 0/4 | 0.0% | 0 | 0 | 0 | 4 |
@@ -53,9 +53,9 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 ## Current verification
 
 - **Current development phase**: Integration research and replication foundations
-- **Current engineering milestone**: M4–M6, fenced commit coordination and the first connected-client transaction
-- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 4 MariaDB 11.8.6 integration tests passed, including TLS prepare, ambiguous commit readback and fenced journal recovery; 5 native Paper fixture runs and both connected chest transfers passed. [Linux MariaDB and Paper CI](https://github.com/Maticcm/FailGuard/actions/runs/48277548493) passed. Detached progression replay and warmed capture benchmarks passed in both directions. [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: Connected-client transfers work on one Paper server. Distributed gameplay recovery still requires progression-aware gated release, an independent serving fence and restore-before-reconnect verification.
+- **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
+- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 4 MariaDB 11.8.6 integration tests passed, including TLS prepare, ambiguous commit readback and fenced journal recovery; 5 native Paper fixture runs and both connected chest transfers passed. [Linux MariaDB and Paper CI](https://github.com/Maticcm/FailGuard/actions/runs/48277548493) passed. Detached progression replay and warmed capture benchmarks passed. Six two-Paper crash cases passed across both directions, including held primary output, committed reconnect and rejection of uncommitted images. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: The two-Paper crash fixture has a process-death fence. Live primary packet drain, route revocation during a partition, and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -107,7 +107,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | COMMIT-01 | [x] | Standalone authenticated prepare and MariaDB marker | Local integration passes mutual TLS, receipt binding, forced prepare, ambiguous COMMIT readback and replay. [Database evidence](docs/DATABASE_OWNERSHIP.md) |
-| COMMIT-02 | 🔴 | Complete distributed gameplay commit | Needs end-to-end admission, durable receipt, fenced release, crash matrix and client-visible recovery proof. |
+| COMMIT-02 | 🧪 | Complete distributed gameplay commit | The connected crash fixture holds primary output through signed standby prepare and SQL commit, then stages recovery before reconnect. Independent live serving fencing and ordered primary drain remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | COMMIT-03 | 🟡 | Checkpoint reconciliation and receipt key lifecycle | Detached recovery verifies the journal against the SQL head and resolves older prepares. Plugin application, pinned snapshots and peer-key rotation remain open. [Evidence](docs/CONSISTENCY_MODEL.md) |
 
 ## MariaDB integration and ownership fencing
@@ -267,7 +267,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills and synthetic stock-server snapshots run. Connected gameplay and full cluster crash stages remain open. |
-| TEST-03 | 🟡 | Connected client and automated distributed chaos | A pinned client exercises both transfers on stock Paper. The automated dual-Paper, MariaDB and Velocity crash matrix and recovery oracles remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| TEST-03 | 🟡 | Connected client and automated distributed chaos | A pinned client drives the two-Paper and MariaDB crash fixture. The full fault matrix, Velocity routing and mid-drain checks remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | TEST-04 | 🟡 | Scheduled qualification and release automation | Linux hosted MariaDB and connected Paper jobs passed and published reports, logs and development JARs. [CI run](https://github.com/Maticcm/FailGuard/actions/runs/48276489715). Long chaos, security, benchmarks and release checks remain open. |
 
 ## Documentation and deployment

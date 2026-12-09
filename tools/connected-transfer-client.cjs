@@ -1,6 +1,8 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const [moduleDirectory, port, direction] = process.argv.slice(2)
+const [moduleDirectory, port, direction, mode = 'trace', itemPath] = process.argv.slice(2)
+const fs = require('node:fs')
+const v8 = require('node:v8')
 const protocol = require(path.resolve(moduleDirectory))
 const deposit = direction === 'deposit'
 const client = protocol.createClient({
@@ -19,6 +21,9 @@ let sourceItem
 let recipeUpdates = 0
 let advancementUpdates = 0
 let items
+let initialMenu
+let initialInventoryVerified = false
+let rejectionSeen = false
 const deadline = setTimeout(() => fail(new Error('Connected transfer timed out')), 20000)
 
 function fail (error) {
@@ -30,8 +35,31 @@ function fail (error) {
   client.end()
 }
 
-client.on('error', fail)
+function confirmKilledPrimary () {
+  if (mode !== 'hold' || !clicked || failed) return false
+  if (!passed) {
+    passed = true
+    clearTimeout(deadline)
+    console.log('Primary connection terminated with effects held')
+  }
+  return true
+}
+
+client.on('error', error => {
+  if (error.code !== 'ECONNRESET' || !confirmKilledPrimary()) fail(error)
+})
+client.on('packet', (packet, metadata) => {
+  if (mode === 'denied' && metadata.name === 'disconnect') {
+    rejectionSeen = JSON.stringify(packet).includes('Recovery fixture is closed')
+  }
+})
 client.on('end', reason => {
+  if (mode === 'denied' && rejectionSeen) {
+    passed = true
+    clearTimeout(deadline)
+    console.log('Standby rejected admission without a committed checkpoint')
+  }
+  if (reason === 'socketClosed') confirmKilledPrimary()
   if (!passed) fail(new Error('Connection ended before transfer: ' + reason))
 })
 client.on('position', packet => {
@@ -41,26 +69,70 @@ client.on('position', packet => {
   })
 })
 client.on('open_window', packet => { windowId = packet.windowId })
-client.on('recipe_book_add', () => { if (clicked) recipeUpdates++ })
-client.on('advancements', () => { if (clicked) advancementUpdates++ })
+client.on('recipe_book_add', () => {
+  if (mode === 'hold' && clicked) fail(new Error('Primary leaked a recipe update'))
+  if (clicked || mode === 'recover') recipeUpdates++
+})
+client.on('advancements', () => {
+  if (mode === 'hold' && clicked) fail(new Error('Primary leaked an advancement update'))
+  if (clicked || mode === 'recover') advancementUpdates++
+})
+for (const packet of ['set_cursor_item', 'set_player_inventory', 'held_item_slot']) {
+  client.on(packet, () => {
+    if (mode === 'hold' && clicked) fail(new Error('Primary leaked ' + packet))
+  })
+}
 client.on('window_items', packet => {
+  if (mode === 'hold' && clicked) {
+    fail(new Error('Primary leaked a full menu update'))
+    return
+  }
+  if (mode === 'recover' && packet.windowId === 0 && !initialInventoryVerified) {
+    const expected = v8.deserialize(fs.readFileSync(itemPath))
+    const inventory = packet.items.filter(item => item?.itemCount > 0)
+    assert.deepEqual(inventory, deposit ? [] : [expected])
+    initialInventoryVerified = true
+  }
   if (windowId === undefined || packet.windowId !== windowId) return
   items = packet.items
+  if (mode === 'recover') {
+    sourceItem = v8.deserialize(fs.readFileSync(itemPath))
+    assert.equal(packet.carriedItem.itemCount, 0)
+    check()
+    return
+  }
   if (clicked) {
     check()
     return
   }
+  initialMenu = packet
+  if (mode !== 'hold') sendClick()
+})
+client.on('system_chat', packet => {
+  if (mode === 'hold' && JSON.stringify(packet).includes('FAILGUARD_INPUT_READY')) {
+    assert.ok(initialMenu, 'fixture signal arrived before the menu baseline')
+    sendClick()
+  }
+})
+
+function sendClick () {
+  assert.equal(clicked, false)
   const input = deposit ? 27 : 0
   assert.equal(items[input].itemCount, 7)
   assert.ok(items[input].components.length, 'expected a custom item component')
   sourceItem = items[input]
   clicked = true
+  if (mode === 'hold') fs.writeFileSync(itemPath, v8.serialize(sourceItem))
   client.write('window_click', {
-    windowId, stateId: packet.stateId, slot: input, mouseButton: 0, mode: 1,
+    windowId, stateId: initialMenu.stateId, slot: input, mouseButton: 0, mode: 1,
     changedSlots: [], cursorItem: undefined
   })
-})
+}
 client.on('set_slot', packet => {
+  if (mode === 'hold' && clicked) {
+    fail(new Error('Primary leaked a menu slot update'))
+    return
+  }
   if (clicked && packet.windowId === windowId && items) {
     items[packet.slot] = packet.item
     check()
@@ -75,6 +147,11 @@ function check () {
   const destination = deposit ? items.slice(0, 27) : items.slice(27)
   assert.deepEqual(destination.find(item => item.itemCount === 7), sourceItem)
   settle = setTimeout(() => {
+    if (failed) return
+    if (mode === 'recover' && !initialInventoryVerified) {
+      fail(new Error('Standby did not project the restored inventory at admission'))
+      return
+    }
     if (!deposit && (recipeUpdates === 0 || advancementUpdates === 0)) {
       fail(new Error('Withdrawal produced no recipe or advancement updates'))
       return

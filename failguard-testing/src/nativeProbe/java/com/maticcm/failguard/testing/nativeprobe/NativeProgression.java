@@ -1,6 +1,7 @@
 package com.maticcm.failguard.testing.nativeprobe;
 
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.JsonOps;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Collection;
@@ -26,7 +27,20 @@ final class NativeProgression {
     private static final Field FIRST_PACKET = field(PlayerAdvancements.class, "isFirstPacket");
     private static final Field SELECTED_TAB = field(PlayerAdvancements.class, "lastSelectedTab");
 
+    private static final Field PLAYER_CODEC = field(PlayerAdvancements.class, "codec");
+
     private NativeProgression() {
+    }
+
+    @SuppressWarnings("unchecked")
+    static String nativeSave(ServerPlayer player) {
+        try {
+            var advancements = player.getAdvancements();
+            var codec = (Codec<Object>) PLAYER_CODEC.get(advancements);
+            return codec.encodeStart(JsonOps.INSTANCE, CAPTURE.invoke(advancements)).getOrThrow().toString();
+        } catch (ReflectiveOperationException error) {
+            throw new IllegalStateException("Pinned progression save failed", error);
+        }
     }
 
     static CompoundTag capture(ServerPlayer player) {

@@ -10,7 +10,7 @@ See the [public roadmap](../ROADMAP.md) for product requirements, evidence and g
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Research gate | Real gameplay operation survives abrupt crash with exact replay evidence |
+| M6 First protected operation | M2–M5 | Distributed crash fixture, live serving gate open | Real gameplay operation survives abrupt crash with exact replay evidence and independently fenced packet release |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
 | M8 Files/world baseline | M6 | Planned | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
@@ -23,3 +23,6 @@ First experiment passed on Paper 26.3 build 273. A direct block mutation was vis
 
 
 M2 next gate: bind persistent progression and its authoritative packet effects to the fenced transaction on two Paper processes and verify reconnect.
+
+
+M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for proof boundaries and the independent route fence still required.

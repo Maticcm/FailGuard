@@ -11,6 +11,8 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import uuid
+from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[1]
 PAPER_DIGEST = "2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364"
@@ -65,7 +67,7 @@ def wait_for_start(process, server_log, marker=""):
     while time.monotonic() < deadline:
         output = server_log.read_text(encoding="utf-8", errors="replace")
         if process.poll() is not None or any(failure in output for failure in (
-                "Error occurred while enabling FailGuardNativeTransferProbe", "FAILGUARD_NATIVE_PROBE_FAIL")):
+                "Error occurred while enabling FailGuardNativeTransferProbe", "FAILGUARD_NATIVE_PROBE_FAIL", "M6_FIXTURE_FAILED")):
             raise RuntimeError(f"Paper failed to start. See {server_log}")
         if "Done (" in output and "FailGuard Paper loaded." in output and marker in output:
             return
@@ -73,16 +75,21 @@ def wait_for_start(process, server_log, marker=""):
     raise RuntimeError(f"Paper startup timed out. See {server_log}")
 
 
-def exercise(root, java, paper, runtime, client, direction, mode="connected", snapshot=None, benchmark=False):
+def free_port():
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        return reservation.getsockname()[1]
+
+
+@contextmanager
+def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, benchmark=False, properties=()):
     work = root / (direction if mode == "connected" else f"{direction}-{mode}")
     plugins = work / "plugins"
     plugins.mkdir(parents=True)
     for project, artifact in (("paper", "FailGuard-Paper"), ("testing", "FailGuard-NativeTransferProbe")):
         jar, = (ROOT / f"failguard-{project}" / "build" / "libs").glob(f"{artifact}-*.jar")
         shutil.copyfile(jar, plugins / jar.name)
-    with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        port = reservation.getsockname()[1]
+    port = free_port()
     (work / "eula.txt").write_text("eula=true\n", encoding="ascii")
     (work / "server.properties").write_text(
         f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\n"
@@ -92,7 +99,7 @@ def exercise(root, java, paper, runtime, client, direction, mode="connected", sn
         {"uuid": "c71e422e-8688-3b05-a59b-6ca59170a5e9", "name": "FailGuardProbe"}
     ]), encoding="ascii")
     server_log = work / "paper.log"
-    command = [java, "-Xms256m", "-Xmx1g", f"-DbundlerRepoDir={runtime}",
+    command = [java, "-Xms256m", "-Xmx1g", "-Dterminal.jline=false", "-Dterminal.ansi=false", f"-DbundlerRepoDir={runtime}",
                f"-Dfailguard.fixture.mode={mode}",
                f"-Dfailguard.fixture.deposit={str(direction == 'deposit').lower()}",
                "-jar", str(paper), "--nogui"]
@@ -100,28 +107,102 @@ def exercise(root, java, paper, runtime, client, direction, mode="connected", sn
         command[1:1] = ["-Dfailguard.fixture.progression=true", f"-Dfailguard.fixture.snapshot={snapshot}"]
     if benchmark:
         command.insert(1, "-Dfailguard.fixture.benchmark=true")
+    command[1:1] = properties
     with server_log.open("wb") as output, subprocess.Popen(
             command, cwd=work, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT) as paper_process:
         try:
-            if mode != "connected":
-                marker = f"FAILGUARD_NATIVE_{mode.upper()}_PASS"
-                wait_for_start(paper_process, server_log, marker)
-                print(f"{direction} progression {mode} verified", flush=True)
-                if benchmark:
-                    for line in server_log.read_text(encoding="utf-8", errors="replace").splitlines():
-                        if "FAILGUARD_NATIVE_BENCHMARK" in line:
-                            print(line, flush=True)
-                return
-            wait_for_start(paper_process, server_log)
-            client_log = work / "client.log"
-            run(["node", str(ROOT / "tools" / "connected-transfer-client.cjs"), str(client), str(port),
-                 direction], work, 35, client_log)
-            if "FAILGUARD_CONNECTED_PASS" not in server_log.read_text(encoding="utf-8", errors="replace"):
-                raise RuntimeError(f"Server oracle did not pass. See {server_log}")
-            print(client_log.read_text(encoding="utf-8").strip(), flush=True)
+            yield paper_process, server_log, port
         finally:
             paper_process.kill()
             paper_process.wait(timeout=15)
+
+
+def exercise(root, java, paper, runtime, client, direction, mode="connected", snapshot=None, benchmark=False):
+    with launch_paper(root, java, paper, runtime, direction, mode, snapshot, benchmark) as (
+            paper_process, server_log, port):
+        if mode != "connected":
+            marker = f"FAILGUARD_NATIVE_{mode.upper()}_PASS"
+            wait_for_start(paper_process, server_log, marker)
+            print(f"{direction} progression {mode} verified", flush=True)
+            if benchmark:
+                for line in server_log.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if "FAILGUARD_NATIVE_BENCHMARK" in line:
+                        print(line, flush=True)
+            return
+        wait_for_start(paper_process, server_log)
+        client_log = server_log.with_name("client.log")
+        run(client_command(client, port, direction), server_log.parent, 35, client_log)
+        if "FAILGUARD_CONNECTED_PASS" not in server_log.read_text(encoding="utf-8", errors="replace"):
+            raise RuntimeError(f"Server oracle did not pass. See {server_log}")
+        print(client_log.read_text(encoding="utf-8").strip(), flush=True)
+
+
+def client_command(client, port, direction, *extra):
+    return ["node", str(ROOT / "tools" / "connected-transfer-client.cjs"), str(client), str(port),
+            direction, *map(str, extra)]
+
+
+def fixture_keys(java, root):
+    keytool = str(Path(java).with_name("keytool")) if Path(java).is_absolute() else "keytool"
+    password = "fixture-only"
+    for role, algorithm in (("primary", "EC"), ("standby", "Ed25519")):
+        store = root / f"{role}.p12"
+        cert = root / f"{role}.der"
+        log = root / f"{role}-keys.log"
+        run([keytool, "-genkeypair", "-noprompt", "-alias", "local", "-dname", f"CN={role}",
+             "-keyalg", algorithm, "-ext", "SAN=ip:127.0.0.1", "-validity", "1",
+             "-storetype", "PKCS12", "-keystore", str(store), "-storepass", password], root, 20, log)
+        run([keytool, "-exportcert", "-alias", "local", "-keystore", str(store),
+             "-storepass", password, "-file", str(cert)], root, 20, log)
+        run([keytool, "-importcert", "-noprompt", "-alias", "peer", "-storetype", "PKCS12",
+             "-keystore", str(root / f"{role}-cert.p12"), "-storepass", password,
+             "-file", str(cert)], root, 20, log)
+
+
+def distributed_case(root, java, paper, runtime, client, direction, boundary):
+    case = root / f"distributed-{direction}-{boundary}"
+    case.mkdir()
+    fixture_keys(java, case)
+    properties = (
+        f"-Dfailguard.fixture.directory={case}", f"-Dfailguard.fixture.boundary={boundary}",
+        f"-Dfailguard.fixture.stream={uuid.uuid4()}", f"-Dfailguard.fixture.transportPort={free_port()}",
+    )
+    marker = {"before-prepare": "M6_CLICK_HELD", "after-prepare": "M6_RECEIPT_VERIFIED",
+              "after-commit": "M6_COMMITTED"}[boundary]
+    with launch_paper(case, java, paper, runtime, direction, "distributed-standby", properties=properties) as (
+            standby, standby_log, standby_port):
+        wait_for_start(standby, standby_log, "M6_STANDBY_READY")
+        with launch_paper(case, java, paper, runtime, direction, "distributed-primary", properties=properties) as (
+                primary, primary_log, primary_port):
+            wait_for_start(primary, primary_log, "M6_PRIMARY_READY")
+            item = case / "wire-item.dat"
+            client_log = case / "primary-client.log"
+            with client_log.open("wb") as output, subprocess.Popen(
+                    client_command(client, primary_port, direction, "hold", item),
+                    stdout=output, stderr=subprocess.STDOUT) as primary_client:
+                try:
+                    wait_for_start(primary, primary_log, marker)
+                    crashed = time.monotonic()
+                    primary.kill()
+                    primary.wait(timeout=15)
+                    if primary_client.wait(timeout=10) != 0:
+                        raise RuntimeError(f"Primary client observed an invalid result. See {client_log}")
+                finally:
+                    if primary_client.poll() is None:
+                        primary_client.kill()
+                        primary_client.wait(timeout=10)
+        (case / "primary-killed").touch(exist_ok=False)
+        if boundary != "after-commit":
+            wait_for_start(standby, standby_log, "M6_UNCOMMITTED_REJECTED")
+            run(client_command(client, standby_port, direction, "denied"),
+                case, 35, case / "standby-client.log")
+        else:
+            wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+            run(client_command(client, standby_port, direction, "recover", item),
+                case, 35, case / "standby-client.log")
+            wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
+        print(f"{direction} {boundary}: independently checked in {time.monotonic() - crashed:.2f}s after kill",
+              flush=True)
 
 
 def main():
@@ -131,6 +212,8 @@ def main():
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
+    parser.add_argument("--distributed", action="store_true", help="run separated Paper crash and recovery cases")
+    parser.add_argument("--boundary", action="append", choices=("after-commit", "after-prepare", "before-prepare"))
     args = parser.parse_args()
     if args.benchmark:
         args.progression = True
@@ -155,6 +238,10 @@ def main():
          f"-PnativePaperHome={runtime}", "--warning-mode", "fail"], ROOT, 240, root / "gradle.log")
     client = install_client(root / "client")
     for direction in ("withdrawal", "deposit"):
+        if args.distributed:
+            for boundary in args.boundary or ("after-commit", "after-prepare", "before-prepare"):
+                distributed_case(root, java, paper, runtime, client, direction, boundary)
+            continue
         exercise(root, java, paper, runtime, client, direction)
         if args.progression:
             snapshot = root / f"{direction}.nbt"

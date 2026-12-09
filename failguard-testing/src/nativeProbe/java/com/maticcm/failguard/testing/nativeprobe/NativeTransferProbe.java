@@ -53,6 +53,14 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
             throw new IllegalStateException("Fixture requires stock Paper 26.3 build 273");
         }
         String mode = System.getProperty("failguard.fixture.mode", "");
+        if (mode.equals("distributed-primary") || mode.equals("distributed-standby")) {
+            if (!getServer().getIp().equals("127.0.0.1") || getServer().getOnlineMode()) {
+                throw new IllegalStateException("Distributed trace requires the disposable loopback fixture");
+            }
+            getServer().getPluginManager().registerEvents(
+                    new DistributedTransferFixture(this, io, mode.equals("distributed-standby")), this);
+            return;
+        }
         if (mode.equals("connected")) {
             if (!getServer().getIp().equals("127.0.0.1") || getServer().getOnlineMode()) {
                 throw new IllegalStateException("Connected trace requires the disposable loopback fixture");

@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory = $true)]
-    [string]$MariaDbHome
+    [string]$MariaDbHome,
+    [switch]$Distributed,
+    [switch]$AcceptMinecraftEula
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,7 +50,12 @@ try {
     $provision | & (Join-Path $bin 'mariadb.exe') --protocol=tcp --host=127.0.0.1 "--port=$port" --user=root --connect-timeout=5
     if ($LASTEXITCODE -ne 0) { throw 'Fixture user provisioning failed.' }
     [Environment]::SetEnvironmentVariable('MYSQL_PWD', $saved['MYSQL_PWD'], 'Process')
-    & (Join-Path $root 'gradlew.bat') -p $root --no-daemon :failguard-database:mariadbTest --warning-mode fail
+    if ($Distributed) {
+        if (!$AcceptMinecraftEula) { throw 'Distributed Paper fixtures require explicit Minecraft EULA acceptance.' }
+        & python (Join-Path $root 'tools/paper-integration.py') --accept-minecraft-eula --distributed --paper-jar (Join-Path $root '.local/paper.jar')
+    } else {
+        & (Join-Path $root 'gradlew.bat') -p $root --no-daemon :failguard-database:mariadbTest --warning-mode fail
+    }
     if ($LASTEXITCODE -ne 0) { throw 'MariaDB integration tests failed.' }
 } finally {
     foreach ($key in $saved.Keys) {

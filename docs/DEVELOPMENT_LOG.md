@@ -40,3 +40,9 @@
 
 
 - Hosted progression and reconciliation CI run 48277548493 passed all three jobs. The warmed Paper fixture benchmark measured 128 captures per direction. Reusing the native empty-item encoding reduced median allocation by about 5%. Capture latency stayed around 0.83 to 0.84 ms at P50 and 1.48 to 1.67 ms at P99 in the optimized trials.
+
+
+- Integrated the live chest click with a bounded Paper connection hold, signed standby TLS prepare, fenced MariaDB decision, and second-Paper replay. Native player, advancement and container state is staged before the standby accepts a login. Both committed directions passed the first-inventory and recovered-menu client checks. The supervisor uses actual process death as the independent fence in these cases. Normal primary packet drain, general serving fences and write-enabled recovery are still open.
+
+
+- Executed all six two-Paper crash cases with the disposable MariaDB launcher and a connected protocol client. Both directions passed at before-prepare, after-prepare and after-commit boundaries. Before-commit cases refused standby admission. The ordinary Gradle build also passed.

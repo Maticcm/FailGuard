@@ -19,3 +19,6 @@ The standalone transport and commit fixture passed with TLS 1.3, Ed25519 receipt
 
 
 Paper 26.3 build 273 detached progression snapshots use the native advancement and recipe codecs and were replayed twice per tested transfer. Session-local advancement projection is rebuilt. Live reconnect behavior, arbitrary plugin/datapack rewards and fenced packet release remain unqualified.
+
+
+The two-process crash fixture uses stock Paper 26.3 build 273 and the pinned 26.3 connected client. Its standby stages native login state before first inventory projection. It uses a read-only recovery connection and supervisor-confirmed termination of the primary.

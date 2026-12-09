@@ -1,0 +1,26 @@
+# Distributed Paper crash fixture
+
+The fixture connects a pinned Minecraft 26.3 client to two separate stock Paper 26.3 build 273 processes and uses a shared MariaDB schema. Its fixture plugin and ephemeral credentials are scoped to loopback integration testing. The production Paper and Velocity artifacts do not contain this path.
+
+The primary enrolls a single synthetic account under a MariaDB lease. The client waits for an ordered in-band input marker after initial menu projection. Paper intercepts the real quick-move event and arms a bounded outbound hold on the connection event loop. The tick thread verifies item conservation and captures inventory, chest slots, cursor, recipe state and advancement progress. The I/O worker serializes the detached image, sends it over mutual TLS, verifies the standby journal's signed receipt and calls the existing fenced SQL commit store. An ambiguous SQL response requires authoritative readback.
+
+The supervisor kills and reaps the actual primary before enabling the standby to seek replacement ownership. When a committed image exists, the standby reconciles the journal with MariaDB and stages the player data, advancement file and chest before accepting a new login. Stock Paper loads the staged native files before its first player inventory projection. The client checks that inventory projection, chest slots, item components and cursor independently. It also observes the recovered recipe and advancement packets. The server verifies exact native progression and slot snapshots. The runner exercises termination before prepare, after receipt and after commit; the first two cases leave this bootstrap fixture without a committed checkpoint and explicitly reject player admission.
+
+Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
+
+```text
+python tools/paper-integration.py --accept-minecraft-eula --distributed
+```
+
+On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`. The portable runner can download the pinned JAR. CI retains diagnostic logs and excludes the TLS key stores and staged player files.
+
+## Remaining M6 safety gate
+
+The fixture holds the primary packet batch through process death. It deliberately has no primary packet drain. Its independent fence is the supervisor's process-death confirmation, which is sufficient for these crash cases. A living partitioned process remains outside that envelope. An asynchronous lookup of the SQL lease on Paper cannot by itself authorize a later channel flush. Paper can pause after that lookup, ownership can move, and packets queued on the old connection can still reach the client. A serving fence must revoke the old client route at an independent sink before a successor can serve, including when a live primary cannot cooperate.
+
+The recovered fixture serves a read-only chest view because no replacement replication peer exists after the kill. General gameplay resumption, primary packet ordering through a fenced drain, death during drain, controlled loss and WAN latency, and the complete live fault matrix remain open.
+
+
+## Local evidence
+
+In the two commit cases on Windows, input-to-SQL-commit took 282 ms for withdrawal and 276 ms for deposit. The primary held 15 and 2 outbound objects respectively at the capture boundary. Kill-to-client-verified recovery took 13.45 s and 13.20 s respectively, including lease expiry. These are individual loopback observations, with no WAN delay configured.

@@ -29,9 +29,20 @@ if (nativePaperHome.isPresent) {
         add(nativeProbe.compileOnlyConfigurationName, files(runtime))
         add(nativeProbe.compileOnlyConfigurationName, fileTree(home.resolve("libraries")) { include("**/*.jar") })
     }
+    dependencies {
+        add(nativeProbe.implementationConfigurationName, project(":failguard-database"))
+        add(nativeProbe.implementationConfigurationName, project(":failguard-storage"))
+        add(nativeProbe.implementationConfigurationName, "org.mariadb.jdbc:mariadb-java-client:3.5.7")
+    }
     tasks.register<Jar>("nativeProbeJar") {
         archiveBaseName.set("FailGuard-NativeTransferProbe")
         manifest.attributes("paperweight-mappings-namespace" to "mojang")
         from(nativeProbe.output)
+        val deps = configurations.named(nativeProbe.runtimeClasspathConfigurationName)
+        dependsOn(deps)
+        from({ deps.get().map(::zipTree) }) {
+            exclude("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA", "META-INF/INDEX.LIST", "**/module-info.class")
+        }
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
 }

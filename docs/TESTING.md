@@ -18,3 +18,6 @@ Both startup checks passed on Windows with Java 25. The fixture creates a unique
 
 
 The portable connected fixture requires Python 3.12+, Java 25, Node.js, npm and curl. Run python tools/paper-integration.py --accept-minecraft-eula to download the pinned Paper runtime or add --paper-jar for a checksum-verified local copy. The runner creates independent disposable stock Paper instances for the two transfer directions and writes diagnostic logs under build/integration. CI also runs the Gradle mariadbTest task against a disposable MariaDB 11.8.6 service and retains test reports, logs and development JARs for seven days.
+
+
+The distributed crash fixture uses python tools/paper-integration.py --accept-minecraft-eula --distributed with the MariaDB fixture environment. The Linux workflow supplies a disposable database for this run. See DISTRIBUTED_PAPER_FIXTURE.md for the protected envelope and remaining gates.

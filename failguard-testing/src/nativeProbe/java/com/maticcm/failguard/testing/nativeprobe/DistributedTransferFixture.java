@@ -1,0 +1,382 @@
+package com.maticcm.failguard.testing.nativeprobe;
+
+import com.maticcm.failguard.database.CommitStore;
+import com.maticcm.failguard.database.OwnershipStore;
+import com.maticcm.failguard.storage.PrepareProtocol;
+import com.maticcm.failguard.storage.StandbyPrepare;
+import com.maticcm.failguard.storage.TickJournal;
+import com.maticcm.failguard.storage.TickMutation;
+import io.netty.channel.Channel;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyStore;
+import java.time.Duration;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLServerSocket;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.TrustManagerFactory;
+import net.kyori.adventure.text.Component;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import org.bukkit.Material;
+import org.bukkit.craftbukkit.block.CraftBlock;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.mariadb.jdbc.MariaDbDataSource;
+
+/** Crash-only integration fixture. Old client egress is permanently closed before recovery. */
+final class DistributedTransferFixture implements Listener {
+    private static final String CLIENT = "FailGuardProbe";
+    private static final Duration LEASE = Duration.ofSeconds(10);
+    private static final long NBT_LIMIT = 1024 * 1024L;
+
+    private final JavaPlugin plugin;
+    private final ExecutorService io;
+    private final boolean standby;
+    private final boolean deposit = Boolean.getBoolean("failguard.fixture.deposit");
+    private final UUID stream = UUID.fromString(System.getProperty("failguard.fixture.stream"));
+    private final Path directory = Path.of(System.getProperty("failguard.fixture.directory"));
+    private final Path playerData;
+    private final Path playerAdvancements;
+    private final String boundary = System.getProperty("failguard.fixture.boundary");
+    private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
+    private volatile boolean ready;
+    private volatile CompoundTag recovered;
+    private volatile OwnershipStore.Fence owner;
+    private ChestBlockEntity chest;
+    private boolean clicked;
+    private LiveOutputHold gate;
+
+    DistributedTransferFixture(JavaPlugin plugin, ExecutorService io, boolean standby) {
+        this.plugin = plugin;
+        this.io = io;
+        this.standby = standby;
+        var server = ((org.bukkit.craftbukkit.CraftServer) plugin.getServer()).getServer();
+        playerData = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
+        playerAdvancements = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
+        io.execute(standby ? this::runStandby : this::preparePrimary);
+    }
+
+    private void preparePrimary() {
+        try {
+            var database = database();
+            try (var connection = database.getConnection(); var statement = connection.createStatement()) {
+                for (String migration : new String[] {"V001__ownership.sql", "V002__committed_ticks.sql"}) {
+                    try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream("/db/" + migration))) {
+                        statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
+                    }
+                }
+                try (var insert = connection.prepareStatement("INSERT INTO failguard_ownership_v1 (stream_id) VALUES (?)")) {
+                    insert.setBytes(1, ByteBuffer.allocate(16).putLong(stream.getMostSignificantBits())
+                            .putLong(stream.getLeastSignificantBits()).array());
+                    insert.executeUpdate();
+                }
+            }
+            ready = true;
+            plugin.getLogger().info("M6_PRIMARY_READY");
+        } catch (Exception failure) {
+            fail(failure);
+        }
+    }
+
+    @EventHandler
+    public void admit(AsyncPlayerPreLoginEvent event) {
+        if (!CLIENT.equals(event.getName()) || !ready) {
+            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, Component.text("Recovery fixture is closed"));
+            return;
+        }
+        try {
+            var owners = new OwnershipStore(database());
+            if (!standby) {
+                owner = owners.tryAcquire(stream, UUID.randomUUID(), 0, LEASE).orElseThrow();
+            } else if (owners.current(stream).filter(Objects.requireNonNull(owner)::equals).isEmpty()) {
+                throw new IllegalStateException("Standby lost recovery ownership before admission");
+            }
+        } catch (Exception failure) {
+            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER, Component.text("Fixture admission denied"));
+            fail(failure);
+        }
+    }
+
+    @EventHandler
+    public void join(PlayerJoinEvent event) {
+        ServerPlayer player = ((CraftPlayer) event.getPlayer()).getHandle();
+        try {
+            Channel channel = player.connection.connection.channel;
+            if (!standby) {
+                gate = new LiveOutputHold();
+                channel.pipeline().addLast("failguard-fixture-hold", gate);
+            }
+            if (!standby) {
+                var block = (CraftBlock) event.getPlayer().getLocation().add(1, 0, 0).getBlock();
+                block.setType(Material.CHEST, false);
+                chest = (ChestBlockEntity) player.level().getBlockEntity(block.getPosition());
+                event.getPlayer().getInventory().clear();
+                var diamonds = ItemStack.of(Material.DIAMOND, 7);
+                diamonds.editMeta(meta -> meta.customName(Component.text("Transferred component")));
+                if (deposit) {
+                    event.getPlayer().getInventory().setItem(9, diamonds);
+                } else {
+                    chest.setItem(0, org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(diamonds));
+                }
+            }
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                try {
+                    player.openMenu(chest).orElseThrow();
+                    if (standby) {
+                        DistributedTransferState.restoreCursor(player, recovered.getCompound("state").orElseThrow());
+                        var observed = DistributedTransferState.capture(player, chest);
+                        if (!observed.equals(recovered.getCompound("state").orElseThrow())) {
+                            throw new IllegalStateException("Recovered state differs from the committed snapshot");
+                        }
+                        player.getRecipeBook().sendInitialRecipeBook(player);
+                        player.getAdvancements().flushDirty(player, false);
+                        plugin.getLogger().info("M6_REPLAYED_TWICE");
+                    } else {
+                        plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                            player.containerMenu.broadcastFullState();
+                            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("FAILGUARD_INPUT_READY"));
+                        }, 3);
+                    }
+                } catch (Exception error) {
+                    fail(error);
+                    channel.close();
+                }
+            }, 20);
+        } catch (Exception failure) {
+            fail(failure);
+            player.connection.connection.channel.close();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void click(InventoryClickEvent event) {
+        if (standby || clicked || chest == null
+                || !(event.getView().getTopInventory() instanceof org.bukkit.craftbukkit.inventory.CraftInventory view)
+                || view.getInventory() != chest || event.getClick() != ClickType.SHIFT_LEFT
+                || event.getRawSlot() != (deposit ? 27 : 0)) {
+            event.setCancelled(true);
+            return;
+        }
+        clicked = true;
+        long inputNanos = System.nanoTime();
+        var player = ((CraftPlayer) event.getWhoClicked()).getHandle();
+        Channel channel = player.connection.connection.channel;
+        channel.eventLoop().execute(gate::arm);
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            try {
+                CompoundTag snapshot = new CompoundTag();
+                DistributedTransferState.verifyCounts(player, chest, deposit);
+                snapshot.put("state", DistributedTransferState.capture(player, chest));
+                snapshot.putLong("chestPosition", chest.getBlockPos().asLong());
+                var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
+                NbtUtils.addCurrentDataVersion(output);
+                player.saveWithoutId(output);
+                snapshot.put("playerData", output.buildResult());
+                snapshot.putString("advancementFile", NativeProgression.nativeSave(player));
+                channel.eventLoop().execute(() -> {
+                    if (gate.size() == 0) {
+                        fail(new IllegalStateException("No authoritative output reached the live hold"));
+                    } else {
+                        plugin.getLogger().info("M6_CLICK_HELD packets=" + gate.size());
+                        if (!"before-prepare".equals(boundary)) {
+                            io.execute(() -> commit(snapshot, inputNanos));
+                        }
+                    }
+                });
+            } catch (Exception failure) {
+                fail(failure);
+                channel.close();
+            }
+        });
+    }
+
+    private void commit(CompoundTag snapshot, long inputNanos) {
+        try {
+            var database = database();
+            var owners = new OwnershipStore(database);
+            var fence = Objects.requireNonNull(owner);
+            if (!owners.renew(fence, LEASE)) {
+                throw new IllegalStateException("Primary lost ownership before prepare");
+            }
+            var tls = identity("primary");
+            var proofKey = keys("standby-cert").getCertificate("peer").getPublicKey();
+            var payload = new ByteArrayOutputStream();
+            NbtIo.writeCompressed(snapshot, payload);
+            var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), 1, 0, payload.toByteArray());
+            try (var socket = (SSLSocket) tls.getSocketFactory().createSocket()) {
+                socket.connect(new InetSocketAddress("127.0.0.1", transportPort), 3000);
+                var parameters = socket.getSSLParameters();
+                parameters.setEndpointIdentificationAlgorithm("HTTPS");
+                socket.setSSLParameters(parameters);
+                var receipt = PrepareProtocol.send(socket, mutation, proofKey);
+                plugin.getLogger().info("M6_RECEIPT_VERIFIED");
+                if ("after-prepare".equals(boundary)) {
+                    return;
+                }
+                var commits = new CommitStore(database, proofKey);
+                try {
+                    commits.commit(fence, mutation, receipt);
+                } catch (java.sql.SQLException failure) {
+                    if (commits.decide(mutation) != CommitStore.Outcome.COMMITTED) {
+                        throw failure;
+                    }
+                }
+                plugin.getLogger().info("M6_COMMITTED millis="
+                        + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inputNanos));
+            }
+        } catch (Exception failure) {
+            fail(failure);
+        }
+    }
+
+    private void runStandby() {
+        try (var journal = TickJournal.open(directory.resolve("standby.wal"), stream, TickJournal.DEFAULT_LIMIT);
+                var listener = (SSLServerSocket) identity("standby").getServerSocketFactory()
+                        .createServerSocket(transportPort, 1, InetAddress.getLoopbackAddress())) {
+            journal.adoptEpoch(1);
+            listener.setNeedClientAuth(true);
+            listener.setSoTimeout(200);
+            var key = (java.security.PrivateKey) keys("standby").getKey("local", password());
+            var target = new StandbyPrepare(journal, key);
+            plugin.getLogger().info("M6_STANDBY_READY");
+            while (!Files.exists(directory.resolve("primary-killed"))) {
+                try (var socket = (SSLSocket) listener.accept()) {
+                    PrepareProtocol.serve(socket, target);
+                } catch (java.net.SocketTimeoutException retry) {
+                    if (Thread.currentThread().isInterrupted()) {
+                        return;
+                    }
+                }
+            }
+            var database = database();
+            var owners = new OwnershipStore(database);
+            var session = UUID.randomUUID();
+            long expiry = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+            while (System.nanoTime() < expiry) {
+                var acquired = owners.tryAcquire(stream, session, 1, Duration.ofSeconds(30));
+                if (acquired.isPresent()) {
+                    var proofKey = keys("standby").getCertificate("local").getPublicKey();
+                    var commits = new CommitStore(database, proofKey);
+                    var replay = commits.recover(acquired.get(), journal);
+                    if (replay.isEmpty()) {
+                        plugin.getLogger().info("M6_UNCOMMITTED_REJECTED");
+                        return;
+                    }
+                    if (replay.size() != 1 || commits.recover(acquired.get(), journal).size() != 1) {
+                        throw new IllegalStateException("Unexpected committed prefix");
+                    }
+                    recovered = NbtIo.readCompressed(new ByteArrayInputStream(replay.getFirst().payload()),
+                            NbtAccounter.create(NBT_LIMIT));
+                    stagePlayerFiles(recovered);
+                    stageChest();
+                    owner = acquired.get();
+                    ready = true;
+                    plugin.getLogger().info("M6_RECOVERY_READY");
+                    return;
+                }
+                Thread.sleep(100);
+            }
+            throw new IllegalStateException("Replacement ownership did not become available");
+        } catch (Exception failure) {
+            fail(failure);
+        }
+    }
+
+    private void stagePlayerFiles(CompoundTag snapshot) throws Exception {
+        var player = UUID.fromString(snapshot.getCompound("state").orElseThrow().getString("player").orElseThrow());
+        Files.createDirectories(playerData);
+        Files.createDirectories(playerAdvancements);
+        for (int pass = 0; pass < 2; pass++) {
+            // Admission is closed until both files and the live chest are installed.
+            NbtIo.writeCompressed(snapshot.getCompound("playerData").orElseThrow(),
+                    playerData.resolve(player + ".dat"));
+            Files.writeString(playerAdvancements.resolve(player + ".json"),
+                    snapshot.getString("advancementFile").orElseThrow());
+        }
+    }
+
+    private void stageChest() throws Exception {
+        var applied = new java.util.concurrent.CompletableFuture<Void>();
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            try {
+                var world = (org.bukkit.craftbukkit.CraftWorld) plugin.getServer().getWorlds().getFirst();
+                var level = world.getHandle();
+                var position = BlockPos.of(recovered.getLong("chestPosition").orElseThrow());
+                level.setBlock(position, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
+                chest = (ChestBlockEntity) level.getBlockEntity(position);
+                DistributedTransferState.restoreChest(level, chest, recovered.getCompound("state").orElseThrow());
+                applied.complete(null);
+            } catch (Exception failure) {
+                applied.completeExceptionally(failure);
+            }
+        });
+        applied.get(10, TimeUnit.SECONDS);
+    }
+
+    private MariaDbDataSource database() throws java.sql.SQLException {
+        var source = new MariaDbDataSource(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_URL")));
+        source.setUser(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_USER")));
+        source.setPassword(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_PASSWORD")));
+        return source;
+    }
+
+    private KeyStore keys(String name) throws Exception {
+        var keyStore = KeyStore.getInstance("PKCS12");
+        try (var input = Files.newInputStream(directory.resolve(name + ".p12"))) {
+            keyStore.load(input, password());
+        }
+        return keyStore;
+    }
+
+    private SSLContext identity(String local) throws Exception {
+        String peer = local.equals("primary") ? "standby" : "primary";
+        var managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        managers.init(keys(local), password());
+        var trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        trust.init(keys(peer + "-cert"));
+        var result = SSLContext.getInstance("TLSv1.3");
+        result.init(managers.getKeyManagers(), trust.getTrustManagers(), null);
+        return result;
+    }
+
+    private static char[] password() {
+        return "fixture-only".toCharArray();
+    }
+
+    private void fail(Exception failure) {
+        ready = false;
+        plugin.getLogger().log(Level.SEVERE, "M6_FIXTURE_FAILED", failure);
+    }
+}

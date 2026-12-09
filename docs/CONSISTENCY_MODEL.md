@@ -42,3 +42,6 @@ An authenticated standby receipt and a locked MariaDB marker now have a combined
 
 
 An offline candidate can now verify its complete local prefix against MariaDB while holding replacement ownership. It checks every local marker and payload digest, rejects an incomplete or divergent prefix, and only aborts an absent prepare after its epoch is fenced out. A matching authoritative marker promotes a prepared record exactly once. The result is a detached replay plan. The caller must stop journal admission before reconciliation and verify a serving fence independently after applying the plan.
+
+
+The two-Paper fixture keeps primary egress parked and uses process-death confirmation as the independent crash fence. Before reopening admission, the standby materializes the verified SQL checkpoint as native player data, advancements and chest state. Production release requires independent client-route revocation, including during partitions. Local ownership readback followed by an asynchronous flush has a check/use race.
