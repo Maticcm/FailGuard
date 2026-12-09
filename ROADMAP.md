@@ -54,7 +54,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48301396196) passed the build, 4 real MariaDB tests, connected Paper, 12 crash cases, 2 live stale-owner controls and 2 proxy-fenced reconnects. All 6 local proxy cases passed, and both former primaries subsequently rejected late drains of already committed packets. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48301396196) passed the build, 4 real MariaDB tests and the then-current 16 connected distributed and proxy cases. Both local transfer directions subsequently passed late-drain rejection, crashes during and after drain, and two inbound interruption cases before journal preparation. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: The fixture can drain and revoke routes under test coordination. Authenticated epoch-bound release and revocation during partitions, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -267,7 +267,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills and synthetic stock-server snapshots run. Connected gameplay and full cluster crash stages remain open. |
-| TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives two-Paper crash cases, a live stale-owner control, supervised Velocity route closure and crashes during and after drain. Production route-epoch and broader fault checks remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives authenticated transport interruption, two-Paper crash cases, stale-owner rejection, supervised Velocity route closure and crashes during and after drain. Autonomous route coordination and broader fault combinations remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | TEST-04 | 🟡 | Scheduled qualification and release automation | Linux hosted MariaDB and connected Paper jobs passed and published reports, logs and development JARs. [CI run](https://github.com/Maticcm/FailGuard/actions/runs/48276489715). Long chaos, security, benchmarks and release checks remain open. |
 
 ## Documentation and deployment

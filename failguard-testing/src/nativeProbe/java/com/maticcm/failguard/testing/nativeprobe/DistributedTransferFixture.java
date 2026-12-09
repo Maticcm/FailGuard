@@ -2,6 +2,7 @@ package com.maticcm.failguard.testing.nativeprobe;
 
 import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore;
+import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
 import com.maticcm.failguard.storage.StandbyPrepare;
 import com.maticcm.failguard.storage.TickJournal;
@@ -9,6 +10,8 @@ import com.maticcm.failguard.storage.TickMutation;
 import io.netty.channel.Channel;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -61,6 +64,7 @@ final class DistributedTransferFixture implements Listener {
     private static final Duration LEASE = Duration.ofSeconds(10);
     private static final Duration STALE_TEST_LEASE = Duration.ofMillis(1500);
     private static final long NBT_LIMIT = 1024 * 1024L;
+    private static final int PREPARE_REQUEST_V1 = 0x46475031;
 
     private final JavaPlugin plugin;
     private final ExecutorService io;
@@ -266,6 +270,10 @@ final class DistributedTransferFixture implements Listener {
                 var parameters = socket.getSSLParameters();
                 parameters.setEndpointIdentificationAlgorithm("HTTPS");
                 socket.setSSLParameters(parameters);
+                if ("interrupted-prepare".equals(boundary)) {
+                    sendTruncatedPrepare(socket, mutation);
+                    return;
+                }
                 var receipt = PrepareProtocol.send(socket, mutation, proofKey);
                 if (!baseline) {
                     plugin.getLogger().info("M6_RECEIPT_VERIFIED");
@@ -316,6 +324,19 @@ final class DistributedTransferFixture implements Listener {
         } catch (Exception failure) {
             fail(failure);
         }
+    }
+
+    private static void sendTruncatedPrepare(SSLSocket socket, TickMutation mutation) throws java.io.IOException {
+        socket.setEnabledProtocols(new String[] {"TLSv1.3"});
+        socket.setSoTimeout(5000);
+        socket.startHandshake();
+        var encoded = MutationCodec.encode(mutation);
+        var output = new DataOutputStream(socket.getOutputStream());
+        output.writeInt(PREPARE_REQUEST_V1);
+        output.writeInt(encoded.length);
+        output.write(encoded, 0, encoded.length / 2);
+        output.flush();
+        socket.shutdownOutput();
     }
 
     private void requestDrain(OwnershipStore owners, OwnershipStore.Fence fence, Channel channel)
@@ -382,6 +403,12 @@ final class DistributedTransferFixture implements Listener {
                         if (rollbackFixture && mutation.parent() == 1) {
                             confirmBaseline(journal, commits);
                         }
+                        if ("before-durability".equals(boundary)) {
+                            requireEmptyJournal(journal);
+                            plugin.getLogger().info("M6_STANDBY_READ_REQUEST");
+                            awaitMarker("primary-killed");
+                            throw new ReceiptInterrupted();
+                        }
                         var receipt = target.prepare(mutation);
                         if ("before-receipt".equals(boundary)) {
                             plugin.getLogger().info("M6_STANDBY_DURABLE");
@@ -391,6 +418,14 @@ final class DistributedTransferFixture implements Listener {
                         return receipt;
                     });
                 } catch (ReceiptInterrupted expected) {
+                    break;
+                } catch (EOFException incomplete) {
+                    if (!"interrupted-prepare".equals(boundary) || !"Incomplete prepare message".equals(incomplete.getMessage())) {
+                        throw incomplete;
+                    }
+                    requireEmptyJournal(journal);
+                    plugin.getLogger().info("M6_INCOMPLETE_REQUEST_REJECTED");
+                    awaitMarker("primary-killed");
                     break;
                 } catch (java.net.SocketTimeoutException retry) {
                     if (Thread.currentThread().isInterrupted()) {
@@ -433,6 +468,12 @@ final class DistributedTransferFixture implements Listener {
             throw new IllegalStateException("Replacement ownership did not become available");
         } catch (Exception failure) {
             fail(failure);
+        }
+    }
+
+    private static void requireEmptyJournal(TickJournal journal) {
+        if (journal.pending().isPresent() || !journal.replayAfter(0).isEmpty()) {
+            throw new IllegalStateException("The interrupted request left gameplay data in the journal");
         }
     }
 

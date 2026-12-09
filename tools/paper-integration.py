@@ -325,6 +325,8 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
     )
     marker = {
         "before-prepare": "M6_CLICK_HELD",
+        "before-durability": "M6_STANDBY_READ_REQUEST",
+        "interrupted-prepare": "M6_INCOMPLETE_REQUEST_REJECTED",
         "before-receipt": "M6_STANDBY_DURABLE",
         "after-prepare": "M6_RECEIPT_VERIFIED",
         "baseline-rollback": "M6_RECEIPT_VERIFIED",
@@ -356,7 +358,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                     client_command(client, primary_port, direction, "hold", item),
                     stdout=output, stderr=subprocess.STDOUT) as primary_client:
                 try:
-                    if boundary == "before-receipt":
+                    if boundary in ("before-durability", "interrupted-prepare", "before-receipt"):
                         wait_for_start(standby, standby_log, marker)
                     else:
                         wait_for_start(primary, primary_log, marker)
@@ -402,7 +404,7 @@ def main():
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
     parser.add_argument("--distributed", action="store_true", help="run separated Paper crash and recovery cases")
     boundaries = ("after-commit", "ambiguous-commit", "after-prepare", "before-receipt", "before-prepare",
-                  "stale-owner", "baseline-rollback")
+                  "stale-owner", "baseline-rollback", "before-durability", "interrupted-prepare")
     parser.add_argument("--boundary", action="append", choices=boundaries)
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")

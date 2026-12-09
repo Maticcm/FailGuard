@@ -13,7 +13,7 @@ FailGuard is a proprietary project developing active-passive clustering for stan
 
 - **Current development phase** · Integration research and replication foundations
 - **Current engineering milestone** · M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results** · [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48301396196) passed the build, 4 real MariaDB tests, connected Paper, 12 crash cases, 2 live stale-owner controls and 2 proxy-fenced reconnects. All 6 local proxy cases passed, and both former primaries subsequently rejected late drains of already committed packets. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results** · [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48301396196) passed the build, 4 real MariaDB tests and the then-current 16 connected distributed and proxy cases. Both local transfer directions subsequently passed late-drain rejection, crashes during and after drain, and two inbound interruption cases before journal preparation. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers** · The fixture can drain and revoke routes under test coordination. Authenticated epoch-bound release and revocation during partitions, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness** · Research and development. Protected operation is disabled.
 

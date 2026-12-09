@@ -55,3 +55,5 @@ In the stock Velocity fixture, the proxy owns admission and the frontend channel
 The experimental drain keeps writes parked until the signed prepare and MariaDB decision complete and the test supervisor permits delivery on the current route. Packet writes stay in queue order on the Paper connection's event loop. Loss of a partially delivered batch leaves the SQL decision intact. Recovery verifies the entire committed state before admitting the reconnecting client.
 
 A parked batch can be committed and still be ineligible for delivery. The supervised live route case revokes epoch 1's route, lets the verified standby acquire epoch 2, and then resumes the old primary at the normal drain guard. The already committed batch remains recoverable through the successor. The old connection stays closed.
+
+The authenticated prepare receiver invokes its journal handler only after the complete body passes framing and mutation decoding. The connected fixture tests both an authenticated frame with a truncated body and a valid request parked before the journal handler appends. Neither leaves a pending gameplay record or authorizes admission.
