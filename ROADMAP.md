@@ -283,5 +283,5 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | REL-01 | [x] | Proprietary rights and distribution boundary | Original code rights and separation of dependency notices are documented. [Copyright](COPYRIGHT.md) |
-| REL-02 | [ ] | Commercial licensing and distribution readiness | Finalize licensing and terms, release support policy, third-party notices and reproducible private release artifacts. |
+| REL-02 | [ ] | Commercial licensing and distribution readiness | Pricing, offline entitlement and Java 25 tooling are investigated. Paid distribution requires clearance under Minecraft's terms and the owner's authorization. [Commercial plan](docs/COMMERCIAL_RELEASE.md) |
 | REL-03 | [ ] | Signed release and upgrade qualification | Sign authorized artifacts and complete reproducibility, rollback, migration, incident and support gates. |

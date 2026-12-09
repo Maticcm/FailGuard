@@ -10,4 +10,6 @@
 - **Pending hosted CI** [Run 48375194745](https://github.com/Maticcm/FailGuard/actions/runs/48375194745) passed its build and MariaDB jobs at `c379c54`. Both connected suites were still running when last inspected.
 - **Next development action** Verify native player files and chest staging before signing, consume the proof in Velocity, and run a real reconnect plus a test that pauses before publication and verifies refused routing.
 
+The [commercial release plan](COMMERCIAL_RELEASE.md) records the current terms and Java 25 tool evidence. The proposed paid distribution is pending clearance. Technical qualification can continue independently.
+
 See the [consistency model](CONSISTENCY_MODEL.md), [distributed fixture](DISTRIBUTED_PAPER_FIXTURE.md) and [development log](DEVELOPMENT_LOG.md) for proof boundaries and reproducers. Commercial activation requires the owner's separate authorization.
