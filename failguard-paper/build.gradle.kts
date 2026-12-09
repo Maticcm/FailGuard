@@ -10,9 +10,11 @@ tasks.jar {
     archiveBaseName.set("FailGuard-Paper")
 }
 
+val pluginVersion = version.toString()
+
 tasks.processResources {
-    inputs.property("version", project.version)
+    inputs.property("version", pluginVersion)
     filesMatching("plugin.yml") {
-        expand("version" to project.version)
+        expand("version" to pluginVersion)
     }
 }
