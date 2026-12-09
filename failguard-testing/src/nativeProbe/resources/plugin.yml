@@ -1,0 +1,4 @@
+name: FailGuardNativeTransferProbe
+version: '0.1'
+main: com.maticcm.failguard.testing.nativeprobe.NativeTransferProbe
+api-version: '26.3'

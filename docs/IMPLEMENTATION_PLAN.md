@@ -56,3 +56,8 @@ Benchmark baseline versus installed idle versus protected, multiple player/world
 | Proxy waiting or standby activation requires unsupported internals | Validate real protocol and lifecycle behavior; reconnect safely if needed |
 
 Done means both artifacts load on qualified stock servers, mandatory safety gates pass under documented workloads and failure cases, supported state has independent recovery evidence, installation and operations are reproducible, and known limitations constrain the claims. A target that conflicts with stock plugin capabilities stays explicitly open. Milestone dependencies and exit gates are tracked in [ROADMAP.md](ROADMAP.md).
+
+
+## Native transfer evidence checkpoint
+
+The M2 fixture demonstrates exact covered after-images for a synthetic player and single chest. Native progression effects prevent promotion of the fixture to protected gameplay. Next close the real-player advancement, inbound validation, protocol emission and activation gaps. Keep the local journal separate from MariaDB authority and do not release effects based on a local durability receipt. See [experiment](NATIVE_TRANSFER_EXPERIMENT.md) and [journal](JOURNAL.md).

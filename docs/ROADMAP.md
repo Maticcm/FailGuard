@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | M0 Planning | — | Recorded | Plan, feasibility, risks and execution gates exist before code |
 | M1 Foundation | M0 | Verified locally | Wrapper, tests, two JARs, CI and observed stock-server startup where available |
-| M2 Feasibility | M1 | Experimental | Reproducible tick/capture/restore/egress experiments and explicit gaps |
+| M2 Feasibility | M1 | Bounded transfer verified, live client open | Reproducible tick/capture/restore/egress experiments and explicit gaps |
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Planned | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | Planned | Authenticated bounded streams, resume and durable receipt tests |
@@ -18,3 +18,6 @@
 | M13 Hardening | M7–M12 | Planned | Repeated real-cluster chaos, compatibility, security, upgrades and measured claims |
 
 First experiment passed on Paper 26.3 build 273. A direct block mutation was visible at tick end without BlockPlaceEvent. Next reproduce a native save/restore comparison and trace outbound ordering, freeze and restore-before-activation. Keep all probes out of production plugin artifacts.
+
+
+M2 next gate: connect a real client on the pinned build and model advancement and recipe effects as well as inventory state before testing restore and egress across a genuine commit.

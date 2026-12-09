@@ -17,3 +17,21 @@ tasks.test {
     systemProperty("failguard.paperJar", paperJar.get().asFile)
     systemProperty("failguard.velocityJar", velocityJar.get().asFile)
 }
+
+
+val nativePaperHome = providers.gradleProperty("nativePaperHome")
+if (nativePaperHome.isPresent) {
+    val home = file(nativePaperHome.get())
+    val nativeProbe = sourceSets.create("nativeProbe")
+    val runtime = home.resolve("versions/26.3/paper-26.3.jar")
+    require(runtime.isFile) { "Run the stock Paper smoke fixture first and pass its directory as nativePaperHome" }
+    dependencies {
+        add(nativeProbe.compileOnlyConfigurationName, files(runtime))
+        add(nativeProbe.compileOnlyConfigurationName, fileTree(home.resolve("libraries")) { include("**/*.jar") })
+    }
+    tasks.register<Jar>("nativeProbeJar") {
+        archiveBaseName.set("FailGuard-NativeTransferProbe")
+        manifest.attributes("paperweight-mappings-namespace" to "mojang")
+        from(nativeProbe.output)
+    }
+}

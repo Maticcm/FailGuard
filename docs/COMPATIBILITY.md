@@ -1,0 +1,14 @@
+# Compatibility matrix
+
+| Environment or behavior | Status | Evidence |
+| --- | --- | --- |
+| Paper 26.3 build 273, Java 25 | Verified startup on Windows x64 | Stock server loaded FailGuard |
+| Velocity 4.3.1 build 45, Java 25 | Verified startup on Windows x64 | Stock proxy loaded FailGuard |
+| Paper 26.3 build 273, single chest, synthetic player | Experimental round trip | Both quick-move directions, fresh destination, two applies per snapshot |
+| Idle cursor and menu state ID, local slot mirrors | Experimental round trip | Native NBT comparison and synchronized remote slot content checks |
+| Advancement/recipe slot listener | Ineligible for this fixture | Native listener emits additional recipe-book effects which the gate rejects |
+| Connected client, active drag, arbitrary containers, plugin side effects | Unqualified | Requires real client, broader state closure and activation tests |
+| Distributed epoch and release fence, strict tick protection | Unqualified | Local fixture epoch and local file force only |
+| Other Paper builds, operating systems and architectures | Unqualified | Adapter is deliberately pinned |
+
+The experiment stays in its own artifact. No compatibility decision permits strict activation today.

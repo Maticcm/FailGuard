@@ -43,3 +43,8 @@ Exact mapped call-path verification, external plugin surveys, transport and DB f
 ## Exact-build observation
 
 Paper 26.3 build 273 (source f9a9898347343ac23a52f51fa1ac31180b560177) loaded both the foundation and isolated probe. At tick 2 a direct Block.setType change was visible without a BlockPlaceEvent. This disproves coverage by BlockPlaceEvent alone for that mutation. Velocity 4.3.1 build 45 loaded the proxy foundation and listened on loopback. Backend switching and gameplay were outside these observations.
+
+
+## Native transfer follow-up
+
+Stock Paper 26.3 build 273 round-tripped the bounded native single-chest transfer in both directions. The normal native slot listener emitted a recipe-book update, which the fixture rejected. The positive fixture isolates the menu synchronizer, uses an embedded channel, and holds slot updates until a forced local file receipt. A connected client, distributed commit, authoritative fencing and live activation remain open. See [the experiment](NATIVE_TRANSFER_EXPERIMENT.md) and [compatibility matrix](COMPATIBILITY.md).

@@ -7,15 +7,26 @@ param(
     [string]$ServerJar,
 
     [switch]$AcceptMinecraftEula,
-    [switch]$TickProbe
+    [switch]$TickProbe,
+    [ValidateSet('source', 'destination')]
+    [string]$NativeMode,
+    [string]$Snapshot,
+    [switch]$Deposit,
+    [switch]$NativeSideEffects
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Platform -eq 'Paper' -and !$AcceptMinecraftEula) {
     throw 'Paper fixtures require explicit acceptance of https://www.minecraft.net/en-us/eula.'
 }
-if ($TickProbe -and $Platform -ne 'Paper') {
+if (($TickProbe -or $NativeMode) -and $Platform -ne 'Paper') {
     throw 'The tick probe requires Paper.'
+}
+if ($NativeMode -and (!$Snapshot -or $TickProbe)) {
+    throw 'The native probe needs its own fixture run and a snapshot path.'
+}
+if ($NativeSideEffects -and ($NativeMode -ne 'source' -or $Deposit)) {
+    throw 'The side-effect probe requires the native withdrawal source fixture.'
 }
 $root = Split-Path -Parent $PSScriptRoot
 $server = (Resolve-Path -LiteralPath $ServerJar).Path
@@ -31,6 +42,10 @@ if ($Platform -eq 'Paper') {
         'server-ip=127.0.0.1', 'server-port=0', 'view-distance=3', 'simulation-distance=3',
         'level-type=minecraft:flat', 'level-seed=9150', 'enable-query=false'
     )
+    if ($NativeMode) {
+        Copy-Item -LiteralPath (Join-Path $root 'failguard-testing/build/libs/FailGuard-NativeTransferProbe-0.1.0-SNAPSHOT.jar') -Destination $plugins
+        $Snapshot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Snapshot)
+    }
     if ($TickProbe) {
         Copy-Item -LiteralPath (Join-Path $root 'failguard-testing/build/libs/failguard-testing-0.1.0-SNAPSHOT.jar') -Destination $plugins
     }
@@ -40,7 +55,14 @@ if ($Platform -eq 'Paper') {
 Copy-Item -LiteralPath $server -Destination (Join-Path $work 'server.jar')
 $stdout = Join-Path $work 'stdout.log'
 $stderr = Join-Path $work 'stderr.log'
-$arguments = @('-Xms256m', '-Xmx1g', '-jar', 'server.jar')
+$arguments = @('-Xms256m', '-Xmx1g')
+if ($NativeMode) {
+    $depositValue = $Deposit.IsPresent.ToString().ToLowerInvariant()
+    $arguments += @("-Dfailguard.fixture.mode=$NativeMode", "-Dfailguard.fixture.deposit=$depositValue",
+        "-Dfailguard.fixture.sideEffects=$($NativeSideEffects.IsPresent.ToString().ToLowerInvariant())",
+        ('"-Dfailguard.fixture.snapshot=' + $Snapshot + '"'))
+}
+$arguments += @('-jar', 'server.jar')
 if ($Platform -eq 'Paper') { $arguments += '--nogui' }
 $process = Start-Process -FilePath $java -ArgumentList $arguments -WorkingDirectory $work `
     -RedirectStandardOutput $stdout -RedirectStandardError $stderr -WindowStyle Hidden -PassThru
@@ -51,9 +73,22 @@ try {
         $output = Get-Content -LiteralPath $stdout -Raw
         $ready = if ($Platform -eq 'Paper') { $output -match 'Done \([^)]+\)!' } else { $output -match 'Listening on .+127\.0\.0\.1' }
         $loaded = $output -match "FailGuard $Platform loaded\."
-        if ($ready -and $loaded -and (!$TickProbe -or $output -match 'FAILGUARD_TICK_PROBE_PASS')) {
+        if ($NativeMode -and $output -match 'FAILGUARD_NATIVE_PROBE_FAIL|Error occurred while enabling FailGuardNativeTransferProbe') {
+            throw 'Native transfer probe failed. See fixture logs.'
+        }
+        $nativeMarker = if ($NativeSideEffects) { 'FAILGUARD_NATIVE_SIDE_EFFECT_PASS' } else {
+            "FAILGUARD_NATIVE_$($NativeMode.ToUpperInvariant())_PASS"
+        }
+        $nativeReady = !$NativeMode -or $output -match $nativeMarker
+        if ($ready -and $loaded -and $nativeReady -and (!$TickProbe -or $output -match 'FAILGUARD_TICK_PROBE_PASS')) {
             Write-Output "$Platform startup verified."
             if ($TickProbe) { Write-Output 'Tick probe passed.' }
+            if ($NativeMode) {
+                Select-String -LiteralPath $stdout -Pattern 'FAILGUARD_NATIVE_' | ForEach-Object { Write-Output $_.Line }
+                if ($NativeSideEffects -and (Test-Path -LiteralPath $Snapshot)) {
+                    throw 'The rejected operation unexpectedly wrote a snapshot.'
+                }
+            }
             return
         }
         if ($process.HasExited) { throw "$Platform exited with code $($process.ExitCode)." }
