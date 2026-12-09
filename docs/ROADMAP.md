@@ -1,0 +1,20 @@
+# FailGuard roadmap
+
+| Milestone | Depends on | Status | Exit gate |
+| --- | --- | --- | --- |
+| M0 Planning | — | Recorded | Plan, feasibility, risks and execution gates exist before code |
+| M1 Foundation | M0 | Next | Wrapper, tests, two JARs, CI and observed stock-server startup where available |
+| M2 Feasibility | M1 | Planned | Reproducible tick/capture/restore/egress experiments and explicit gaps |
+| M3 Primitives | M1, M2 design | Planned | Corruption, ordering, idempotency and torn writes tested |
+| M4 Database | M3 | Planned | Real MariaDB race, stale epoch and ambiguous commit tests pass |
+| M5 Transport | M3, M4 | Planned | Authenticated bounded streams, resume and durable receipt tests |
+| M6 First protected operation | M2–M5 | Research gate | Real gameplay operation survives abrupt crash with exact replay evidence |
+| M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
+| M8 Files/world baseline | M6 | Planned | Staged verified sync, resume, deletion and no live region replacement |
+| M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
+| M10 Maintenance/failback | M9 | Planned | Persisted preparation, isolation and handoff fault tests |
+| M11 Optimization | M8, M10 | Planned | Conservative eligibility, retention/undo and measured benefit |
+| M12 Admin/observability | M9–M11 | Planned | Guided installation, clear protection state, permission/redaction tests |
+| M13 Hardening | M7–M12 | Planned | Repeated real-cluster chaos, compatibility, security, upgrades and measured claims |
+
+First experiment: compare tick-end event observations against an independent live-state sample after a direct plugin mutation. Follow with outbound ordering, freeze and restore-before-activation probes. Keep all probes out of production plugin artifacts.
