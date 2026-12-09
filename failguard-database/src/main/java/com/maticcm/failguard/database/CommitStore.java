@@ -5,6 +5,7 @@ import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.TickMutation;
 import com.maticcm.failguard.storage.TickJournal;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.security.GeneralSecurityException;
@@ -23,7 +24,8 @@ public final class CommitStore {
             WHERE stream_id = ? AND operation_id = ?
             """;
     private static final String HEAD = """
-            SELECT tick, operation_id, digest FROM failguard_commit_v1 WHERE stream_id = ? ORDER BY tick DESC LIMIT 1
+            SELECT tick, operation_id, digest, ownership_epoch FROM failguard_commit_v1
+            WHERE stream_id = ? ORDER BY tick DESC LIMIT 1
             """;
     private static final String INSERT = """
             INSERT INTO failguard_commit_v1
@@ -192,6 +194,31 @@ public final class CommitStore {
                 return rows.next() && rows.getLong(1) == tick
                         && MessageDigest.isEqual(rows.getBytes(2), OwnershipStore.id(operation))
                         && MessageDigest.isEqual(rows.getBytes(3), digest);
+            }
+        }
+    }
+
+    record Head(UUID operation, long tick, long epoch, byte[] digest) {
+        Head {
+            digest = digest.clone();
+        }
+
+        @Override
+        public byte[] digest() {
+            return digest.clone();
+        }
+    }
+
+    static Head readHead(Connection connection, UUID stream) throws SQLException {
+        try (var query = OwnershipStore.statement(connection, HEAD)) {
+            query.setBytes(1, OwnershipStore.id(stream));
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) {
+                    return null;
+                }
+                var operation = ByteBuffer.wrap(rows.getBytes(2));
+                return new Head(new UUID(operation.getLong(), operation.getLong()), rows.getLong(1), rows.getLong(4),
+                        rows.getBytes(3));
             }
         }
     }

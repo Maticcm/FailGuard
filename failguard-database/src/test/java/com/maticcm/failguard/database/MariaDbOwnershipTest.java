@@ -52,6 +52,9 @@ class MariaDbOwnershipTest {
             try (var readiness = getClass().getResourceAsStream("/db/V004__route_readiness.sql")) {
                 sql.execute(new String(Objects.requireNonNull(readiness).readAllBytes(), StandardCharsets.UTF_8));
             }
+            try (var permits = getClass().getResourceAsStream("/db/V005__release_permits.sql")) {
+                sql.execute(new String(Objects.requireNonNull(permits).readAllBytes(), StandardCharsets.UTF_8));
+            }
             try (var provision = conn.prepareStatement("INSERT INTO failguard_ownership_v1 (stream_id) VALUES (?)")) {
                 provision.setBytes(1, streamBytes());
                 assertEquals(1, provision.executeUpdate());
@@ -181,6 +184,46 @@ class MariaDbOwnershipTest {
         expire();
         assertTrue(readiness.current(stream).isEmpty());
         assertThrows(IllegalStateException.class, () -> readiness.publish(proof));
+    }
+
+    @Test
+    void releaseRequiresAnExactCommitAndOpenProxyRoute(@TempDir java.nio.file.Path directory) throws Exception {
+        var generator = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var proxyKey = generator.generateKeyPair();
+        var standbyKey = generator.generateKeyPair();
+        var proxy = UUID.randomUUID();
+        var owner = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var mutation = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
+        var permits = new RouteReleaseStore(source, proxy, proxyKey.getPublic());
+
+        try (var journal = TickJournal.open(directory.resolve("release.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            var receipt = new StandbyPrepare(journal, standbyKey.getPrivate()).prepare(mutation);
+            assertFalse(permits.grantCurrentHead(owner, proxyKey.getPrivate()));
+            assertFalse(permits.allows(owner, mutation));
+            new CommitStore(source, standbyKey.getPublic()).commit(owner, mutation, receipt);
+        }
+        assertFalse(permits.allows(owner, mutation));
+        assertThrows(IllegalArgumentException.class, () -> permits.grantCurrentHead(owner, standbyKey.getPrivate()));
+
+        var faulty = new RouteReleaseStore(withLostCommitResponse(source), proxy, proxyKey.getPublic());
+        assertThrows(SQLException.class, () -> faulty.grantCurrentHead(owner, proxyKey.getPrivate()));
+        assertTrue(permits.allows(owner, mutation));
+        assertTrue(permits.grantCurrentHead(owner, proxyKey.getPrivate()));
+        var changed = new TickMutation(stream, mutation.operation(), 1, 1, 0, new byte[] {2});
+        assertFalse(permits.allows(owner, changed));
+        assertFalse(new RouteReleaseStore(source, UUID.randomUUID(), proxyKey.getPublic()).allows(owner, mutation));
+        assertFalse(new RouteReleaseStore(source, proxy, standbyKey.getPublic()).allows(owner, mutation));
+
+        var closures = new RouteClosureStore(source, proxy, proxyKey.getPublic());
+        closures.publish(RouteClosureStore.sign(owner, proxy, proxyKey.getPrivate()));
+        assertEquals(owner, store.current(stream).orElseThrow());
+        assertFalse(permits.allows(owner, mutation));
+        assertFalse(permits.grantCurrentHead(owner, proxyKey.getPrivate()));
+        expire();
+        var replacement = closures.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
+        assertFalse(permits.grantCurrentHead(replacement, proxyKey.getPrivate()));
+        assertFalse(permits.allows(replacement, mutation));
     }
 
     private static String requiredFixtureEnv(String key) {

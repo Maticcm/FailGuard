@@ -120,6 +120,17 @@ public final class RouteClosureStore {
         return proof != null && verifies(proof) && OwnershipStore.hasRecordedOwner(connection, proof.owner());
     }
 
+    /** Any recorded closure prevents a new release, including a malformed receipt. */
+    static boolean hasStoredClosure(Connection connection, UUID stream, long epoch) throws SQLException {
+        try (var query = OwnershipStore.statement(connection, FIND)) {
+            query.setBytes(1, OwnershipStore.id(stream));
+            query.setLong(2, epoch);
+            try (var rows = query.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
     private boolean verifies(Proof proof) throws SQLException {
         if (!proxySession.equals(proof.proxySession())) {
             return false;

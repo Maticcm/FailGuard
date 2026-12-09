@@ -1,5 +1,9 @@
 # Database ownership dependency
 
+## Signed packet release
+
+`V005__release_permits.sql` holds the proxy's Ed25519 permission to release the exact committed operation on its current route. Issuance and readback use the ownership row lock. They require a live matching backend session, the current authoritative head, and the absence of a closure for that epoch. The signature also binds the proxy process identity and the mutation digest. A successful read does not fence later egress by itself. The actual frontend must still enforce route revocation before the successor becomes eligible.
+
 ## Signed recovery readiness
 
 `V004__route_readiness.sql` records a recovering backend's signed readiness for one ownership epoch and one proxy process session. The proof binds the stream, owner session, proxy session, operation, tick and full BLAKE3 mutation digest. Readers verify the signature, live lease and exact committed head under the stream's ownership lock. Lease expiry, a changed head or a different proxy session invalidates readiness. Identical publication is idempotent while the proof remains eligible, and a lost SQL response is resolved by exact readback. The publisher must verify local restore before signing. Socket authority remains a separate serving fence.

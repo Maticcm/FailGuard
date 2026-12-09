@@ -73,3 +73,5 @@
 - `./gradlew.bat --no-daemon clean build --warning-mode fail` passed on the signed-promotion commit, with six storage tests and two packaging tests. The build regenerated both plugin JARs.
 
 - Verified hosted run 48371892917 passed all four jobs at `f831420`. Added `V004__route_readiness.sql` and ran `tools/mariadb-ownership-smoke.ps1` against local MariaDB 11.8.6. Eight tests passed. The new cases reject missing readiness, altered recovery bytes, a different proxy session, a wrong signing key, an expired lease and an advanced head. Exact readback resolves a simulated lost publication response. Paper and Velocity integration follows in the connected fixture.
+
+- Added `V005__release_permits.sql` and a signed exact-head permit guarded by the ownership lock. The MariaDB 11.8.6 launcher passed nine tests. The release case rejects a durable prepare that lacks a commit, altered payload, a different proxy session, a wrong signing key and a closed route with a live SQL lease. Exact permit readback resolves an ambiguous publication outcome. The connected fixture still needs to issue and consume the permit.
