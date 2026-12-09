@@ -1,0 +1,5 @@
+name: FailGuard
+version: "${version}"
+main: com.maticcm.failguard.paper.FailGuardPaper
+api-version: '26.3'
+description: FailGuard development foundation

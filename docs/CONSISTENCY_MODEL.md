@@ -1,0 +1,35 @@
+# Consistency model
+
+Design pending implementation and proof. Assume one authoritative MariaDB with durable InnoDB commit and no rollback to an older lineage, trusted participants and qualified storage. A strict commit needs independent standby durability. A second failure before redundancy is restored lies outside the single-failure envelope. Missing or divergent committed data blocks activation.
+
+## Invariants
+
+1. Only the current fenced owner can advance the cluster head. Lease expiry and epoch checks run under the same row lock as head advancement. Ownership acquisition increments the epoch. A heartbeat is evidence of health.
+2. Each successor binds cluster, parent, epoch, sequence, operation ID and payload digest. A committed marker references validated durable prepared bytes and eligible SQL changes made atomically with the marker.
+3. An authoritative effect is released only with a verified decision and a valid independent serving fence. Every protected sink must honor that fence, including queued egress and third-party participants. Stock Paper egress and freeze/resume controls are open research gates.
+4. Recovery verifies a complete committed chain from an eligible snapshot, reconstructs isolated state, then activates it exactly once by identity. Player, world and economy state form a consistency group when an operation crosses them.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Captured
+    Captured --> Prepared
+    Prepared --> Committed: Locked MariaDB transaction
+    Prepared --> Aborted: Reconciled ineligible attempt
+    Committed --> Released: Decision verified and serving fence valid
+    Committed --> Recovered: Verified standby activation
+    Released --> Recovered: Primary failure
+```
+
+| Interruption | Recovery rule |
+| --- | --- |
+| Capture incomplete or send interrupted | Discard incomplete bytes; reconstruct last committed cut |
+| During standby append | Validate frame boundaries and digest; ignore torn uncommitted tail |
+| After forced append, before receipt observed | Return the same receipt for an identical request; reject conflicting binding |
+| After receipt, before SQL decision | Prepared remains invisible; exclusion by current authoritative epoch determines reclamation |
+| During SQL COMMIT or response lost | Re-read by operation ID on the authoritative writer after serializing against the previous decision; hold egress while uncertain |
+| After marker, before egress | Recover operation; client may have missed success and must resynchronize |
+| After egress, before active observes failure | Recover committed state; discard outputs from stale serving epochs |
+| During candidate activation | Keep routes disabled; recreate staged state from indexed verified checkpoints |
+| Database unavailable or rolled back | Stop protected decisions and routing; a restored DB needs explicit lineage reconciliation |
+
+Pin prepared payloads until the decision can no longer commit or an independently recoverable checkpoint supersedes them. A timeout alone cannot release a pin. Restore and replay must operate on isolated generations so a crash halfway through applying after-images cannot expose partial state. A newer head or different deployment identity invalidates readiness. Model lease expiry during locks and safety during clock jumps, pauses, partitions, and stale buffered release before implementing a production serving fence.

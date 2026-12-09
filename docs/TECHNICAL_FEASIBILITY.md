@@ -38,3 +38,8 @@ Research checked 2026-12-09. API contracts below are documentary evidence. FailG
 - Gradle supports a checksummed wrapper; require Java 25-compatible Gradle. Verify both binaries, tests and cloud build commands. Review GitHub hosted runner policies and EULA before adding integration runtime execution. [Gradle compatibility](https://docs.gradle.org/current/userguide/compatibility.html) · [Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html) · [Minecraft EULA](https://www.minecraft.net/en-us/eula)
 
 Exact mapped call-path verification, external plugin surveys, transport and DB fault experiments, platform-specific durability, and legal distribution review remain open. Local checkout began with an unborn branch and no tracked files. Remote inspection through the web tool was unavailable.
+
+
+## Exact-build observation
+
+Paper 26.3 build 273 (source f9a9898347343ac23a52f51fa1ac31180b560177) loaded both the foundation and isolated probe. At tick 2 a direct Block.setType change was visible without a BlockPlaceEvent. This disproves coverage by BlockPlaceEvent alone for that mutation. Velocity 4.3.1 build 45 loaded the proxy foundation and listened on loopback. Backend switching and gameplay were outside these observations.

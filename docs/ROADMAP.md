@@ -3,8 +3,8 @@
 | Milestone | Depends on | Status | Exit gate |
 | --- | --- | --- | --- |
 | M0 Planning | — | Recorded | Plan, feasibility, risks and execution gates exist before code |
-| M1 Foundation | M0 | Next | Wrapper, tests, two JARs, CI and observed stock-server startup where available |
-| M2 Feasibility | M1 | Planned | Reproducible tick/capture/restore/egress experiments and explicit gaps |
+| M1 Foundation | M0 | Verified locally | Wrapper, tests, two JARs, CI and observed stock-server startup where available |
+| M2 Feasibility | M1 | Experimental | Reproducible tick/capture/restore/egress experiments and explicit gaps |
 | M3 Primitives | M1, M2 design | Planned | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Planned | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | Planned | Authenticated bounded streams, resume and durable receipt tests |
@@ -17,4 +17,4 @@
 | M12 Admin/observability | M9–M11 | Planned | Guided installation, clear protection state, permission/redaction tests |
 | M13 Hardening | M7–M12 | Planned | Repeated real-cluster chaos, compatibility, security, upgrades and measured claims |
 
-First experiment: compare tick-end event observations against an independent live-state sample after a direct plugin mutation. Follow with outbound ordering, freeze and restore-before-activation probes. Keep all probes out of production plugin artifacts.
+First experiment passed on Paper 26.3 build 273. A direct block mutation was visible at tick end without BlockPlaceEvent. Next reproduce a native save/restore comparison and trace outbound ordering, freeze and restore-before-activation. Keep all probes out of production plugin artifacts.

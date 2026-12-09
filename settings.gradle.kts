@@ -1,0 +1,17 @@
+rootProject.name = "FailGuard"
+include("failguard-paper", "failguard-velocity", "failguard-testing")
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        mavenCentral()
+        maven("https://repo.papermc.io/repository/maven-public/") {
+            content {
+                includeGroup("io.papermc.paper")
+                includeGroup("com.velocitypowered")
+                includeGroup("net.md-5")
+                includeGroup("com.mojang")
+            }
+        }
+    }
+}

@@ -1,0 +1,4 @@
+name: FailGuardTickProbe
+version: '0.1'
+main: com.maticcm.failguard.testing.TickMutationProbe
+api-version: '26.3'

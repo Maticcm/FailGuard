@@ -1,0 +1,10 @@
+# Development log
+
+## 2026-12-09
+
+- M0: Recorded architecture, feasibility, risks and milestones before implementation. Planning commit `0f207c8`.
+- M1: Set up Java 25 and Gradle 9.2.1, checked the Gradle distribution checksum, and generated the wrapper. Pinned Paper API 26.3 build 273 and Velocity API 4.3.1 based on upstream metadata. The first build exposed a missing Brigadier repository allowlist entry, which was corrected.
+- M2: Added an isolated tick-end fixture that compares a direct block change with the absence of a player block-placement event. The probe passed at tick 2 on Paper 26.3 build 273. It observed one direct block change without an associated BlockPlaceEvent.
+
+
+- Verification: the wrapper clean build passed with two packaging tests and zero failures or skips. Both stock runtimes started in isolated loopback fixtures and loaded the plugins. Velocity 4.3.1 build 45 emitted an upstream Unsafe deprecation warning. The CI workflow is configured. No hosted run, cluster fault tests or performance measurements were observed.
