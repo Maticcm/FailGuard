@@ -23,7 +23,7 @@ public final class CommitStore {
             WHERE stream_id = ? AND operation_id = ?
             """;
     private static final String HEAD = """
-            SELECT tick FROM failguard_commit_v1 WHERE stream_id = ? ORDER BY tick DESC LIMIT 1
+            SELECT tick, operation_id, digest FROM failguard_commit_v1 WHERE stream_id = ? ORDER BY tick DESC LIMIT 1
             """;
     private static final String INSERT = """
             INSERT INTO failguard_commit_v1
@@ -180,6 +180,18 @@ public final class CommitStore {
             query.setBytes(1, stream);
             try (var rows = query.executeQuery()) {
                 return rows.next() ? rows.getLong(1) : 0L;
+            }
+        }
+    }
+
+    static boolean matchesHead(Connection connection, UUID stream, long tick, UUID operation, byte[] digest)
+            throws SQLException {
+        try (var query = OwnershipStore.statement(connection, HEAD)) {
+            query.setBytes(1, OwnershipStore.id(stream));
+            try (var rows = query.executeQuery()) {
+                return rows.next() && rows.getLong(1) == tick
+                        && MessageDigest.isEqual(rows.getBytes(2), OwnershipStore.id(operation))
+                        && MessageDigest.isEqual(rows.getBytes(3), digest);
             }
         }
     }

@@ -71,3 +71,5 @@
 - The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyDrain -Direction withdrawal -TransportDelayMs 40` passed live revocation, full drain and partial drain with signed promotion. Commit latency was 567–630 ms and the three read-only recoveries verified in 12.47–13.29 s. These are loopback relay measurements with configured delay. They do not establish geographic WAN performance or production tick overhead.
 
 - `./gradlew.bat --no-daemon clean build --warning-mode fail` passed on the signed-promotion commit, with six storage tests and two packaging tests. The build regenerated both plugin JARs.
+
+- Verified hosted run 48371892917 passed all four jobs at `f831420`. Added `V004__route_readiness.sql` and ran `tools/mariadb-ownership-smoke.ps1` against local MariaDB 11.8.6. Eight tests passed. The new cases reject missing readiness, altered recovery bytes, a different proxy session, a wrong signing key, an expired lease and an advanced head. Exact readback resolves a simulated lost publication response. Paper and Velocity integration follows in the connected fixture.

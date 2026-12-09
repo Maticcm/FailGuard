@@ -49,6 +49,9 @@ class MariaDbOwnershipTest {
             try (var closures = getClass().getResourceAsStream("/db/V003__route_closures.sql")) {
                 sql.execute(new String(Objects.requireNonNull(closures).readAllBytes(), StandardCharsets.UTF_8));
             }
+            try (var readiness = getClass().getResourceAsStream("/db/V004__route_readiness.sql")) {
+                sql.execute(new String(Objects.requireNonNull(readiness).readAllBytes(), StandardCharsets.UTF_8));
+            }
             try (var provision = conn.prepareStatement("INSERT INTO failguard_ownership_v1 (stream_id) VALUES (?)")) {
                 provision.setBytes(1, streamBytes());
                 assertEquals(1, provision.executeUpdate());
@@ -106,6 +109,78 @@ class MariaDbOwnershipTest {
         assertTrue(routes.isClosed(stream, 1));
         assertTrue(routes.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
         assertEquals(owner, store.current(stream).orElseThrow());
+    }
+
+    @Test
+    void readinessRequiresTheExactCommittedHeadAndLiveOwner(@TempDir java.nio.file.Path directory) throws Exception {
+        var generator = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var backendKey = generator.generateKeyPair();
+        var proxyKey = generator.generateKeyPair();
+        var proxy = UUID.randomUUID();
+        var readiness = new RouteReadinessStore(source, proxy, backendKey.getPublic());
+        var closures = new RouteClosureStore(source, proxy, proxyKey.getPublic());
+        var commits = new CommitStore(source, backendKey.getPublic());
+        var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var checkpoint = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
+
+        try (var journal = TickJournal.open(directory.resolve("readiness.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            var prepares = new StandbyPrepare(journal, backendKey.getPrivate());
+            commits.commit(primary, checkpoint, prepares.prepare(checkpoint));
+            expire();
+            closures.publish(RouteClosureStore.sign(primary, proxy, proxyKey.getPrivate()));
+            var owner = closures.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
+            assertEquals(java.util.List.of(checkpoint), commits.recover(owner, journal));
+
+            var proof = RouteReadinessStore.sign(owner, proxy, checkpoint, backendKey.getPrivate());
+            var altered = new TickMutation(stream, checkpoint.operation(), 1, 1, 0, new byte[] {2});
+            assertThrows(IllegalStateException.class,
+                    () -> readiness.publish(RouteReadinessStore.sign(owner, proxy, altered, backendKey.getPrivate())));
+            assertThrows(IllegalArgumentException.class,
+                    () -> readiness.publish(RouteReadinessStore.sign(owner, proxy, checkpoint, proxyKey.getPrivate())));
+            assertThrows(IllegalArgumentException.class, () -> readiness.publish(
+                    RouteReadinessStore.sign(owner, UUID.randomUUID(), checkpoint, backendKey.getPrivate())));
+            assertTrue(readiness.current(stream).isEmpty());
+
+            var faulty = new RouteReadinessStore(withLostCommitResponse(source), proxy, backendKey.getPublic());
+            assertThrows(SQLException.class, () -> faulty.publish(proof));
+            assertTrue(readiness.isCurrent(proof));
+            readiness.publish(proof);
+            assertTrue(new RouteReadinessStore(source, UUID.randomUUID(), backendKey.getPublic()).current(stream).isEmpty());
+            assertTrue(new RouteReadinessStore(source, proxy, proxyKey.getPublic()).current(stream).isEmpty());
+
+            var forged = new OwnershipStore.Fence(stream, UUID.randomUUID(), owner.epoch());
+            assertThrows(IllegalStateException.class,
+                    () -> readiness.publish(RouteReadinessStore.sign(forged, proxy, checkpoint, backendKey.getPrivate())));
+            journal.adoptEpoch(2);
+            var newer = new TickMutation(stream, UUID.randomUUID(), 2, 2, 1, new byte[] {3});
+            commits.commit(owner, newer, prepares.prepare(newer));
+            assertTrue(readiness.current(stream).isEmpty());
+            assertFalse(readiness.isCurrent(proof));
+            assertThrows(IllegalStateException.class, () -> readiness.publish(proof));
+        }
+    }
+
+    @Test
+    void expiryInvalidatesPublishedReadiness(@TempDir java.nio.file.Path directory) throws Exception {
+        var key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var proxy = UUID.randomUUID();
+        var readiness = new RouteReadinessStore(source, proxy, key.getPublic());
+        var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var checkpoint = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
+        try (var journal = TickJournal.open(directory.resolve("expiry.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            new CommitStore(source, key.getPublic()).commit(primary, checkpoint,
+                    new StandbyPrepare(journal, key.getPrivate()).prepare(checkpoint));
+        }
+        expire();
+        var owner = store.tryAcquire(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
+        var proof = RouteReadinessStore.sign(owner, proxy, checkpoint, key.getPrivate());
+        readiness.publish(proof);
+        assertTrue(readiness.isCurrent(proof));
+        expire();
+        assertTrue(readiness.current(stream).isEmpty());
+        assertThrows(IllegalStateException.class, () -> readiness.publish(proof));
     }
 
     private static String requiredFixtureEnv(String key) {

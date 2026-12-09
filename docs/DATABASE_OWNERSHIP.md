@@ -1,5 +1,9 @@
 # Database ownership dependency
 
+## Signed recovery readiness
+
+`V004__route_readiness.sql` records a recovering backend's signed readiness for one ownership epoch and one proxy process session. The proof binds the stream, owner session, proxy session, operation, tick and full BLAKE3 mutation digest. Readers verify the signature, live lease and exact committed head under the stream's ownership lock. Lease expiry, a changed head or a different proxy session invalidates readiness. Identical publication is idempotent while the proof remains eligible, and a lost SQL response is resolved by exact readback. The publisher must verify local restore before signing. Socket authority remains a separate serving fence.
+
 ## Signed route closure
 
 The guarded acquisition path accepts a closure only for the previous stream, epoch, backend owner session and expected Velocity process session. The proxy signs these fields with its pinned Ed25519 key after it closes the old frontend. MariaDB stores the proof in `V003__route_closures.sql`. The publishing transaction locks the recorded owner row and rejects stale or conflicting records. The acquisition takes that same row lock, verifies the proof, and then checks lease expiry before advancing the epoch. A closure receipt never grants authority through a live SQL lease.
