@@ -35,6 +35,7 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
     private boolean deposit;
     private boolean source;
     private boolean sideEffects;
+    private boolean progression;
     private Path snapshot;
     private int packetCount;
 
@@ -61,6 +62,7 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
         }
         source = mode.equals("source");
         sideEffects = Boolean.getBoolean("failguard.fixture.sideEffects");
+        progression = Boolean.getBoolean("failguard.fixture.progression");
         deposit = Boolean.getBoolean("failguard.fixture.deposit");
         snapshot = Path.of(System.getProperty("failguard.fixture.snapshot"));
         if (!source) {
@@ -104,7 +106,20 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
     private void sourceTick(long tick) {
         if (write == null) {
             state = fixture();
-            state.seed(deposit, sideEffects);
+            state.seed(deposit, sideEffects || progression);
+            if (progression) {
+                var before = state.progression();
+                state.transfer(deposit);
+                var after = state.progression();
+                if (!deposit && (before.get("advancements").equals(after.get("advancements"))
+                        || before.get("recipeBook").equals(after.get("recipeBook")))) {
+                    throw new IllegalStateException("Withdrawal did not change both native progression groups");
+                }
+                var captured = state.capture(tick, EPOCH, deposit);
+                captured.put("progression", after);
+                write = CompletableFuture.supplyAsync(() -> forceSnapshot(captured), io);
+                return;
+            }
             gate.arm();
             if (sideEffects) {
                 checkSideEffects();
@@ -130,6 +145,11 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
         }
         if (write.isDone()) {
             Receipt receipt = write.join();
+            if (progression) {
+                done = true;
+                getLogger().info("FAILGUARD_NATIVE_SOURCE_PASS progressionBytes=" + receipt.bytes());
+                return;
+            }
             if (state.channel().readOutbound() != null) {
                 throw new IllegalStateException("Outbound packet escaped before receipt consumption");
             }
@@ -195,10 +215,27 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
             throw new IllegalStateException("Fixture snapshot tick, epoch or direction mismatch");
         }
         state = fixture();
+        if (progression) {
+            var initial = state.progression();
+            var malformed = expected.getCompound("progression").orElseThrow().copy();
+            malformed.putString("recipeBook", "invalid");
+            try {
+                state.restoreProgression(malformed);
+                throw new IllegalStateException("Malformed progression was accepted");
+            } catch (java.util.NoSuchElementException rejected) {
+                if (!initial.equals(state.progression())) {
+                    throw new IllegalStateException("Malformed progression changed the detached player", rejected);
+                }
+            }
+        }
         for (int attempt = 0; attempt < 2; attempt++) {
             state.restore(expected);
             state.verifyTransfer(deposit);
             CompoundTag observed = state.capture(tick, epoch, deposit);
+            if (progression) {
+                state.restoreProgression(expected.getCompound("progression").orElseThrow());
+                observed.put("progression", state.progression());
+            }
             if (!expected.equals(observed)) {
                 var differences = expected.keySet().stream()
                         .filter(key -> !java.util.Objects.equals(expected.get(key), observed.get(key))).sorted().toList();

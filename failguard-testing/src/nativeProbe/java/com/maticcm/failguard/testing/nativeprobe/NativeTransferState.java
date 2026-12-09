@@ -116,6 +116,14 @@ final class NativeTransferState implements AutoCloseable {
         return count;
     }
 
+    CompoundTag progression() {
+        return NativeProgression.capture(player);
+    }
+
+    void restoreProgression(CompoundTag snapshot) {
+        NativeProgression.restore(player, snapshot);
+    }
+
     CompoundTag capture(long sourceTick, long epoch, boolean deposit) {
         requireIdleMenu();
         var tag = new CompoundTag();

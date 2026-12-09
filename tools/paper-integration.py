@@ -60,20 +60,21 @@ def install_client(directory):
     return directory / "node_modules" / "minecraft-protocol"
 
 
-def wait_for_start(process, server_log):
+def wait_for_start(process, server_log, marker=""):
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         output = server_log.read_text(encoding="utf-8", errors="replace")
-        if process.poll() is not None or "Error occurred while enabling FailGuardNativeTransferProbe" in output:
+        if process.poll() is not None or any(failure in output for failure in (
+                "Error occurred while enabling FailGuardNativeTransferProbe", "FAILGUARD_NATIVE_PROBE_FAIL")):
             raise RuntimeError(f"Paper failed to start. See {server_log}")
-        if "Done (" in output and "FailGuard Paper loaded." in output:
+        if "Done (" in output and "FailGuard Paper loaded." in output and marker in output:
             return
         time.sleep(0.25)
     raise RuntimeError(f"Paper startup timed out. See {server_log}")
 
 
-def exercise(root, java, paper, runtime, client, direction):
-    work = root / direction
+def exercise(root, java, paper, runtime, client, direction, mode="connected", snapshot=None):
+    work = root / (direction if mode == "connected" else f"{direction}-{mode}")
     plugins = work / "plugins"
     plugins.mkdir(parents=True)
     for project, artifact in (("paper", "FailGuard-Paper"), ("testing", "FailGuard-NativeTransferProbe")):
@@ -92,12 +93,19 @@ def exercise(root, java, paper, runtime, client, direction):
     ]), encoding="ascii")
     server_log = work / "paper.log"
     command = [java, "-Xms256m", "-Xmx1g", f"-DbundlerRepoDir={runtime}",
-               "-Dfailguard.fixture.mode=connected",
+               f"-Dfailguard.fixture.mode={mode}",
                f"-Dfailguard.fixture.deposit={str(direction == 'deposit').lower()}",
                "-jar", str(paper), "--nogui"]
+    if snapshot is not None:
+        command[1:1] = ["-Dfailguard.fixture.progression=true", f"-Dfailguard.fixture.snapshot={snapshot}"]
     with server_log.open("wb") as output, subprocess.Popen(
             command, cwd=work, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT) as paper_process:
         try:
+            if mode != "connected":
+                marker = f"FAILGUARD_NATIVE_{mode.upper()}_PASS"
+                wait_for_start(paper_process, server_log, marker)
+                print(f"{direction} progression {mode} verified", flush=True)
+                return
             wait_for_start(paper_process, server_log)
             client_log = work / "client.log"
             run(["node", str(ROOT / "tools" / "connected-transfer-client.cjs"), str(client), str(port),
@@ -114,6 +122,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--accept-minecraft-eula", action="store_true", required=True)
     parser.add_argument("--paper-jar", type=Path)
+    parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -138,6 +147,10 @@ def main():
     client = install_client(root / "client")
     for direction in ("withdrawal", "deposit"):
         exercise(root, java, paper, runtime, client, direction)
+        if args.progression:
+            snapshot = root / f"{direction}.nbt"
+            for mode in ("source", "destination"):
+                exercise(root, java, paper, runtime, client, direction, mode, snapshot)
 
 
 if __name__ == "__main__":

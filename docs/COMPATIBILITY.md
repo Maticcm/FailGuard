@@ -16,3 +16,6 @@ The experiment stays in its own artifact. No compatibility decision permits stri
 
 
 The standalone transport and commit fixture passed with TLS 1.3, Ed25519 receipts and MariaDB 11.8.6 on Windows. The experiment does not run inside the Paper or Velocity entry points.
+
+
+Paper 26.3 build 273 detached progression snapshots use the native advancement and recipe codecs and were replayed twice per tested transfer. Session-local advancement projection is rebuilt. Live reconnect behavior, arbitrary plugin/datapack rewards and fenced packet release remain unqualified.

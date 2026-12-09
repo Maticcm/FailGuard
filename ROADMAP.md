@@ -15,13 +15,13 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **5** partial · **4** experimental · **4** blocked · **56** not implemented
+**14/83** verified requirements · **5** partial · **5** experimental · **3** blocked · **56** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Core architecture and project foundation | 2/5 | 40.0% | 1 | 0 | 0 | 2 |
 | Paper and Velocity integration | 2/4 | 50.0% | 0 | 0 | 0 | 2 |
-| Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 2 | 1 | 1 |
+| Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 3 | 0 | 1 |
 | Tick-accurate replication | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
 | Durable transaction journals | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
 | Distributed commit protocol | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
@@ -54,8 +54,8 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M4–M6, fenced commit coordination and the first connected-client transaction
-- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 3 MariaDB 11.8.6 integration tests passed, including TLS prepare and ambiguous commit readback; 5 native Paper fixture runs and both connected chest transfers passed. [GitHub CI](https://github.com/Maticcm/FailGuard/actions/runs/48274589032) passed for the commit-protocol update. [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: Connected-client transfers work on one Paper server. Distributed gameplay recovery still requires advancement and recipe state restoration and an independent serving fence.
+- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 3 MariaDB 11.8.6 integration tests passed, including TLS prepare and ambiguous commit readback; 5 native Paper fixture runs and both connected chest transfers passed. [Linux MariaDB and Paper CI](https://github.com/Maticcm/FailGuard/actions/runs/48276489715) passed. Detached progression replay passed twice per transfer direction locally. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: Connected-client transfers work on one Paper server. Distributed gameplay recovery still requires progression-aware gated release, an independent serving fence and restore-before-reconnect verification.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -83,7 +83,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | NATIVE-01 | 🧪 | Bounded chest transfer after-images | Stock Paper restored both quick-move directions with a synthetic player. A connected client now verifies both directions on one Paper server. Cross-server client restore, activation and side-effect closure remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
 | NATIVE-02 | 🧪 | Authoritative packet tracing and gating | Embedded gating held slot updates. A connected client observed inventory, advancement and recipe effects on an ordinary server connection. Live gating remains open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
-| NATIVE-03 | 🔴 | Native advancement and recipe state closure | Connected withdrawal emitted 12 recipe-book updates and one advancement update. The complete progression state still needs capture and restore. |
+| NATIVE-03 | 🧪 | Native advancement and recipe state closure | Codec-based persistent progression restored twice on detached Paper players. Connected capture observes native changes. Live packet gating, reconnect and side-effect closure remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
 | NATIVE-04 | [ ] | Restore-before-simulation activation | Build a safe restore barrier for candidate state, native schedulers, transient state and outbound serialization. |
 
 ## Tick-accurate replication
@@ -268,7 +268,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills and synthetic stock-server snapshots run. Connected gameplay and full cluster crash stages remain open. |
 | TEST-03 | 🟡 | Connected client and automated distributed chaos | A pinned client exercises both transfers on stock Paper. The automated dual-Paper, MariaDB and Velocity crash matrix and recovery oracles remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
-| TEST-04 | 🟡 | Scheduled qualification and release automation | Hosted workflow defines MariaDB and connected Paper jobs with bounded diagnostic artifacts. Portable Paper runner passed locally. Long chaos, security, benchmarks and release checks remain open. |
+| TEST-04 | 🟡 | Scheduled qualification and release automation | Linux hosted MariaDB and connected Paper jobs passed and published reports, logs and development JARs. [CI run](https://github.com/Maticcm/FailGuard/actions/runs/48276489715). Long chaos, security, benchmarks and release checks remain open. |
 
 ## Documentation and deployment
 

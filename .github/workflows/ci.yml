@@ -105,7 +105,7 @@ jobs:
           node-version: '26.12.1'
           package-manager-cache: false
       - name: Run connected Paper transfers
-        run: python3 tools/paper-integration.py --accept-minecraft-eula
+        run: python3 tools/paper-integration.py --accept-minecraft-eula --progression
       - name: Upload connected Paper evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -115,5 +115,5 @@ jobs:
           path: |
             build/integration/paper-*/*.log
             build/integration/paper-*/client/*.log
-            build/integration/paper-*/deposit/*.log
-            build/integration/paper-*/withdrawal/*.log
+            build/integration/paper-*/deposit*/*.log
+            build/integration/paper-*/withdrawal*/*.log

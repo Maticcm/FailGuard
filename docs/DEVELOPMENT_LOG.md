@@ -30,3 +30,7 @@
 
 
 - Added the portable Paper integration runner and expanded hosted CI with real MariaDB and connected Paper jobs, plus short-retention evidence uploads. The new Python runner passed both transfer directions on Windows with the pinned Paper JAR. Hosted Linux evidence is pending.
+
+
+- Linux hosted CI run 48276489715 passed the expanded Gradle, MariaDB and connected Paper jobs. The three evidence archives were published.
+- Detached progression replay passed on separate stock Paper processes for both directions, twice per destination, including malformed recipe rejection. Native recipe iteration order differed across JVMs; normalizing sets by identifier fixed snapshot comparison. Live recovery and packet gating remain open.

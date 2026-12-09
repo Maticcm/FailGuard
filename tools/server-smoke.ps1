@@ -13,6 +13,7 @@ param(
     [string]$Snapshot,
     [switch]$Deposit,
     [switch]$NativeSideEffects,
+    [switch]$NativeProgression,
     [string]$ConnectedClientModule
 )
 
@@ -31,6 +32,9 @@ if ($NativeSideEffects -and ($NativeMode -ne 'source' -or $Deposit)) {
 }
 if ($NativeMode -eq 'connected' -and !$ConnectedClientModule) {
     throw 'The connected probe requires a pinned protocol client module directory.'
+}
+if ($NativeProgression -and ($NativeMode -notin @('source', 'destination') -or $NativeSideEffects)) {
+    throw 'The progression fixture requires a native source or destination without the negative control.'
 }
 $root = Split-Path -Parent $PSScriptRoot
 $server = (Resolve-Path -LiteralPath $ServerJar).Path
@@ -76,6 +80,7 @@ $arguments = @('-Xms256m', '-Xmx1g')
 if ($NativeMode) {
     $depositValue = $Deposit.IsPresent.ToString().ToLowerInvariant()
     $arguments += @("-Dfailguard.fixture.mode=$NativeMode", "-Dfailguard.fixture.deposit=$depositValue",
+        "-Dfailguard.fixture.progression=$($NativeProgression.IsPresent.ToString().ToLowerInvariant())",
         "-Dfailguard.fixture.sideEffects=$($NativeSideEffects.IsPresent.ToString().ToLowerInvariant())",
         ('"-Dfailguard.fixture.snapshot=' + $Snapshot + '"'))
 }

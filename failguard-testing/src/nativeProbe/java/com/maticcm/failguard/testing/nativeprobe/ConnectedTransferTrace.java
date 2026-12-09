@@ -64,6 +64,8 @@ final class ConnectedTransferTrace implements Listener {
         }
         checked = true;
         Player player = (Player) event.getWhoClicked();
+        var nativePlayer = ((org.bukkit.craftbukkit.entity.CraftPlayer) player).getHandle();
+        var before = NativeProgression.capture(nativePlayer);
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             int inChest = count(chest);
             int inPlayer = count(player.getInventory());
@@ -71,7 +73,15 @@ final class ConnectedTransferTrace implements Listener {
                 plugin.getLogger().severe("FAILGUARD_CONNECTED_FAIL chest=" + inChest + " player=" + inPlayer);
                 return;
             }
-            plugin.getLogger().info("FAILGUARD_CONNECTED_PASS chest=" + inChest + " player=" + inPlayer);
+            var after = NativeProgression.capture(nativePlayer);
+            boolean advancementsChanged = !before.get("advancements").equals(after.get("advancements"));
+            boolean recipesChanged = !before.get("recipeBook").equals(after.get("recipeBook"));
+            if (!deposit && (!advancementsChanged || !recipesChanged)) {
+                plugin.getLogger().severe("FAILGUARD_CONNECTED_FAIL withdrawal progression did not change");
+                return;
+            }
+            plugin.getLogger().info("FAILGUARD_CONNECTED_PASS chest=" + inChest + " player=" + inPlayer
+                    + " advancementsChanged=" + advancementsChanged + " recipesChanged=" + recipesChanged);
         });
     }
 
