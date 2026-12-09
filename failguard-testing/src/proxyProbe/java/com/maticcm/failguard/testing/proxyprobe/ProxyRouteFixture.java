@@ -4,6 +4,7 @@ import com.google.inject.Inject;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
+import com.maticcm.failguard.database.RouteReleaseStore;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
@@ -37,12 +38,14 @@ public final class ProxyRouteFixture {
     private OwnershipStore ownership;
     private RouteClosureStore closures;
     private RouteReadinessStore readiness;
+    private RouteReleaseStore permits;
     private PrivateKey closureKey;
     private String route = "primary";
     private Channel admitted;
     private boolean revoked;
     private final AtomicBoolean polling = new AtomicBoolean();
     private boolean failed;
+    private boolean releaseGranted;
 
     @Inject
     public ProxyRouteFixture(ProxyServer proxy, Logger logger) {
@@ -64,6 +67,7 @@ public final class ProxyRouteFixture {
             closureKey = (PrivateKey) credentials.getKey("local", password);
             ownership = new OwnershipStore(database);
             closures = new RouteClosureStore(database, proxySession, credentials.getCertificate("local").getPublicKey());
+            permits = new RouteReleaseStore(database, proxySession, credentials.getCertificate("local").getPublicKey());
             var standbyTrust = KeyStore.getInstance("PKCS12");
             try (var input = Files.newInputStream(directory.resolve("standby-cert.p12"))) {
                 standbyTrust.load(input, password);
@@ -107,6 +111,9 @@ public final class ProxyRouteFixture {
                 revoke();
             }
             if (!revoked || failed) {
+                if (!failed && acceptsClosedFrontend && !releaseGranted) {
+                    authorizeRelease();
+                }
                 return;
             }
             boolean eligible = readiness.current(stream).isPresent();
@@ -132,6 +139,21 @@ public final class ProxyRouteFixture {
         }
     }
 
+    private void authorizeRelease() throws SQLException {
+        Channel frontend;
+        synchronized (this) {
+            frontend = "primary".equals(route) ? admitted : null;
+        }
+        if (frontend == null || !frontend.isActive()) {
+            return;
+        }
+        var current = ownership.current(stream);
+        if (current.isPresent() && permits.grantCurrentHead(current.orElseThrow(), closureKey)) {
+            releaseGranted = true;
+            logger.info("M6_PROXY_RELEASE_GRANTED");
+        }
+    }
+
     private void failClosed(SQLException failure) {
         Channel stale;
         synchronized (this) {
@@ -143,7 +165,7 @@ public final class ProxyRouteFixture {
         if (stale != null) {
             stale.close();
         }
-        logger.error("M6_FIXTURE_FAILED checking signed standby readiness", failure);
+        logger.error("M6_FIXTURE_FAILED coordinating the signed route", failure);
     }
 
     private void revoke() {

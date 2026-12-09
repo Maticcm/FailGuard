@@ -7,7 +7,6 @@ const protocol = require(path.resolve(moduleDirectory))
 const deposit = direction === 'deposit'
 const drains = mode === 'drain' || mode === 'prefix'
 const primaryFixture = mode === 'hold' || drains
-const drainPermit = drains ? path.join(path.dirname(itemPath), 'allow-primary-drain') : undefined
 const prefixKill = mode === 'prefix' ? path.join(path.dirname(itemPath), 'kill-after-prefix') : undefined
 const recovering = mode === 'recover' || mode === 'recover-baseline'
 const expectedDeposit = mode === 'recover-baseline' ? !deposit : deposit
@@ -63,7 +62,7 @@ function confirmKilledPrimary () {
 }
 
 function gated () {
-  return clicked && (mode === 'hold' || (drainPermit && !fs.existsSync(drainPermit)))
+  return clicked && mode === 'hold'
 }
 
 function confirmClosedAdmission () {
@@ -81,7 +80,7 @@ client.on('error', error => {
 })
 client.on('packet', (packet, metadata) => {
   if (drains && clicked && effects.has(metadata.name)) {
-    if (gated()) fail(new Error('Primary leaked ' + metadata.name + ' before the drain permit'))
+    if (wireOrder.length === 0) console.log('First committed effect unixMillis=' + Date.now())
     wireOrder.push(metadata.name)
     if (mode === 'prefix') {
       if (wireOrder.length !== 1) fail(new Error('Primary released more than the first held packet'))

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -279,7 +280,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             try:
                 wait_for_start(primary, primary_log, "M6_COMMITTED")
                 if drain:
-                    (case / "allow-primary-drain").touch(exist_ok=False)
+                    wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
                     if mode == "prefix":
                         wait_for_start(primary, primary_log, "M6_PRIMARY_PREFIX")
                         wait_for_log(primary_client, client_log, "Committed prefix received:")
@@ -287,6 +288,10 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     else:
                         wait_for_start(primary, primary_log, "M6_PRIMARY_DRAINED")
                         wait_for_log(primary_client, client_log, f"Connected {direction} verified")
+                    verified = read_time_marker(primary_log, "M6_RELEASE_AUTHORIZED")
+                    first_effect = read_time_marker(client_log, "First committed effect")
+                    if first_effect < verified:
+                        raise RuntimeError(f"Client observed an effect before the signed permit was verified. See {client_log}")
                     killed = time.monotonic()
                     primary.kill()
                     primary.wait(timeout=15)
@@ -319,6 +324,14 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         phase = {"hold": "route revocation", "drain": "post-drain crash", "prefix": "mid-drain crash"}[mode]
         elapsed = time.monotonic() - (killed if drain else revoked)
         print(f"{direction} proxy fence: independently checked in {elapsed:.2f}s after {phase}", flush=True)
+
+
+def read_time_marker(log, marker):
+    contents = log.read_text(encoding="utf-8", errors="replace")
+    match = re.search(re.escape(marker) + r" unixMillis=(\d+)", contents)
+    if match is None:
+        raise RuntimeError(f"Missing {marker}. See {log}")
+    return int(match.group(1))
 
 
 def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None):

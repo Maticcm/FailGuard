@@ -54,8 +54,8 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48371892917) passed all four lanes at `f831420`. Nine local MariaDB tests and all six proxy cases passed, including suppressed admission before signed readiness in both transfer directions. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: Signed closure and checkpoint readiness now gate replacement and routing in the fixture. Autonomous primary release, failure detection, partition and restart qualification, broader state coverage and protected writes after reconnect remain open.
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48377770106) passed build, nine MariaDB tests and the proxy readiness lane. All six local cases passed with signed packet release, closure and readiness. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: The fixture uses signed release, closure and readiness. Autonomous fault detection, partition and restart qualification, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -107,7 +107,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | COMMIT-01 | [x] | Standalone authenticated prepare and MariaDB marker | Local integration passes mutual TLS, receipt binding, forced prepare, ambiguous COMMIT readback and replay. [Database evidence](docs/DATABASE_OWNERSHIP.md) |
-| COMMIT-02 | 🧪 | Complete distributed gameplay commit | The fixture drains committed output and rejects delayed old-owner output. The stock proxy signs closure before the Paper standby advances the epoch. Autonomous activation and release authorization remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| COMMIT-02 | 🧪 | Complete distributed gameplay commit | Stock Velocity signs the exact committed operation for release, and Paper verifies it before drain. The fixture also enforces signed closure and readiness for recovery. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | COMMIT-03 | 🟡 | Checkpoint reconciliation and receipt key lifecycle | Detached recovery verifies the journal against the SQL head and resolves older prepares. Plugin application, pinned snapshots and peer-key rotation remain open. [Evidence](docs/CONSISTENCY_MODEL.md) |
 
 ## MariaDB integration and ownership fencing
@@ -115,7 +115,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | DB-01 | [x] | Standalone transactional ownership admission | MariaDB 11.8.6 tests cover racing candidates, stale renewals and ownership readback. [Database ownership](docs/DATABASE_OWNERSHIP.md) |
-| DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | Real MariaDB tests cover closure, readiness and exact release permission. Both hosts consume closure and readiness in the connected recovery fixture. Release integration and production provisioning remain open. [Evidence](docs/DATABASE_OWNERSHIP.md) |
+| DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | MariaDB, Paper and Velocity use signed closure, readiness and exact release authorization in the connected fixture. Production provisioning and full fault qualification remain open. [Evidence](docs/DATABASE_OWNERSHIP.md) |
 | DB-03 | [ ] | Schema migration, pooled connections and outage policy | Isolate DDL and operational grants. Test deadlines, fail-closed retries, restore/rollback and compatible migrations. |
 
 ## Player inventory and entity synchronization

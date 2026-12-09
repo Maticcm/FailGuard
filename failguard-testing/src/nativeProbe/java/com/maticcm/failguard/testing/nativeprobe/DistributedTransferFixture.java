@@ -4,6 +4,7 @@ import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
+import com.maticcm.failguard.database.RouteReleaseStore;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
 import com.maticcm.failguard.storage.StandbyPrepare;
@@ -105,7 +106,7 @@ final class DistributedTransferFixture implements Listener {
             try (var connection = database.getConnection(); var statement = connection.createStatement()) {
                 for (String migration : new String[] {
                         "V001__ownership.sql", "V002__committed_ticks.sql", "V003__route_closures.sql",
-                        "V004__route_readiness.sql"}) {
+                        "V004__route_readiness.sql", "V005__release_permits.sql"}) {
                     try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream("/db/" + migration))) {
                         statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
                     }
@@ -327,7 +328,7 @@ final class DistributedTransferFixture implements Listener {
                     plugin.getLogger().info("M6_COMMITTED millis="
                             + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inputNanos));
                     switch (boundary) {
-                        case "proxy-fence", "proxy-drain", "proxy-prefix" -> requestDrain(owners, fence, channel);
+                        case "proxy-fence", "proxy-drain", "proxy-prefix" -> requestDrain(database, owners, fence, mutation, channel);
                         default -> { }
                     }
                 }
@@ -350,25 +351,28 @@ final class DistributedTransferFixture implements Listener {
         socket.shutdownOutput();
     }
 
-    private void requestDrain(OwnershipStore owners, OwnershipStore.Fence fence, Channel channel)
-            throws java.io.IOException, java.sql.SQLException {
+    private void requestDrain(MariaDbDataSource database, OwnershipStore owners, OwnershipStore.Fence fence,
+                              TickMutation mutation, Channel channel) throws Exception {
+        var permits = new RouteReleaseStore(database, UUID.fromString(proxySession),
+                keys("proxy-cert").getCertificate("peer").getPublicKey());
         boolean revoked = "proxy-fence".equals(boundary);
         if (revoked) {
             awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
-        } else {
-            awaitMarker("allow-primary-drain");
-        }
-        var current = owners.current(stream).orElseThrow();
-        if (!fence.equals(current)) {
-            if (!revoked || current.epoch() <= fence.epoch()) {
-                throw new IllegalStateException("Primary lost ownership before the fixture drain");
+            var current = owners.current(stream).orElseThrow();
+            if (current.epoch() <= fence.epoch() || permits.allows(fence, mutation)) {
+                throw new IllegalStateException("Former owner was not fenced from the revoked route");
             }
             channel.eventLoop().execute(() -> verifyRevokedDrain(channel, fence.epoch(), current.epoch()));
             return;
         }
-        if (revoked) {
-            throw new IllegalStateException("Live drain control requires a newer serving epoch");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!permits.allows(fence, mutation)) {
+            if (System.nanoTime() >= deadline || !channel.isActive()) {
+                throw new IllegalStateException("Signed proxy release permit unavailable");
+            }
+            Thread.sleep(25);
         }
+        plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
         boolean prefix = "proxy-prefix".equals(boundary);
         channel.eventLoop().execute(() -> {
             try {
