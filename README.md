@@ -9,7 +9,7 @@ FailGuard is a proprietary project developing active-passive clustering for stan
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **4** partial · **4** experimental · **4** blocked · **57** not implemented
+**14/83** verified requirements · **5** partial · **4** experimental · **4** blocked · **56** not implemented
 
 - **Current development phase** · Integration research and replication foundations
 - **Current engineering milestone** · M4–M6, fenced commit coordination and the first connected-client transaction

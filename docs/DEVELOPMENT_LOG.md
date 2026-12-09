@@ -27,3 +27,6 @@
 
 
 - M2: Ran connected quick-move in both directions on stock Paper using the separate pinned 26.3 protocol client. Server-side and client-side item oracles passed. Withdrawal emitted 12 recipe-book and one advancement update, and deposit emitted one advancement update. This fixture traces ordinary packets without asserting distributed recovery.
+
+
+- Added the portable Paper integration runner and expanded hosted CI with real MariaDB and connected Paper jobs, plus short-retention evidence uploads. The new Python runner passed both transfer directions on Windows with the pinned Paper JAR. Hosted Linux evidence is pending.

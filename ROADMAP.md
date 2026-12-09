@@ -15,7 +15,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **4** partial · **4** experimental · **4** blocked · **57** not implemented
+**14/83** verified requirements · **5** partial · **4** experimental · **4** blocked · **56** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -45,7 +45,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | Administrative dashboard | 0/1 | 0.0% | 0 | 0 | 0 | 1 |
 | Security and authentication | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | Third-party plugin compatibility | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| Automated testing, CI/CD and chaos testing | 1/4 | 25.0% | 2 | 0 | 0 | 1 |
+| Automated testing, CI/CD and chaos testing | 1/4 | 25.0% | 3 | 0 | 0 | 0 |
 | Documentation and deployment | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
 | Commercial licensing and release preparation | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
 <!-- roadmap-progress:end -->
@@ -268,7 +268,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills and synthetic stock-server snapshots run. Connected gameplay and full cluster crash stages remain open. |
 | TEST-03 | 🟡 | Connected client and automated distributed chaos | A pinned client exercises both transfers on stock Paper. The automated dual-Paper, MariaDB and Velocity crash matrix and recovery oracles remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
-| TEST-04 | [ ] | Scheduled qualification and release automation | Run compatibility, security, long chaos, benchmark and artifact checks with isolated fixtures and bounded retention. |
+| TEST-04 | 🟡 | Scheduled qualification and release automation | Hosted workflow defines MariaDB and connected Paper jobs with bounded diagnostic artifacts. Portable Paper runner passed locally. Long chaos, security, benchmarks and release checks remain open. |
 
 ## Documentation and deployment
 
