@@ -9,3 +9,6 @@
 | JUnit 5.13.4 | Test-only | Not bundled |
 
 No runtime libraries are shaded in the foundation. Candidate Connector/J, HikariCP, Netty, BLAKE3, Zstandard, protocol-client and adapter dependencies need per-version provenance, compatibility, license and vulnerability review before adoption.
+
+
+Bouncy Castle bcprov-jdk18on 1.87 supplies BLAKE3 to the standalone storage module. Its published license and notices will need to accompany any future plugin packaging. It is not currently bundled in a plugin JAR.

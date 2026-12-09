@@ -1,5 +1,5 @@
 rootProject.name = "FailGuard"
-include("failguard-paper", "failguard-velocity", "failguard-testing")
+include("failguard-paper", "failguard-velocity", "failguard-testing", "failguard-storage")
 
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)

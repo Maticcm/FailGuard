@@ -1,0 +1,23 @@
+# Local tick journal
+
+The Java storage module is independently testable. It is not wired into either production plugin. A MariaDB coordinator still has to authenticate ownership and reconcile authoritative decisions. Calling local methods or possessing a larger epoch does not establish distributed authority.
+
+A record binds stream UUID, operation UUID, fenced epoch, global tick and committed parent to a bounded immutable after-image. The versioned big-endian codec accepts up to 1 MiB of payload. Version 1 hashes each journal frame body with BLAKE3-256. Frame magic, size and complemented size precede the body. The journal binds its stream in epoch records. Epochs and attempted ticks increase, including aborted attempts. A tick may skip values, and the parent must exactly identify the current committed head. At most one operation has a pending decision. Retried operations must carry the original identity and bytes.
+
+A local append returns after forcing contents and metadata. The journal reserves a terminal decision frame before accepting a prepare. On reopen it truncates a structurally incomplete tail and forces the surviving file before reporting recovered state. A malformed complete frame, digest mismatch, or invalid transition blocks recovery. If a valid complete append survives an ambiguous write, the recovered status governs retries. The caller must consult MariaDB for the authoritative commit outcome before writing a terminal decision to this replica. A recovered prepare carries no authority to release effects.
+
+Replay returns ordered committed after-images following a known committed checkpoint. A caller must apply them as atomic replacements to an isolated generation, record its checkpoint, and publish only after validation. The storage module does not apply world changes. Local file locking avoids concurrent writers in one filesystem domain and the epoch check fences stale writes against the adopted local epoch. This does not qualify network filesystems, root directory entry durability for a newly created journal, power-loss behavior, distributed leasing, or compaction. Before a production durability acknowledgement, qualify the journal's parent directory provisioning and synchronization strategy. If committed bytes are absent, authoritative reconciliation must block activation.
+
+The journal has a 64 MiB ceiling and an in-memory replay index. The worker serializes accepted I/O operations and rejects excess submissions without waiting. Its queue holds at most 32 operations plus the executing operation, with at most 1 MiB per queued mutation. Callers must dispatch expensive completion callbacks to a separate executor to avoid delaying journal progress.
+
+## Local baseline
+
+Windows x64, Intel Core i7-7700, Temurin 25, local workspace volume. One process, one 4 KiB record at a time, 200 warmup iterations and 1,000 latency samples.
+
+| Operation | P50 | P95 | P99 |
+| --- | ---: | ---: | ---: |
+| Encode, hash and decode | 37.3 µs | 106.7 µs | 146.6 µs |
+| Prepare and force | 1.281 ms | 2.230 ms | 5.542 ms |
+| Decision and force | 1.179 ms | 1.786 ms | 5.027 ms |
+
+The codec allocated 17,520 bytes on average per measured iteration by JDK thread allocation accounting. Total retained heap and production tick overhead were outside this benchmark. Run `gradlew.bat :failguard-storage:journalBenchmark -PbenchmarkJournal=.local/new-benchmark.wal` with a fresh path.

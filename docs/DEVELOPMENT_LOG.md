@@ -11,3 +11,6 @@
 
 
 - Follow-up: moved Paper descriptor version access to Gradle configuration time. The offline clean build passed with --warning-mode fail. GitHub accepted remote discovery but the remote has no HEAD and push requires authenticated GitHub write access. No push or pull request was completed.
+
+
+- M3: Added the bounded BLAKE3 tick journal and worker. Six storage tests passed, including three abruptly terminated child JVMs, every partial terminal-frame cut, seeded item conservation, idempotency, ordering, fencing and backpressure. Recorded the local codec and force benchmark in JOURNAL.md.

@@ -5,7 +5,7 @@
 | M0 Planning | — | Recorded | Plan, feasibility, risks and execution gates exist before code |
 | M1 Foundation | M0 | Verified locally | Wrapper, tests, two JARs, CI and observed stock-server startup where available |
 | M2 Feasibility | M1 | Experimental | Reproducible tick/capture/restore/egress experiments and explicit gaps |
-| M3 Primitives | M1, M2 design | Planned | Corruption, ordering, idempotency and torn writes tested |
+| M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Planned | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | Planned | Authenticated bounded streams, resume and durable receipt tests |
 | M6 First protected operation | M2–M5 | Research gate | Real gameplay operation survives abrupt crash with exact replay evidence |
