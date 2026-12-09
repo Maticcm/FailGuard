@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "minecraft-protocol": "https://codeload.github.com/suisarbre/node-minecraft-protocol/tar.gz/3473413d32ee09af55aa77579000391be3bb9753"
+  }
+}

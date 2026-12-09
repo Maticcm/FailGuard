@@ -24,3 +24,6 @@
 
 - Published the public roadmap and generated progress validation. GitHub Actions run 48274364774 passed for roadmap commit 2b2149d.
 - Connected bounded TLS 1.3 prepare to the local standby journal and fenced MariaDB marker. Three MariaDB tests passed, including an interrupted request, wrong mutation receipt, lost commit response, and reconciled replay. The real-client storage and egress chain remains open.
+
+
+- M2: Ran connected quick-move in both directions on stock Paper using the separate pinned 26.3 protocol client. Server-side and client-side item oracles passed. Withdrawal emitted 12 recipe-book and one advancement update, and deposit emitted one advancement update. This fixture traces ordinary packets without asserting distributed recovery.

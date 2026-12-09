@@ -24,3 +24,10 @@ Single capture per direction on the same Windows/JDK 25 host as the journal base
 | Player to chest | 6.420 ms | 567,016 | 709 | 0.418 ms | 4.354 ms |
 
 Both directions reached tick 1 with fixture epoch 11. The outbound trace held native menu slots 0 and 62 on withdrawal and slots 0 and 27 on deposit, with state IDs 2 and 3. Each fresh destination matched the source's supported fields on both applications. No gameplay protection is activated.
+
+
+## Connected protocol trace
+
+A pinned development client connected to two disposable loopback Paper 26.3 build 273 fixtures in separate runs. Each client opened a chest, sent a protocol quick-move click, and verified the resulting client inventory view and exact wire item components. The server independently checked item location and components. Withdrawal emitted 12 recipe-book packets and one advancement packet. Deposit emitted one advancement packet and zero recipe-book packets during the sample window. This trace exercises the ordinary client stream. Gate timing, progression-state restoration and failover remain separate tests.
+
+With the native probe built and Node.js available, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/connected-transfer-smoke.ps1 -ServerJar .local/paper.jar -AcceptMinecraftEula`. The helper installs its locked fixture dependencies without npm lifecycle scripts and verifies the pinned protocol data archive before extraction. It runs both directions using a loopback-only allowlisted synthetic identity.

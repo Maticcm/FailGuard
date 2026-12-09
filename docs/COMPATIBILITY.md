@@ -7,7 +7,8 @@
 | Paper 26.3 build 273, single chest, synthetic player | Experimental round trip | Both quick-move directions, fresh destination, two applies per snapshot |
 | Idle cursor and menu state ID, local slot mirrors | Experimental round trip | Native NBT comparison and synchronized remote slot content checks |
 | Advancement/recipe slot listener | Ineligible for this fixture | Native listener emits additional recipe-book effects which the gate rejects |
-| Connected client, active drag, arbitrary containers, plugin side effects | Unqualified | Requires real client, broader state closure and activation tests |
+| Connected client, Paper 26.3 build 273 | Experimental single-server trace | Both inbound quick-move directions conserved items with components and emitted observed progression updates |
+| Active drag, arbitrary containers and plugin side effects | Unqualified | Require broader state closure and activation tests |
 | Distributed epoch and release fence, strict tick protection | Unqualified | Local fixture epoch and local file force only |
 | Other Paper builds, operating systems and architectures | Unqualified | Adapter is deliberately pinned |
 

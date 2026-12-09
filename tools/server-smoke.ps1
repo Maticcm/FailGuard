@@ -8,11 +8,12 @@ param(
 
     [switch]$AcceptMinecraftEula,
     [switch]$TickProbe,
-    [ValidateSet('source', 'destination')]
+    [ValidateSet('source', 'destination', 'connected')]
     [string]$NativeMode,
     [string]$Snapshot,
     [switch]$Deposit,
-    [switch]$NativeSideEffects
+    [switch]$NativeSideEffects,
+    [string]$ConnectedClientModule
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,11 +23,14 @@ if ($Platform -eq 'Paper' -and !$AcceptMinecraftEula) {
 if (($TickProbe -or $NativeMode) -and $Platform -ne 'Paper') {
     throw 'The tick probe requires Paper.'
 }
-if ($NativeMode -and (!$Snapshot -or $TickProbe)) {
+if ($NativeMode -and (($NativeMode -ne 'connected' -and !$Snapshot) -or $TickProbe)) {
     throw 'The native probe needs its own fixture run and a snapshot path.'
 }
 if ($NativeSideEffects -and ($NativeMode -ne 'source' -or $Deposit)) {
     throw 'The side-effect probe requires the native withdrawal source fixture.'
+}
+if ($NativeMode -eq 'connected' -and !$ConnectedClientModule) {
+    throw 'The connected probe requires a pinned protocol client module directory.'
 }
 $root = Split-Path -Parent $PSScriptRoot
 $server = (Resolve-Path -LiteralPath $ServerJar).Path
@@ -42,9 +46,22 @@ if ($Platform -eq 'Paper') {
         'server-ip=127.0.0.1', 'server-port=0', 'view-distance=3', 'simulation-distance=3',
         'level-type=minecraft:flat', 'level-seed=9150', 'enable-query=false'
     )
+    if ($NativeMode -eq 'connected') {
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $port = $listener.LocalEndpoint.Port
+        $listener.Stop()
+        $properties = Join-Path $work 'server.properties'
+        (Get-Content -LiteralPath $properties) -replace '^server-port=0$', "server-port=$port" |
+            Set-Content -LiteralPath $properties
+        Add-Content -LiteralPath $properties -Value 'online-mode=false', 'enforce-secure-profile=false', 'white-list=true'
+        Set-Content -LiteralPath (Join-Path $work 'whitelist.json') -Value '[{"uuid":"c71e422e-8688-3b05-a59b-6ca59170a5e9","name":"FailGuardProbe"}]'
+    }
     if ($NativeMode) {
         Copy-Item -LiteralPath (Join-Path $root 'failguard-testing/build/libs/FailGuard-NativeTransferProbe-0.1.0-SNAPSHOT.jar') -Destination $plugins
-        $Snapshot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Snapshot)
+        if ($Snapshot) {
+            $Snapshot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Snapshot)
+        }
     }
     if ($TickProbe) {
         Copy-Item -LiteralPath (Join-Path $root 'failguard-testing/build/libs/failguard-testing-0.1.0-SNAPSHOT.jar') -Destination $plugins
@@ -75,6 +92,14 @@ try {
         $loaded = $output -match "FailGuard $Platform loaded\."
         if ($NativeMode -and $output -match 'FAILGUARD_NATIVE_PROBE_FAIL|Error occurred while enabling FailGuardNativeTransferProbe') {
             throw 'Native transfer probe failed. See fixture logs.'
+        }
+        if ($NativeMode -eq 'connected' -and $ready -and $loaded) {
+            $direction = if ($Deposit) { 'deposit' } else { 'withdrawal' }
+            & node.exe (Join-Path $PSScriptRoot 'connected-transfer-client.cjs') $ConnectedClientModule $port $direction
+            if ($LASTEXITCODE -ne 0 -or !(Select-String -Quiet -LiteralPath $stdout -Pattern 'FAILGUARD_CONNECTED_PASS')) {
+                throw 'Connected transfer fixture failed.'
+            }
+            return
         }
         $nativeMarker = if ($NativeSideEffects) { 'FAILGUARD_NATIVE_SIDE_EFFECT_PASS' } else {
             "FAILGUARD_NATIVE_$($NativeMode.ToUpperInvariant())_PASS"

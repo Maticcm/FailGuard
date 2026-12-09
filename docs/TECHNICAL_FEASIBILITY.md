@@ -54,3 +54,6 @@ MariaDB ownership admission and epoch monotonicity were demonstrated on the isol
 
 
 The bounded prepare-to-commit fixture validated TLS peer trust, receipt identity, forced journal append, and authoritative reconciliation with MariaDB 11.8.6. It used loopback sockets inside a test JVM and stopped before the gameplay path. Released minecraft-protocol 1.68.0 advertised support through 26.1 on this host. A pinned 26.3 client remains an experimental dependency.
+
+
+The pinned experimental 26.3 client now connects to the stock build and observes both quick-move directions. Its withdrawal sees native recipe and advancement packets in addition to the slot state. The trace has no durable commit gate and does not restore progression.

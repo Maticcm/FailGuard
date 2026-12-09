@@ -64,3 +64,6 @@ The M2 fixture demonstrates exact covered after-images for a synthetic player an
 
 
 The standalone TLS prepare and MariaDB marker are now linked in integration tests. Keep the receipt signature check independent of TLS trust. A valid marker still requires an independent serving fence at actual egress. See [database ownership](DATABASE_OWNERSHIP.md).
+
+
+The connected-client trace now provides an independent packet oracle for both native transfer directions. Include the observed recipe and advancement updates in the operation dependency group before wiring real client release to the authoritative commit.
