@@ -15,7 +15,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **6** partial · **8** experimental · **2** blocked · **53** not implemented
+**14/83** verified requirements · **7** partial · **8** experimental · **2** blocked · **52** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -29,7 +29,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | Player inventory and entity synchronization | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
 | World, chunk and region synchronization | 0/4 | 0.0% | 0 | 0 | 0 | 4 |
 | Anti-duplication and zero-loss consistency | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
-| Automatic failover and failback | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
+| Automatic failover and failback | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
@@ -54,8 +54,8 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48377770106) passed build, nine MariaDB tests and the proxy readiness lane. All six local cases passed with signed packet release, closure and readiness. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: The fixture uses signed release, closure and readiness. Autonomous fault detection, partition and restart qualification, broader state coverage and protected writes after reconnect remain open.
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48379227108) passed the build, nine MariaDB tests and the signed-release proxy lane. Local fixtures now verify autonomous route closure after backend socket loss and refusal after a fresh proxy boot. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: JVM-stall and partition detection, recovery after proxy restart, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -74,7 +74,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, signed readiness and direct-backend refusal before read-only recovery. Automatic failure detection and partition qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure on backend socket loss, signed readiness before read-only recovery, direct-backend refusal and stale-route refusal after proxy restart. Broader fault handling and safe restart recovery remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration
@@ -147,7 +147,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | [ ] | Failover detection, fencing and route validation | Use independent simulation, transport, DB and storage signals. Persist idempotent transitions and confirm playable readiness. |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after abrupt established-backend loss and requires signed readiness before read-only reconnect. Simulation, database and storage health detection, persisted recovery transitions and playable readiness are pending. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 
@@ -266,8 +266,8 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
-| TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills and synthetic stock-server snapshots run. Connected gameplay and full cluster crash stages remain open. |
-| TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives authenticated transport interruption, two-Paper crash cases, stale-owner rejection, supervised Velocity route closure and crashes during and after drain. Autonomous route coordination and broader fault combinations remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills, synthetic native round trips and connected chest-transfer crash fixtures run. The complete production crash matrix remains open. |
+| TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives authenticated transport interruption, two-Paper crash cases, stale-owner rejection, recovery after abrupt backend socket loss and proxy restart denial. Randomized chaos and broader fault combinations remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | TEST-04 | 🟡 | Scheduled qualification and release automation | Linux hosted MariaDB and connected Paper jobs passed and published reports, logs and development JARs. [CI run](https://github.com/Maticcm/FailGuard/actions/runs/48276489715). Long chaos, security, benchmarks and release checks remain open. |
 
 ## Documentation and deployment

@@ -6,12 +6,16 @@ import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.proxy.connection.MinecraftConnection;
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
@@ -40,12 +44,14 @@ public final class ProxyRouteFixture {
     private RouteReadinessStore readiness;
     private RouteReleaseStore permits;
     private PrivateKey closureKey;
-    private String route = "primary";
+    private String route;
     private Channel admitted;
+    private MinecraftConnection watchedPrimary;
     private boolean revoked;
     private final AtomicBoolean polling = new AtomicBoolean();
     private boolean failed;
     private boolean releaseGranted;
+    private volatile boolean primaryTransportLost;
 
     @Inject
     public ProxyRouteFixture(ProxyServer proxy, Logger logger) {
@@ -73,6 +79,14 @@ public final class ProxyRouteFixture {
                 standbyTrust.load(input, password);
             }
             readiness = new RouteReadinessStore(database, proxySession, standbyTrust.getCertificate("peer").getPublicKey());
+            boolean initialStream = ownership.recordedOwner(stream).isEmpty();
+            synchronized (this) {
+                if (initialStream) {
+                    route = "primary";
+                } else {
+                    logger.info("M6_PROXY_RESTART_FENCED");
+                }
+            }
             proxy.getScheduler().buildTask(this, this::poll).repeat(Duration.ofMillis(200)).schedule();
         } catch (Exception failure) {
             synchronized (this) {
@@ -83,11 +97,63 @@ public final class ProxyRouteFixture {
     }
 
     @Subscribe
+    public void watchEstablishedPrimary(ServerPostConnectEvent event) {
+        if (!(event.getPlayer() instanceof ConnectedPlayer player)) {
+            return;
+        }
+        var server = player.getConnectedServer();
+        if (server == null || !"primary".equals(server.getServerInfo().getName())) {
+            return;
+        }
+        var connection = server.getConnection();
+        if (connection == null) {
+            return;
+        }
+        Channel frontend = player.getConnection().getChannel();
+        connection.eventLoop().execute(() -> {
+            synchronized (this) {
+                if (!"primary".equals(route) || admitted != frontend || watchedPrimary == connection) {
+                    return;
+                }
+                watchedPrimary = connection;
+            }
+            if (!connection.getChannel().isActive()) {
+                primaryTransportLost(frontend, connection);
+                return;
+            }
+            var pipeline = connection.getChannel().pipeline();
+            // Observe transport closure before Velocity's handler can close the frontend.
+            pipeline.addBefore(pipeline.context(connection).name(), "failguard-fixture-backend", new ChannelInboundHandlerAdapter() {
+                @Override
+                public void channelInactive(ChannelHandlerContext context) {
+                    primaryTransportLost(frontend, connection);
+                    context.fireChannelInactive();
+                }
+
+                @Override
+                public void exceptionCaught(ChannelHandlerContext context, Throwable cause) {
+                    primaryTransportLost(frontend, connection);
+                    context.fireExceptionCaught(cause);
+                }
+            });
+        });
+    }
+
+    private synchronized void primaryTransportLost(Channel frontend, MinecraftConnection backend) {
+        if ("primary".equals(route) && admitted == frontend && watchedPrimary == backend && frontend.isActive()
+                && !backend.isKnownDisconnect() && !primaryTransportLost) {
+            primaryTransportLost = true;
+            logger.info("M6_PROXY_PRIMARY_TRANSPORT_LOST");
+        }
+    }
+
+    @Subscribe
     public synchronized void preConnect(ServerPreConnectEvent event) {
-        if (route == null || !(event.getPlayer() instanceof ConnectedPlayer player)
+        boolean routeClosed = route == null || ("primary".equals(route) && primaryTransportLost);
+        if (routeClosed || !(event.getPlayer() instanceof ConnectedPlayer player)
                 || !player.getUsername().equals("FailGuardProbe")) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
-            if (route == null) {
+            if (routeClosed) {
                 logger.info("M6_PROXY_READINESS_DENIED");
                 event.getPlayer().disconnect(Component.text("Recovered checkpoint is not ready"));
             }
@@ -107,7 +173,7 @@ public final class ProxyRouteFixture {
             return;
         }
         try {
-            if (Files.exists(directory.resolve("revoke-proxy-route"))) {
+            if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))) {
                 revoke();
             }
             if (!revoked || failed) {
@@ -142,7 +208,7 @@ public final class ProxyRouteFixture {
     private void authorizeRelease() throws SQLException {
         Channel frontend;
         synchronized (this) {
-            frontend = "primary".equals(route) ? admitted : null;
+            frontend = "primary".equals(route) && watchedPrimary != null && !primaryTransportLost ? admitted : null;
         }
         if (frontend == null || !frontend.isActive()) {
             return;

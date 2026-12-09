@@ -9,12 +9,12 @@ FailGuard is a proprietary project developing active-passive clustering for stan
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **6** partial · **8** experimental · **2** blocked · **53** not implemented
+**14/83** verified requirements · **7** partial · **8** experimental · **2** blocked · **52** not implemented
 
 - **Current development phase** · Integration research and replication foundations
 - **Current engineering milestone** · M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results** · [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48377770106) passed build, nine MariaDB tests and the proxy readiness lane. All six local cases passed with signed packet release, closure and readiness. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers** · The fixture uses signed release, closure and readiness. Autonomous fault detection, partition and restart qualification, broader state coverage and protected writes after reconnect remain open.
+- **Latest verified test results** · [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48379227108) passed the build, nine MariaDB tests and the signed-release proxy lane. Local fixtures now verify autonomous route closure after backend socket loss and refusal after a fresh proxy boot. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers** · JVM-stall and partition detection, recovery after proxy restart, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness** · Research and development. Protected operation is disabled.
 
 [View the complete Development Roadmap](ROADMAP.md)

@@ -10,7 +10,7 @@ See the [public roadmap](../ROADMAP.md) for product requirements, evidence and g
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Signed release, closure and readiness verified in the connected fixture | Runtime epoch-bound release and safe recovery through autonomous failure detection, partitions and proxy restart |
+| M6 First protected operation | M2–M5 | Signed release, readiness and automatic route closure on socket loss verified in the connected fixture | Bound all gameplay input and effects, verify asymmetric partitions and safe proxy restart recovery, qualify actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
 | M8 Files/world baseline | M6 | Planned | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
@@ -22,7 +22,7 @@ See the [public roadmap](../ROADMAP.md) for product requirements, evidence and g
 First experiment passed on Paper 26.3 build 273. A direct block mutation was visible at tick end without BlockPlaceEvent. Next reproduce a native save/restore comparison and trace outbound ordering, freeze and restore-before-activation. Keep all probes out of production plugin artifacts.
 
 
-M2 next gate: bind persistent progression and its authoritative packet effects to the fenced transaction on two Paper processes and verify reconnect.
+M2 evidence: the bounded connected transaction captures native progression and holds its authoritative packets through fenced commitment. See the M6 fixture for recovery evidence.
 
 
-M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for proof boundaries and the independent route fence still required.
+M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for signed route closure, staged recovery, client evidence and the open fault envelope.

@@ -135,8 +135,9 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
 
 
 @contextmanager
-def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, drain, properties):
-    work = case / "velocity"
+def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, drain, properties,
+                    work_name="velocity"):
+    work = case / work_name
     plugins = work / "plugins"
     plugins.mkdir(parents=True)
     for project, artifact in (("velocity", "FailGuard-Velocity"), ("testing", "FailGuard-ProxyProbe")):
@@ -151,7 +152,8 @@ def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding
         f'bind = "127.0.0.1:{port}"\nonline-mode = false\nforce-key-authentication = false\n'
         'config-version = "2.9"\nplayer-info-forwarding-mode = "modern"\nforwarding-secret-file = "forwarding.secret"\n'
         f'[servers]\nprimary = "127.0.0.1:{primary_port}"\nstandby = "127.0.0.1:{standby_port}"\n'
-        'try = ["primary"]\n[forced-hosts]\n[advanced]\nlogin-ratelimit = 0\n', encoding="ascii")
+        'try = ["primary"]\n[forced-hosts]\n[advanced]\nlogin-ratelimit = 0\n'
+        'failover-on-unexpected-server-disconnect = true\n', encoding="ascii")
     log = work / "velocity.log"
     command = [java, "-Xms128m", "-Xmx512m", *properties,
                f"-Dfailguard.fixture.crashAfterDrain={str(drain).lower()}", "-jar", str(velocity)]
@@ -295,7 +297,9 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     killed = time.monotonic()
                     primary.kill()
                     primary.wait(timeout=15)
-                (case / "revoke-proxy-route").touch(exist_ok=False)
+                    wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_TRANSPORT_LOST")
+                else:
+                    (case / "revoke-proxy-route").touch(exist_ok=False)
                 wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_REVOKED")
                 if primary_client.wait(timeout=10) != 0:
                     raise RuntimeError(f"Client observed an invalid result during route revocation. See {client_log}")
@@ -324,6 +328,21 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         phase = {"hold": "route revocation", "drain": "post-drain crash", "prefix": "mid-drain crash"}[mode]
         elapsed = time.monotonic() - (killed if drain else revoked)
         print(f"{direction} proxy fence: independently checked in {elapsed:.2f}s after {phase}", flush=True)
+        if not drain:
+            proxy.kill()
+            proxy.wait(timeout=15)
+
+    if not drain:
+        restart_properties = tuple(p for p in properties if not p.startswith("-Dfailguard.fixture.proxySession="))
+        restart_properties += (f"-Dfailguard.fixture.proxySession={uuid.uuid4()}",)
+        with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, False,
+                             restart_properties, work_name="velocity-restart") as (replacement, log, port):
+            wait_for_log(replacement, log, "M6_PROXY_RESTART_FENCED")
+            run(client_command(client, port, direction, "denied-readiness"),
+                case, 10, case / "proxy-restart-client.log")
+            wait_for_log(replacement, log, "M6_PROXY_READINESS_DENIED")
+            if primary.poll() is not None or standby.poll() is not None:
+                raise RuntimeError("Both backends must stay alive throughout the proxy restart")
 
 
 def read_time_marker(log, marker):

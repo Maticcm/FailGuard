@@ -154,4 +154,4 @@ jobs:
             build/integration/paper-*/withdrawal*/*.log
             build/integration/paper-*/distributed-*/*.log
             build/integration/paper-*/distributed-*/*/paper.log
-            build/integration/paper-*/distributed-*/velocity/velocity.log
+            build/integration/paper-*/distributed-*/velocity*/velocity.log
