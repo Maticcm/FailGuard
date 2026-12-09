@@ -36,6 +36,10 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
     private boolean source;
     private boolean sideEffects;
     private boolean progression;
+    private int warmup;
+    private long[] captureTimes;
+    private long[] captureAllocations;
+    private int sample;
     private Path snapshot;
     private int packetCount;
 
@@ -63,6 +67,14 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
         source = mode.equals("source");
         sideEffects = Boolean.getBoolean("failguard.fixture.sideEffects");
         progression = Boolean.getBoolean("failguard.fixture.progression");
+        if (Boolean.getBoolean("failguard.fixture.benchmark")) {
+            if (!source || !progression) {
+                throw new IllegalArgumentException("Benchmark requires a progression source fixture");
+            }
+            warmup = 48;
+            captureTimes = new long[128];
+            captureAllocations = new long[captureTimes.length];
+        }
         deposit = Boolean.getBoolean("failguard.fixture.deposit");
         snapshot = Path.of(System.getProperty("failguard.fixture.snapshot"));
         if (!source) {
@@ -146,6 +158,9 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
         if (write.isDone()) {
             Receipt receipt = write.join();
             if (progression) {
+                if (captureTimes != null && !measureCapture(tick)) {
+                    return;
+                }
                 done = true;
                 getLogger().info("FAILGUARD_NATIVE_SOURCE_PASS progressionBytes=" + receipt.bytes());
                 return;
@@ -167,6 +182,41 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
             getLogger().info("FAILGUARD_NATIVE_SOURCE_PASS packets=" + packetCount + " bytes=" + receipt.bytes()
                     + " nbtEncodeNanos=" + receipt.encodeNanos() + " fileForceNanos=" + receipt.forceNanos());
         }
+    }
+
+    private boolean measureCapture(long tick) {
+        long initialBytes = allocatedBytes();
+        long started = System.nanoTime();
+        var captured = state.capture(tick, EPOCH, deposit);
+        captured.put("progression", state.progression());
+        long elapsed = System.nanoTime() - started;
+        long allocated = allocatedBytes() - initialBytes;
+        if (!captured.getLong("sourceTick").orElseThrow().equals(tick)) {
+            throw new IllegalStateException("Benchmark capture did not match its tick");
+        }
+        if (warmup > 0) {
+            warmup--;
+            return false;
+        }
+        captureTimes[sample] = elapsed;
+        captureAllocations[sample] = allocated;
+        if (++sample < captureTimes.length) {
+            return false;
+        }
+        java.util.Arrays.sort(captureTimes);
+        java.util.Arrays.sort(captureAllocations);
+        getLogger().info("FAILGUARD_NATIVE_BENCHMARK samples=" + sample
+                + " p50Nanos=" + percentile(captureTimes, 50)
+                + " p95Nanos=" + percentile(captureTimes, 95)
+                + " p99Nanos=" + percentile(captureTimes, 99)
+                + " p50Bytes=" + percentile(captureAllocations, 50)
+                + " p95Bytes=" + percentile(captureAllocations, 95)
+                + " p99Bytes=" + percentile(captureAllocations, 99));
+        return true;
+    }
+
+    private static long percentile(long[] sorted, int percentile) {
+        return sorted[(percentile * sorted.length + 99) / 100 - 1];
     }
 
     private void checkSideEffects() {

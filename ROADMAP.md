@@ -54,7 +54,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M4–M6, fenced commit coordination and the first connected-client transaction
-- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 4 MariaDB 11.8.6 integration tests passed, including TLS prepare, ambiguous commit readback and fenced journal recovery; 5 native Paper fixture runs and both connected chest transfers passed. [Linux MariaDB and Paper CI](https://github.com/Maticcm/FailGuard/actions/runs/48276489715) passed. Detached progression replay passed twice per transfer direction locally. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 4 MariaDB 11.8.6 integration tests passed, including TLS prepare, ambiguous commit readback and fenced journal recovery; 5 native Paper fixture runs and both connected chest transfers passed. [Linux MariaDB and Paper CI](https://github.com/Maticcm/FailGuard/actions/runs/48277548493) passed. Detached progression replay and warmed capture benchmarks passed in both directions. [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Connected-client transfers work on one Paper server. Distributed gameplay recovery still requires progression-aware gated release, an independent serving fence and restore-before-reconnect verification.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -215,7 +215,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | PERF-01 | [x] | Reproducible local journal and codec latency baseline | 1,000 recorded samples and allocation estimate on Windows. [Journal](docs/JOURNAL.md) |
-| PERF-02 | 🧪 | Native capture measurement | Cold timing and allocation samples exist. Warmed percentiles, retained heap, GC and real TPS impact remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| PERF-02 | 🧪 | Native capture measurement | Cold and warmed tick-thread capture samples exist. Empty-slot codec reuse reduced measured allocations. WAN commit latency, GC and real TPS impact remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
 | PERF-03 | [ ] | Off-thread capture pipeline and adaptive backpressure | Preserve immutable boundaries. Adapt bulk work to MSPT, queue bytes, memory, CPU, GC, disk and WAN latency. |
 | PERF-04 | [ ] | Qualified performance objectives | Benchmark nominal 20 TPS and additional capture mean/P99 under 0.5/1 ms; measure recovery and planned transfer targets on representative environments. |
 

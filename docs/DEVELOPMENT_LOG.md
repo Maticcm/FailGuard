@@ -37,3 +37,6 @@
 
 
 - MariaDB integration now verifies detached recovery when the primary commit response is lost, committed replay repeats, a standby lacks the head, or a candidate has a divergent payload at the right tick. A replacement owner also aborts an older uncommitted prepare and rejects the stale owner. Four integration tests and the local Gradle build passed.
+
+
+- Hosted progression and reconciliation CI run 48277548493 passed all three jobs. The warmed Paper fixture benchmark measured 128 captures per direction. Reusing the native empty-item encoding reduced median allocation by about 5%. Capture latency stayed around 0.83 to 0.84 ms at P50 and 1.48 to 1.67 ms at P99 in the optimized trials.

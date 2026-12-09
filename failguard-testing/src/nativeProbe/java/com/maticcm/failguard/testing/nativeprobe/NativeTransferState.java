@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
@@ -37,7 +38,8 @@ final class NativeTransferState implements AutoCloseable {
     private final BlockPos position;
     private final ServerPlayer player;
     private final EmbeddedChannel channel;
-    private final RegistryOps<net.minecraft.nbt.Tag> ops;
+    private final RegistryOps<Tag> ops;
+    private final Tag emptyStack;
     private final ChestBlockEntity chest;
     private final ChestMenu menu;
 
@@ -45,6 +47,7 @@ final class NativeTransferState implements AutoCloseable {
         this.level = level;
         this.position = position;
         ops = RegistryOps.create(NbtOps.INSTANCE, level.registryAccess());
+        emptyStack = ItemStack.OPTIONAL_CODEC.encodeStart(ops, ItemStack.EMPTY).getOrThrow();
         // Single isolated chest. Avoid neighbor effects and menu open/close player-list side effects.
         level.setBlock(position, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
         chest = (ChestBlockEntity) level.getBlockEntity(position);
@@ -143,7 +146,7 @@ final class NativeTransferState implements AutoCloseable {
             if (!menu.remoteSlots.get(slot).matches(menu.getSlot(slot).getItem())) {
                 throw new IllegalStateException("Unreconciled remote slot " + slot);
             }
-            mirrors.store(Integer.toString(slot), ItemStack.OPTIONAL_CODEC, ops, menu.lastSlots.get(slot));
+            storeStack(mirrors, slot, menu.lastSlots.get(slot));
         }
         tag.put("menuSlotMirrors", mirrors);
         tag.putInt("menu", menu.containerId);
@@ -200,9 +203,18 @@ final class NativeTransferState implements AutoCloseable {
     private CompoundTag captureInventory(Container container) {
         var tag = new CompoundTag();
         for (int slot = 0; slot < container.getContainerSize(); slot++) {
-            tag.store(Integer.toString(slot), ItemStack.OPTIONAL_CODEC, ops, container.getItem(slot));
+            storeStack(tag, slot, container.getItem(slot));
         }
         return tag;
+    }
+
+    private void storeStack(CompoundTag target, int slot, ItemStack item) {
+        String key = Integer.toString(slot);
+        if (item.isEmpty()) {
+            target.put(key, emptyStack.copy());
+        } else {
+            target.store(key, ItemStack.OPTIONAL_CODEC, ops, item);
+        }
     }
 
     private void restoreInventory(Container container, CompoundTag tag) {

@@ -38,3 +38,15 @@ With the native probe built and Node.js available, run `powershell.exe -NoProfil
 On the exact Paper build, the detached fixture adds native advancement progress, recipe settings, known recipes and highlighted recipes to the inventory snapshot. Capture uses the native persistence codecs on the tick thread and canonicalizes recipe sets by identifier. Restore applies saved advancement criteria without awarding them again, resets connection-specific advancement caches for a fresh projection, and rebuilds criterion listeners. The destination rejects malformed recipe encoding before modifying progression. Each tested direction reproduced both native subtrees twice on a fresh Paper process. The connected trace also samples the persistent subtrees around the real click. These tests do not exercise transfer rewards issued by arbitrary datapacks or plugins, or restore over a live session.
 
 Run python tools/paper-integration.py --accept-minecraft-eula --progression. It runs the connected client and the separate source and destination snapshot fixtures in both directions. The CI job saves the Paper logs and client observations.
+
+
+## Warmed tick-thread capture
+
+Run python tools/paper-integration.py --accept-minecraft-eula --benchmark. With 48 warmup captures and 128 samples per direction, the detached fixture captured inventory, cursor, motion, menu, chest and progression once per sampled tick. Measurements use Java thread allocation counters on Windows with Java 25.
+
+| Direction | P50 ms | P95 ms | P99 ms | Baseline P50 allocated bytes | Current P50 allocated bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Withdrawal | 0.830 | 1.270 | 1.667 | 326792 | 308944 |
+| Deposit | 0.843 | 1.329 | 1.484 | 329032 | 311944 |
+
+Pre-encoding the registry-aware empty item once per fixture and copying its tag into snapshots reduced median allocation by approximately 5%. Two sequential trial runs do not establish a latency improvement. These are capture-only measurements on detached players. WAN delay, end-to-end commit latency and live-server tick overhead still need measurement.

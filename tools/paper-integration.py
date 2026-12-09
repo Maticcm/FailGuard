@@ -73,7 +73,7 @@ def wait_for_start(process, server_log, marker=""):
     raise RuntimeError(f"Paper startup timed out. See {server_log}")
 
 
-def exercise(root, java, paper, runtime, client, direction, mode="connected", snapshot=None):
+def exercise(root, java, paper, runtime, client, direction, mode="connected", snapshot=None, benchmark=False):
     work = root / (direction if mode == "connected" else f"{direction}-{mode}")
     plugins = work / "plugins"
     plugins.mkdir(parents=True)
@@ -98,6 +98,8 @@ def exercise(root, java, paper, runtime, client, direction, mode="connected", sn
                "-jar", str(paper), "--nogui"]
     if snapshot is not None:
         command[1:1] = ["-Dfailguard.fixture.progression=true", f"-Dfailguard.fixture.snapshot={snapshot}"]
+    if benchmark:
+        command.insert(1, "-Dfailguard.fixture.benchmark=true")
     with server_log.open("wb") as output, subprocess.Popen(
             command, cwd=work, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT) as paper_process:
         try:
@@ -105,6 +107,10 @@ def exercise(root, java, paper, runtime, client, direction, mode="connected", sn
                 marker = f"FAILGUARD_NATIVE_{mode.upper()}_PASS"
                 wait_for_start(paper_process, server_log, marker)
                 print(f"{direction} progression {mode} verified", flush=True)
+                if benchmark:
+                    for line in server_log.read_text(encoding="utf-8", errors="replace").splitlines():
+                        if "FAILGUARD_NATIVE_BENCHMARK" in line:
+                            print(line, flush=True)
                 return
             wait_for_start(paper_process, server_log)
             client_log = work / "client.log"
@@ -124,7 +130,10 @@ def main():
     parser.add_argument("--paper-jar", type=Path)
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
+    parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
     args = parser.parse_args()
+    if args.benchmark:
+        args.progression = True
     args.output.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="paper-", dir=args.output.resolve()))
     print(f"Fixture logs: {root}", flush=True)
@@ -150,7 +159,8 @@ def main():
         if args.progression:
             snapshot = root / f"{direction}.nbt"
             for mode in ("source", "destination"):
-                exercise(root, java, paper, runtime, client, direction, mode, snapshot)
+                exercise(root, java, paper, runtime, client, direction, mode, snapshot,
+                         benchmark=args.benchmark and mode == "source")
 
 
 if __name__ == "__main__":
