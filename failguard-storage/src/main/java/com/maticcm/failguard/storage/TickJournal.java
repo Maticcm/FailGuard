@@ -134,6 +134,16 @@ public final class TickJournal implements AutoCloseable {
         return List.copyOf(committed.tailMap(checkpoint, false).values());
     }
 
+    public UUID stream() {
+        return stream;
+    }
+
+    /** Available to offline recovery while it holds exclusive access to this journal. */
+    public synchronized java.util.Optional<TickMutation> pending() {
+        ensureUsable();
+        return java.util.Optional.ofNullable(pending);
+    }
+
     public synchronized State state(UUID operation) {
         ensureUsable();
         Entry entry = entries.get(operation);

@@ -118,12 +118,40 @@ class MariaDbOwnershipTest {
             assertEquals(7, commits.head(stream));
             var proof = new StandbyPrepare(recovered, key.getPrivate()).prepare(mutation);
             commits.commit(owner, mutation, proof);
-            recovered.recordDecision(1, mutation.operation(), TickJournal.State.COMMITTED);
-            assertEquals(java.util.List.of(mutation), recovered.replayAfter(0));
+            assertThrows(IllegalStateException.class, () -> commits.recover(owner, recovered));
             expire();
             var nextOwner = store.tryAcquire(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
             assertEquals(2, nextOwner.epoch());
             assertThrows(IllegalStateException.class, () -> commits.commit(owner, mutation, proof));
+            assertEquals(java.util.List.of(mutation), commits.recover(nextOwner, recovered));
+            assertEquals(java.util.List.of(mutation), commits.recover(nextOwner, recovered));
+            try (var missing = TickJournal.open(directory.resolve("missing.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+                assertThrows(IllegalStateException.class, () -> commits.recover(nextOwner, missing));
+            }
+            try (var divergent = TickJournal.open(directory.resolve("divergent.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+                divergent.adoptEpoch(1);
+                divergent.prepare(altered);
+                divergent.recordDecision(1, altered.operation(), TickJournal.State.COMMITTED);
+                assertThrows(IllegalStateException.class, () -> commits.recover(nextOwner, divergent));
+            }
+        }
+    }
+
+    @Test
+    void replacementFencesAndAbortsAnUncommittedPrepare(@TempDir java.nio.file.Path directory)
+            throws Exception {
+        var key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var owner = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var mutation = new TickMutation(stream, UUID.randomUUID(), 1, 7, 0, new byte[] {7, 3});
+        var commits = new CommitStore(source, key.getPublic());
+        try (var journal = TickJournal.open(directory.resolve("uncommitted.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            var receipt = new StandbyPrepare(journal, key.getPrivate()).prepare(mutation);
+            expire();
+            var replacement = store.tryAcquire(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
+            assertEquals(java.util.List.of(), commits.recover(replacement, journal));
+            assertEquals(TickJournal.State.ABORTED, journal.state(mutation.operation()));
+            assertThrows(IllegalStateException.class, () -> commits.commit(owner, mutation, receipt));
         }
     }
 

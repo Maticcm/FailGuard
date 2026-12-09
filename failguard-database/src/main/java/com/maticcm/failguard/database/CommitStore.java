@@ -3,6 +3,10 @@ package com.maticcm.failguard.database;
 import com.maticcm.failguard.database.OwnershipStore.Fence;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.TickMutation;
+import com.maticcm.failguard.storage.TickJournal;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.PublicKey;
@@ -95,6 +99,64 @@ public final class CommitStore {
             OwnershipStore.lockEpoch(connection, stream);
             return latest(connection, stream);
         });
+    }
+
+    /**
+     * Reconcile a detached candidate journal after acquiring replacement ownership.
+     * The caller must stop journal admission before this call and recheck serving authority
+     * independently after applying the returned records.
+     */
+    public List<TickMutation> recover(Fence candidate, TickJournal journal) throws SQLException, IOException {
+        if (!candidate.stream().equals(journal.stream())) {
+            throw new IllegalArgumentException("Candidate journal belongs to another stream");
+        }
+        var pending = journal.pending().orElse(null);
+        var replay = new ArrayList<>(journal.replayAfter(0));
+        byte[] stream = OwnershipStore.id(candidate.stream());
+        boolean commitPending = ownership.inTransaction(connection -> {
+            OwnershipStore.lockEpoch(connection, stream);
+            var active = OwnershipStore.currentLocked(connection, candidate.stream(), stream);
+            if (active.isEmpty() || !active.get().equals(candidate)) {
+                throw new IllegalStateException("Recovery requires current replacement ownership");
+            }
+            long head = 0;
+            for (TickMutation record : replay) {
+                if (record.parent() != head || verifyRecord(connection, stream, record) != Outcome.COMMITTED) {
+                    throw new IllegalStateException("Candidate journal diverges from committed history");
+                }
+                head = record.tick();
+            }
+            var verdict = Outcome.ABSENT;
+            if (pending != null) {
+                if (pending.epoch() >= candidate.epoch()) {
+                    throw new IllegalStateException("Pending operation still belongs to an eligible writer epoch");
+                }
+                verdict = verifyRecord(connection, stream, pending);
+                if (pending.parent() != head || verdict == Outcome.CONFLICT) {
+                    throw new IllegalStateException("Prepared record diverges from committed history");
+                }
+                if (verdict == Outcome.COMMITTED) {
+                    head = pending.tick();
+                }
+            }
+            if (latest(connection, stream) != head) {
+                throw new IllegalStateException("Candidate journal is missing the authoritative commit head");
+            }
+            return verdict == Outcome.COMMITTED;
+        });
+        if (pending != null) {
+            journal.recordDecision(pending.epoch(), pending.operation(),
+                    commitPending ? TickJournal.State.COMMITTED : TickJournal.State.ABORTED);
+            if (commitPending) {
+                replay.add(pending);
+            }
+        }
+        return List.copyOf(replay);
+    }
+
+    private static Outcome verifyRecord(Connection connection, byte[] stream, TickMutation mutation) throws SQLException {
+        return find(connection, mutation, DurabilityReceipt.digestOf(mutation), stream,
+                OwnershipStore.id(mutation.operation()));
     }
 
     private static Outcome find(Connection connection, TickMutation mutation, byte[] digest,

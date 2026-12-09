@@ -39,3 +39,6 @@ The local journal and database ownership admission now have standalone tests. Ne
 
 
 An authenticated standby receipt and a locked MariaDB marker now have a combined standalone fixture. Receipt signatures bind stream, operation, epoch, tick, predecessor and BLAKE3 hash of the full encoded record. A recovered local prepare becomes replayable only after an exact matching authoritative decision. A separate serving fence still governs release.
+
+
+An offline candidate can now verify its complete local prefix against MariaDB while holding replacement ownership. It checks every local marker and payload digest, rejects an incomplete or divergent prefix, and only aborts an absent prepare after its epoch is fenced out. A matching authoritative marker promotes a prepared record exactly once. The result is a detached replay plan. The caller must stop journal admission before reconciliation and verify a serving fence independently after applying the plan.

@@ -34,3 +34,6 @@
 
 - Linux hosted CI run 48276489715 passed the expanded Gradle, MariaDB and connected Paper jobs. The three evidence archives were published.
 - Detached progression replay passed on separate stock Paper processes for both directions, twice per destination, including malformed recipe rejection. Native recipe iteration order differed across JVMs; normalizing sets by identifier fixed snapshot comparison. Live recovery and packet gating remain open.
+
+
+- MariaDB integration now verifies detached recovery when the primary commit response is lost, committed replay repeats, a standby lacks the head, or a candidate has a divergent payload at the right tick. A replacement owner also aborts an older uncommitted prepare and rejects the stale owner. Four integration tests and the local Gradle build passed.
