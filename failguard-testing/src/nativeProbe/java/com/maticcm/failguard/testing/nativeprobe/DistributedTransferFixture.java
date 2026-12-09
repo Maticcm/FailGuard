@@ -245,7 +245,8 @@ final class DistributedTransferFixture implements Listener {
                 if ("after-prepare".equals(boundary)) {
                     return;
                 }
-                var commits = new CommitStore(database, proofKey);
+                var commits = new CommitStore("ambiguous-commit".equals(boundary)
+                        ? stopBeforeCommitReturns(database) : database, proofKey);
                 try {
                     commits.commit(fence, mutation, receipt);
                 } catch (java.sql.SQLException failure) {
@@ -273,7 +274,17 @@ final class DistributedTransferFixture implements Listener {
             plugin.getLogger().info("M6_STANDBY_READY");
             while (!Files.exists(directory.resolve("primary-killed"))) {
                 try (var socket = (SSLSocket) listener.accept()) {
-                    PrepareProtocol.serve(socket, target);
+                    PrepareProtocol.serve(socket, mutation -> {
+                        var receipt = target.prepare(mutation);
+                        if ("before-receipt".equals(boundary)) {
+                            plugin.getLogger().info("M6_STANDBY_DURABLE");
+                            awaitPrimaryDeath();
+                            throw new ReceiptInterrupted();
+                        }
+                        return receipt;
+                    });
+                } catch (ReceiptInterrupted expected) {
+                    break;
                 } catch (java.net.SocketTimeoutException retry) {
                     if (Thread.currentThread().isInterrupted()) {
                         return;
@@ -311,6 +322,53 @@ final class DistributedTransferFixture implements Listener {
             throw new IllegalStateException("Replacement ownership did not become available");
         } catch (Exception failure) {
             fail(failure);
+        }
+    }
+
+    private static final class ReceiptInterrupted extends java.io.IOException {
+    }
+
+    private void awaitPrimaryDeath() throws java.io.IOException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+        while (!Files.exists(directory.resolve("primary-killed"))) {
+            if (System.nanoTime() >= deadline) {
+                throw new java.io.IOException("Primary termination marker timed out");
+            }
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                throw new java.io.IOException("Fixture stopped", stopped);
+            }
+        }
+    }
+
+    private javax.sql.DataSource stopBeforeCommitReturns(javax.sql.DataSource database) {
+        return (javax.sql.DataSource) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {javax.sql.DataSource.class}, (proxy, method, arguments) -> {
+                    Object result = invoke(database, method, arguments);
+                    if (!(result instanceof java.sql.Connection connection)) {
+                        return result;
+                    }
+                    return java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                            new Class<?>[] {java.sql.Connection.class}, (wrapper, call, parameters) -> {
+                                Object response = invoke(connection, call, parameters);
+                                if ("commit".equals(call.getName())) {
+                                    plugin.getLogger().info("M6_SQL_REPLY_HELD");
+                                    if (!new java.util.concurrent.CountDownLatch(1).await(12, TimeUnit.SECONDS)) {
+                                        throw new java.sql.SQLException("Fixture did not terminate primary");
+                                    }
+                                }
+                                return response;
+                            });
+                });
+    }
+
+    private static Object invoke(Object target, java.lang.reflect.Method method, Object[] arguments) throws Throwable {
+        try {
+            return method.invoke(target, arguments);
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            throw failure.getCause();
         }
     }
 

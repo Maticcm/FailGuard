@@ -46,3 +46,7 @@
 
 
 - Executed all six two-Paper crash cases with the disposable MariaDB launcher and a connected protocol client. Both directions passed at before-prepare, after-prepare and after-commit boundaries. Before-commit cases refused standby admission. The ordinary Gradle build also passed.
+
+
+- Extended the distributed matrix to death after journal force before receipt and death while the application awaits the result of an already-executed SQL COMMIT. Both directions passed at both cut points. A withdrawal with an encrypted TCP relay injecting 40 ms per direction passed with 571 ms input-to-commit and 15.52 s kill-to-verification.
+- The initial hosted fixture run 48295972833 failed to fetch Paper and Velocity Maven metadata with HTTP 502. Retried the failed jobs and added bounded retries for Paper repository gateway errors. The portable Gradle wrapper passed the local build.

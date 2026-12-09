@@ -27,7 +27,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-      - run: ./gradlew --no-daemon build
+      - run: python3 tools/gradle_ci.py --log build/ci-gradle.log build
 
       - name: Upload build evidence
         if: always()
@@ -36,6 +36,7 @@ jobs:
           name: build-evidence
           retention-days: 7
           path: |
+            build/ci-gradle.log
             **/build/test-results/test/*.xml
             failguard-paper/build/libs/*.jar
             failguard-velocity/build/libs/*.jar

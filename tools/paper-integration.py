@@ -11,8 +11,11 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import threading
 import uuid
 from contextlib import contextmanager
+
+from gradle_ci import build
 
 ROOT = Path(__file__).resolve().parents[1]
 PAPER_DIGEST = "2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364"
@@ -159,20 +162,83 @@ def fixture_keys(java, root):
              "-file", str(cert)], root, 20, log)
 
 
-def distributed_case(root, java, paper, runtime, client, direction, boundary):
+@contextmanager
+def delayed_transport(standby_port, delay_ms):
+    if not delay_ms:
+        yield standby_port
+        return
+    # Forward encrypted TCP bytes. Mutual TLS still terminates in the two Paper JVMs.
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(0.25)
+        stopped = threading.Event()
+
+        def pump(source, target):
+            try:
+                while data := source.recv(65536):
+                    if stopped.wait(delay_ms / 1000):
+                        break
+                    target.sendall(data)
+            except OSError:
+                pass
+            finally:
+                try:
+                    target.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+
+        def serve():
+            while not stopped.is_set():
+                try:
+                    accepted, _ = listener.accept()
+                    break
+                except TimeoutError:
+                    continue
+                except OSError:
+                    return
+            else:
+                return
+            with accepted, socket.create_connection(("127.0.0.1", standby_port), timeout=3) as upstream:
+                accepted.settimeout(10)
+                upstream.settimeout(10)
+                response = threading.Thread(target=pump, args=(upstream, accepted), daemon=True)
+                response.start()
+                pump(accepted, upstream)
+                response.join(timeout=10)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        try:
+            yield listener.getsockname()[1]
+        finally:
+            stopped.set()
+            thread.join(timeout=12)
+
+
+def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms):
     case = root / f"distributed-{direction}-{boundary}"
     case.mkdir()
     fixture_keys(java, case)
+    transport_port = free_port()
     properties = (
         f"-Dfailguard.fixture.directory={case}", f"-Dfailguard.fixture.boundary={boundary}",
-        f"-Dfailguard.fixture.stream={uuid.uuid4()}", f"-Dfailguard.fixture.transportPort={free_port()}",
+        f"-Dfailguard.fixture.stream={uuid.uuid4()}",
     )
-    marker = {"before-prepare": "M6_CLICK_HELD", "after-prepare": "M6_RECEIPT_VERIFIED",
-              "after-commit": "M6_COMMITTED"}[boundary]
-    with launch_paper(case, java, paper, runtime, direction, "distributed-standby", properties=properties) as (
+    marker = {
+        "before-prepare": "M6_CLICK_HELD",
+        "before-receipt": "M6_STANDBY_DURABLE",
+        "after-prepare": "M6_RECEIPT_VERIFIED",
+        "ambiguous-commit": "M6_SQL_REPLY_HELD",
+        "after-commit": "M6_COMMITTED",
+    }[boundary]
+    with delayed_transport(transport_port, delay_ms) as primary_transport, launch_paper(
+            case, java, paper, runtime, direction, "distributed-standby",
+            properties=properties + (f"-Dfailguard.fixture.transportPort={transport_port}",)) as (
             standby, standby_log, standby_port):
         wait_for_start(standby, standby_log, "M6_STANDBY_READY")
-        with launch_paper(case, java, paper, runtime, direction, "distributed-primary", properties=properties) as (
+        with launch_paper(case, java, paper, runtime, direction, "distributed-primary",
+                          properties=properties + (f"-Dfailguard.fixture.transportPort={primary_transport}",)) as (
                 primary, primary_log, primary_port):
             wait_for_start(primary, primary_log, "M6_PRIMARY_READY")
             item = case / "wire-item.dat"
@@ -181,7 +247,10 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary):
                     client_command(client, primary_port, direction, "hold", item),
                     stdout=output, stderr=subprocess.STDOUT) as primary_client:
                 try:
-                    wait_for_start(primary, primary_log, marker)
+                    if boundary == "before-receipt":
+                        wait_for_start(standby, standby_log, marker)
+                    else:
+                        wait_for_start(primary, primary_log, marker)
                     crashed = time.monotonic()
                     primary.kill()
                     primary.wait(timeout=15)
@@ -192,7 +261,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary):
                         primary_client.kill()
                         primary_client.wait(timeout=10)
         (case / "primary-killed").touch(exist_ok=False)
-        if boundary != "after-commit":
+        if boundary not in ("after-commit", "ambiguous-commit"):
             wait_for_start(standby, standby_log, "M6_UNCOMMITTED_REJECTED")
             run(client_command(client, standby_port, direction, "denied"),
                 case, 35, case / "standby-client.log")
@@ -213,8 +282,13 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
     parser.add_argument("--distributed", action="store_true", help="run separated Paper crash and recovery cases")
-    parser.add_argument("--boundary", action="append", choices=("after-commit", "after-prepare", "before-prepare"))
+    boundaries = ("after-commit", "ambiguous-commit", "after-prepare", "before-receipt", "before-prepare")
+    parser.add_argument("--boundary", action="append", choices=boundaries)
+    parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
+    parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")
     args = parser.parse_args()
+    if not 0 <= args.transport_delay_ms <= 200:
+        parser.error("--transport-delay-ms must be between 0 and 200")
     if args.benchmark:
         args.progression = True
     args.output.mkdir(parents=True, exist_ok=True)
@@ -233,14 +307,13 @@ def main():
     runtime = root / "runtime"
     runtime.mkdir()
     run([java, "-Dpaperclip.patchonly=true", "-jar", str(paper)], runtime, 180, root / "bootstrap.log")
-    wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
-    run([str(wrapper), "--no-daemon", ":failguard-paper:jar", ":failguard-testing:nativeProbeJar",
-         f"-PnativePaperHome={runtime}", "--warning-mode", "fail"], ROOT, 240, root / "gradle.log")
+    build([":failguard-paper:jar", ":failguard-testing:nativeProbeJar",
+           f"-PnativePaperHome={runtime}", "--warning-mode", "fail"], root / "gradle.log")
     client = install_client(root / "client")
-    for direction in ("withdrawal", "deposit"):
+    for direction in args.direction or ("withdrawal", "deposit"):
         if args.distributed:
-            for boundary in args.boundary or ("after-commit", "after-prepare", "before-prepare"):
-                distributed_case(root, java, paper, runtime, client, direction, boundary)
+            for boundary in args.boundary or boundaries:
+                distributed_case(root, java, paper, runtime, client, direction, boundary, args.transport_delay_ms)
             continue
         exercise(root, java, paper, runtime, client, direction)
         if args.progression:

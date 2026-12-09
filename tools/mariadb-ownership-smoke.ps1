@@ -2,7 +2,10 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$MariaDbHome,
     [switch]$Distributed,
-    [switch]$AcceptMinecraftEula
+    [switch]$AcceptMinecraftEula,
+    [string[]]$Boundary,
+    [string[]]$Direction,
+    [int]$TransportDelayMs
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,7 +55,10 @@ try {
     [Environment]::SetEnvironmentVariable('MYSQL_PWD', $saved['MYSQL_PWD'], 'Process')
     if ($Distributed) {
         if (!$AcceptMinecraftEula) { throw 'Distributed Paper fixtures require explicit Minecraft EULA acceptance.' }
-        & python (Join-Path $root 'tools/paper-integration.py') --accept-minecraft-eula --distributed --paper-jar (Join-Path $root '.local/paper.jar')
+        $options = @('--transport-delay-ms', $TransportDelayMs)
+        foreach ($transfer in $Direction) { $options += @('--direction', $transfer) }
+        foreach ($stage in $Boundary) { $options += @('--boundary', $stage) }
+        & python (Join-Path $root 'tools/paper-integration.py') --accept-minecraft-eula --distributed --paper-jar (Join-Path $root '.local/paper.jar') @options
     } else {
         & (Join-Path $root 'gradlew.bat') -p $root --no-daemon :failguard-database:mariadbTest --warning-mode fail
     }

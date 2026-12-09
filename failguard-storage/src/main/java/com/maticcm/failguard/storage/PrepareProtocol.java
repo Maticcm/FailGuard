@@ -17,8 +17,18 @@ public final class PrepareProtocol {
     private PrepareProtocol() {
     }
 
+    @FunctionalInterface
+    public interface PrepareHandler {
+        DurabilityReceipt prepare(TickMutation mutation) throws IOException, GeneralSecurityException;
+    }
+
     /** Caller owns the connection and verifies the active node is authorized for this stream. */
     public static void serve(SSLSocket socket, StandbyPrepare standby) throws IOException, GeneralSecurityException {
+        serve(socket, standby::prepare);
+    }
+
+    /** The handler must return a receipt only after the mutation is durable. */
+    public static void serve(SSLSocket socket, PrepareHandler handler) throws IOException, GeneralSecurityException {
         if (socket.getUseClientMode() || !socket.getNeedClientAuth()) {
             throw new IllegalArgumentException("Standby requires mutual TLS");
         }
@@ -37,7 +47,7 @@ public final class PrepareProtocol {
         } catch (IllegalArgumentException error) {
             throw new IOException("Invalid mutation encoding", error);
         }
-        DurabilityReceipt receipt = standby.prepare(mutation);
+        DurabilityReceipt receipt = handler.prepare(mutation);
         var output = new DataOutputStream(socket.getOutputStream());
         output.writeInt(RECEIPT_V1);
         output.write(receipt.digest());

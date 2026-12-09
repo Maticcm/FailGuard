@@ -54,7 +54,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 4 MariaDB 11.8.6 integration tests passed, including TLS prepare, ambiguous commit readback and fenced journal recovery; 5 native Paper fixture runs and both connected chest transfers passed. [Linux MariaDB and Paper CI](https://github.com/Maticcm/FailGuard/actions/runs/48277548493) passed. Detached progression replay and warmed capture benchmarks passed. Six two-Paper crash cases passed across both directions, including held primary output, committed reconnect and rejection of uncommitted images. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 4 MariaDB 11.8.6 integration tests passed, including TLS prepare, ambiguous commit readback and fenced journal recovery; 5 native Paper fixture runs and both connected chest transfers passed. [Linux MariaDB and Paper CI](https://github.com/Maticcm/FailGuard/actions/runs/48277548493) passed. Detached progression replay and warmed capture benchmarks passed. Ten two-Paper crash cases passed across both directions, including death after journal force and during an ambiguous SQL result. A delayed-transport committed trial also passed. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: The two-Paper crash fixture has a process-death fence. Live primary packet drain, route revocation during a partition, and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -215,7 +215,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | PERF-01 | [x] | Reproducible local journal and codec latency baseline | 1,000 recorded samples and allocation estimate on Windows. [Journal](docs/JOURNAL.md) |
-| PERF-02 | 🧪 | Native capture measurement | Cold and warmed tick-thread capture samples exist. Empty-slot codec reuse reduced measured allocations. WAN commit latency, GC and real TPS impact remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| PERF-02 | 🧪 | Native capture measurement | Cold and warmed tick-thread capture samples exist. The distributed fixture has single-sample commit and reconnect timings with loopback and injected transport delay. GC and live TPS impact remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
 | PERF-03 | [ ] | Off-thread capture pipeline and adaptive backpressure | Preserve immutable boundaries. Adapt bulk work to MSPT, queue bytes, memory, CPU, GC, disk and WAN latency. |
 | PERF-04 | [ ] | Qualified performance objectives | Benchmark nominal 20 TPS and additional capture mean/P99 under 0.5/1 ms; measure recovery and planned transfer targets on representative environments. |
 
@@ -267,7 +267,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills and synthetic stock-server snapshots run. Connected gameplay and full cluster crash stages remain open. |
-| TEST-03 | 🟡 | Connected client and automated distributed chaos | A pinned client drives the two-Paper and MariaDB crash fixture. The full fault matrix, Velocity routing and mid-drain checks remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| TEST-03 | 🟡 | Connected client and automated distributed chaos | A pinned client drives the two-Paper and MariaDB crash fixture at five boundaries in both directions. Velocity routing, stale-live egress and mid-drain checks remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | TEST-04 | 🟡 | Scheduled qualification and release automation | Linux hosted MariaDB and connected Paper jobs passed and published reports, logs and development JARs. [CI run](https://github.com/Maticcm/FailGuard/actions/runs/48276489715). Long chaos, security, benchmarks and release checks remain open. |
 
 ## Documentation and deployment
