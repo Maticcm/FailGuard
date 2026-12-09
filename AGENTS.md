@@ -9,3 +9,10 @@ Access live Bukkit/NMS state on the owning thread. Publish immutable data throug
 Add regression tests for consistency fixes. Use independent state and protocol oracles and real abrupt worker termination for process-crash claims. Record exact commands and observed results. Keep planned, experimental, verified and production-ready states distinct. Unsupported behavior must prevent strict activation.
 
 Keep changes focused. Use descriptive imperative commit messages and separate planning from code. Update the roadmap and development log. Coordinate shared protocol/schema changes, version incompatibilities and test migration/resumption. Avoid production secrets, public release artifacts and unsupported guarantees. Do not copy upstream code or grant an open-source license to original FailGuard code.
+
+
+## Roadmap maintenance
+
+Every agent must update the public ROADMAP.md and regenerate its README progress indicators in the same commit whenever a feature is implemented, modified, verified, removed, regresses or is found incomplete. Keep docs/ROADMAP.md aligned with the public statuses and open exit gates. Use stable requirement IDs and cite observed evidence for [x]. Reopen a requirement immediately if its evidence no longer supports completion.
+
+Every milestone includes implementation, verification, roadmap status updates, progress regeneration, documentation, a focused Git commit and an immediate push when authenticated delivery is available. Run python tools/roadmap.py followed by python tools/roadmap.py --check before committing. Hosted CI rejects stale generated blocks.

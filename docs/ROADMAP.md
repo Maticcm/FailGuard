@@ -1,4 +1,6 @@
-# FailGuard roadmap
+# FailGuard technical roadmap
+
+See the [public roadmap](../ROADMAP.md) for product requirements, evidence and generated progress.
 
 | Milestone | Depends on | Status | Exit gate |
 | --- | --- | --- | --- |

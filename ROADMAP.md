@@ -1,0 +1,287 @@
+# FailGuard Development Roadmap
+
+FailGuard is building active-passive Minecraft clustering for two stock Paper servers, one Velocity proxy and one shared MariaDB database. Production protection remains disabled.
+
+| Status | Meaning |
+| --- | --- |
+| [x] | Implemented and verified within the requirement's stated scope |
+| [ ] | Not implemented |
+| 🟡 | Partially implemented |
+| 🧪 | Experimental or feasibility proven |
+| 🔴 | Blocked by an unresolved dependency |
+
+The denominator counts individually tracked requirements. Only `[x]` contributes to completion. Verified foundation work does not establish production readiness. Add, reopen or remove an item when its actual scope changes. The [technical roadmap](docs/ROADMAP.md) tracks engineering dependencies and exit gates.
+
+<!-- roadmap-progress:start -->
+**Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **15.7%**
+
+**13/83** verified requirements · **4** partial · **4** experimental · **4** blocked · **58** not implemented
+
+| Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Core architecture and project foundation | 2/5 | 40.0% | 1 | 0 | 0 | 2 |
+| Paper and Velocity integration | 2/4 | 50.0% | 0 | 0 | 0 | 2 |
+| Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 2 | 1 | 1 |
+| Tick-accurate replication | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
+| Durable transaction journals | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
+| Distributed commit protocol | 0/3 | 0.0% | 1 | 0 | 1 | 1 |
+| MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
+| Player inventory and entity synchronization | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
+| World, chunk and region synchronization | 0/4 | 0.0% | 0 | 0 | 0 | 4 |
+| Anti-duplication and zero-loss consistency | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
+| Automatic failover and failback | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
+| Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
+| File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
+| Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
+| Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
+| Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Setup wizard and administrative commands | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Monitoring, diagnostics and Discord notifications | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Administrative dashboard | 0/1 | 0.0% | 0 | 0 | 0 | 1 |
+| Security and authentication | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
+| Third-party plugin compatibility | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Automated testing, CI/CD and chaos testing | 1/4 | 25.0% | 1 | 0 | 0 | 2 |
+| Documentation and deployment | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
+| Commercial licensing and release preparation | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
+<!-- roadmap-progress:end -->
+
+## Current verification
+
+- **Current development phase**: Integration research and replication foundations
+- **Current engineering milestone**: M4–M6, fenced commit coordination and the first connected-client transaction
+- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 2 ownership tests passed on MariaDB 11.8.6; 5 Paper JVM fixture runs passed. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: No verified connected-client transfer or independent serving fence. Advancement and recipe output expands the protected state boundary.
+- **Production readiness**: Research and development. Protected operation is disabled.
+
+## Core architecture and project foundation
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| CORE-01 | [x] | Pinned Java 25 and checksummed Gradle Wrapper | Both plugin JARs build with the repository wrapper. [Build](README.md#build) |
+| CORE-02 | [x] | Independent stock-server plugin packaging | Paper and Velocity lifecycle JARs loaded on the pinned stock builds. [Compatibility](docs/COMPATIBILITY.md) |
+| CORE-03 | 🟡 | Two-node active-passive runtime | Modules and design exist. Shared ownership, capture and routing are disconnected from production lifecycle. |
+| CORE-04 | [ ] | Production resource lifecycle and module packaging | Wire workers, health and cleanup into both runtime entry points. Keep native adapters isolated and avoid mandatory daemons or forks. |
+| CORE-05 | [ ] | Version contracts and safe upgrades | Negotiate protocol, schema, journal, snapshot, manifest, deployment and build compatibility. Test migration and rollback policies. |
+
+## Paper and Velocity integration
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
+| HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
+| HOST-03 | [ ] | Backend admission and proxy routing fences | Enforce single-writer routing, safe degraded mode, proxy races and direct-backend restrictions. |
+| HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
+
+## Native gameplay state capture and restoration
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| NATIVE-01 | 🧪 | Bounded chest transfer after-images | Stock Paper restored both quick-move directions with a synthetic player. Real client, activation and side-effect closure remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| NATIVE-02 | 🧪 | Authoritative packet tracing and gating | Embedded handler held two slot updates and rejected a recipe-book path. Validate real connection write ordering and all coupled effects. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| NATIVE-03 | 🔴 | Native advancement and recipe state closure | Normal slot listener emits additional recipe effects. Capture, restore and test those effects with a real client. |
+| NATIVE-04 | [ ] | Restore-before-simulation activation | Build a safe restore barrier for candidate state, native schedulers, transient state and outbound serialization. |
+
+## Tick-accurate replication
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| TICK-01 | [x] | Immutable tick identity and bounded deterministic codec | Standalone tests verify deterministic bytes and record immutability. [Journal](docs/JOURNAL.md) |
+| TICK-02 | 🔴 | Pipelined native tick capture and after-image propagation | Requires proven mutation coverage, ordering and complete effect gating. |
+| TICK-03 | [ ] | Checkpoint-bound replay and protected degraded mode | Recover the exact committed prefix while fencing speculative operations and stopping protected admission without redundancy. |
+
+## Durable transaction journals
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| WAL-01 | [x] | Local forced journal with bounded worker | Process-kill, torn-tail, corruption, ordering, backpressure and replay tests. [Journal](docs/JOURNAL.md) |
+| WAL-02 | [ ] | Retention, segmentation and compaction | Pin referenced frames and snapshots before compaction. Implement atomic lineage replacement and safe cleanup. |
+| WAL-03 | [ ] | Storage durability qualification | Test file and directory provisioning, restart, I/O errors, disk exhaustion and platform storage semantics. |
+
+## Distributed commit protocol
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| COMMIT-01 | 🟡 | Authenticated standby receipt and MariaDB marker | Ownership and local durability are independently tested. The connected marker and receipt implementation is in progress. |
+| COMMIT-02 | 🔴 | Complete distributed gameplay commit | Needs end-to-end admission, durable receipt, fenced release, crash matrix and client-visible recovery proof. |
+| COMMIT-03 | [ ] | Checkpoint reconciliation and receipt key lifecycle | Recover ambiguous and stale decisions, protect pinned data, provision/rotate peer identities and qualify failover. |
+
+## MariaDB integration and ownership fencing
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| DB-01 | [x] | Standalone transactional ownership admission | MariaDB 11.8.6 tests cover racing candidates, stale renewals and ownership readback. [Database ownership](docs/DATABASE_OWNERSHIP.md) |
+| DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | Ownership SQL exists. Runtime commit wiring, operator provisioning and safe activation remain open. |
+| DB-03 | [ ] | Schema migration, pooled connections and outage policy | Isolate DDL and operational grants. Test deadlines, fail-closed retries, restore/rollback and compatible migrations. |
+
+## Player inventory and entity synchronization
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| INV-01 | 🧪 | Player and single-chest inventory state | Native codecs preserved item components, cursor and selection in synthetic snapshots. Live dual-server continuity is open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| INV-02 | [ ] | Player session and gameplay state | Cover dimension, position, movement, health, absorption, hunger, effects, damage timers, experience, progression, sleeping, vehicles and spawn. |
+| INV-03 | [ ] | Entity state and relation graphs | Cover identity, equipment, inventories, AI, motion, ownership, passengers and entity lifecycle. |
+
+## World, chunk and region synchronization
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| WORLD-01 | [ ] | Cross-chunk and cross-dimension consistency cuts | Coordinate chunks, containers, entities and player changes as groups. |
+| WORLD-02 | [ ] | Native world snapshots and safe staging | Preserve block properties, block entities, redstone, fluids, ticks, POI, structures, rules, time, weather and generator metadata. |
+| WORLD-03 | [ ] | Chunk-aware checkpoint and region handling | Qualify Anvil, entities, POI and sidecars. Stage offline or apply supported logical state without replacing live regions. |
+| WORLD-04 | [ ] | Incremental world baseline and restore | Build verified checkpoints continuously. Benchmark activation at increasing world size. |
+
+## Anti-duplication and zero-loss consistency
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| SAFE-01 | [x] | Modeled item conservation with durable replay | Standalone tests cover both directions and repeated replay; evidence is scoped to the storage fixture. [Journal](docs/JOURNAL.md) |
+| SAFE-02 | 🔴 | Zero-loss supported real gameplay | Prove committed state once, reject unsupported state, fence stale writers and measure independent protocol readiness. |
+| SAFE-03 | [ ] | Container and economy conservation matrix | Cover double chests, shift/drag/cursor, crafting, anvil/smithing, trading, hoppers, furnaces, drops, pickups, deaths, ender/entity inventories, rewards and concurrent interactions. |
+
+## Automatic failover and failback
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| FAIL-01 | [ ] | Failover detection, fencing and route validation | Use independent simulation, transport, DB and storage signals. Persist idempotent transitions and confirm playable readiness. |
+| FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
+| FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
+
+## Planned maintenance and seamless player transfers
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| MAINT-01 | [ ] | Persistent maintenance preparation and scheduling | Prepare, start, status, cancel, estimate, schedule, extend and finish with persisted readiness. |
+| MAINT-02 | [ ] | Fenced handoff with rollback and staged upgrades | Drain at final cut, validate deployment compatibility, preserve outage status and measure interruption. |
+
+## Velocity waiting lobby and reconnection handling
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| LOBBY-01 | [ ] | Optional embedded waiting state | Qualify session preservation and protocol support without mandatory extra server. |
+| LOBBY-02 | [ ] | Safe reconnect and redirect fallback | Handle stale routes, kick paths, connection races and readiness before entry. |
+
+## Plugin, configuration and server software synchronization
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| FILES-01 | [ ] | File inventory and deployment policy | Classify world data, binaries, configuration, host overrides, sensitive files, generated assets, logs and unknown plugin data. |
+| FILES-02 | [ ] | Staged install, deletions and revision control | Validate destinations, allowlists, manifests, restarts, licensing and rollback. Prevent stale resurrection. |
+| FILES-03 | [ ] | Stable updates and reconciliation | Track revisions/watch signals and reconcile deletion, restart, exceptions and unsupported artifacts. |
+
+## File hashing, Merkle trees and integrity verification
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
+| HASH-02 | [ ] | File and checkpoint manifests with integrity audit | Track stable content identities and verify candidate lineage and activation state. |
+| HASH-03 | [ ] | Merkle indexes | Qualify incremental comparisons against a baseline and implement when workloads justify them. |
+
+## Incremental synchronization and binary deltas
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| DELTA-01 | [ ] | Bounded resumable chunk and file transfer | Resume from verified offsets, reject conflicts, quarantine bad data and preserve revision tombstones. |
+| DELTA-02 | [ ] | Binary delta evaluation and fallback | Benchmark logical records, fixed chunks and delta schemes. Preserve full-extent fallback. |
+
+## Compression, deduplication and bandwidth optimization
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| BAND-01 | [ ] | Negotiated compression | Benchmark Zstandard and qualify platform fallback, limits and corruption handling. |
+| BAND-02 | [ ] | Deduplication and stream credit | Qualify content-addressing, fair bandwidth limits and priority reservation for mandatory traffic. |
+
+## Intelligent chunk prioritization and predictive caching
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| CACHE-01 | [ ] | Explainable chunk scoring | Prefer modified/asset/protected chunks. Score visit history and proximity, report reasons and prevent starvation. |
+| CACHE-02 | [ ] | Bounded candidate prefetch | Predict movement and known destinations while preserving checkpoint priority and resource limits. |
+
+## World pruning and storage management
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| PRUNE-01 | [ ] | Conservative equivalence and operator preview | Check exact game build, seed, generator, datapacks, changes, assets and schedule. Retain uncertain chunks. |
+| PRUNE-02 | [ ] | Coordinated prune, undo and retention | Provide scan, preview, execute, status, protect, unprotect, stats, schedule and undo with audit, tombstones and recovery limits. |
+| PRUNE-03 | [ ] | Disk headroom and failure cleanup | Preserve referenced generations and reserve capacity for recovery; quarantine abandoned staging. |
+
+## Performance and adaptive resource management
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| PERF-01 | [x] | Reproducible local journal and codec latency baseline | 1,000 recorded samples and allocation estimate on Windows. [Journal](docs/JOURNAL.md) |
+| PERF-02 | 🧪 | Native capture measurement | Cold timing and allocation samples exist. Warmed percentiles, retained heap, GC and real TPS impact remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| PERF-03 | [ ] | Off-thread capture pipeline and adaptive backpressure | Preserve immutable boundaries. Adapt bulk work to MSPT, queue bytes, memory, CPU, GC, disk and WAN latency. |
+| PERF-04 | [ ] | Qualified performance objectives | Benchmark nominal 20 TPS and additional capture mean/P99 under 0.5/1 ms; measure recovery and planned transfer targets on representative environments. |
+
+## Network resilience and automatic recovery
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| NET-01 | [ ] | Reconnect, retry and durable transfer resume | Distinguish late/duplicate acknowledgements, preserve credit and recover only from trusted replicas. |
+| NET-02 | [ ] | Fault-aware healing and degraded operation | Test loss, partition, interrupted streams, stale epochs, DB/store failures, timeouts and safe shutdown. |
+
+## Setup wizard and administrative commands
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| ADMIN-01 | [ ] | Resumable pair, baseline, verify and enable | Use capability checks, dry-run checks and explicit protection activation. |
+| ADMIN-02 | [ ] | Permission-scoped administrative commands | Support help/setup/status/nodes/health/sync/replication/checkpoint/failover/failback/maintenance/prune/diagnostics/incidents/compatibility/config/version. |
+
+## Monitoring, diagnostics and Discord notifications
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| OBS-01 | [ ] | Correlated logs and metrics | Report ownership, health, head/standby positions, backlog, bytes, retries, disk, JVM and stage-specific durations. |
+| OBS-02 | [ ] | Alerts and incident workflow | Publish console/in-game notification, optional Discord, threshold breaches, outcome updates and redacted exports. |
+
+## Administrative dashboard
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| DASH-01 | [ ] | Authenticated embedded cluster dashboard | Show readiness, incidents, metrics, synchronization, role changes and operator controls with restricted access. |
+
+## Security and authentication
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| SEC-01 | [ ] | Secure pairing and deployable peer identity | Short-lived one-time bootstrap, TLS trust, rotation/revocation, limits and validated database TLS. |
+| SEC-02 | [ ] | Bounded input and least privilege | Constrain messages, file paths and root permissions. Protect credentials, logs, grants and dashboard sessions. |
+| SEC-03 | [ ] | Security review, dependency scan and supply chain | Pin and verify dependencies, release tooling, notices and SBOM. Test malicious inputs and access paths. |
+
+## Third-party plugin compatibility
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| COMPAT-01 | [ ] | Integration capability and state contracts | Explicit participation for SQL/economy and asynchronous changes; gate undeclared side effects. |
+| COMPAT-02 | [ ] | Compatibility certification and lifecycle isolation | Qualify declared versions and deployment artifacts, protect host settings and test upgrades. |
+
+## Automated testing, CI/CD and chaos testing
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
+| TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills and synthetic stock-server snapshots run. Connected gameplay and full cluster crash stages remain open. |
+| TEST-03 | [ ] | Connected client and automated distributed chaos | Run two Paper JVMs, MariaDB and Velocity with protocol clients, real crash barriers, network faults and independent recovery oracles. |
+| TEST-04 | [ ] | Scheduled qualification and release automation | Run compatibility, security, long chaos, benchmark and artifact checks with isolated fixtures and bounded retention. |
+
+## Documentation and deployment
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| DOC-01 | [x] | Architecture, consistency and feasibility documentation | Engineering assumptions and staged gates are documented. [Implementation plan](docs/IMPLEMENTATION_PLAN.md) |
+| DOC-02 | [ ] | Production installation and upgrade guides | Provide setup, preflight, validation, failure recovery, backups, compatibility and support runbooks. |
+| DOC-03 | [ ] | Production readiness and support envelope | Publish independently reproduced platform, version, failure-mode and performance qualification. |
+
+## Commercial licensing and release preparation
+
+| ID | Status | Requirement | Evidence or remaining work |
+| --- | --- | --- | --- |
+| REL-01 | [x] | Proprietary rights and distribution boundary | Original code rights and separation of dependency notices are documented. [Copyright](COPYRIGHT.md) |
+| REL-02 | [ ] | Commercial licensing and distribution readiness | Finalize licensing and terms, release support policy, third-party notices and reproducible private release artifacts. |
+| REL-03 | [ ] | Signed release and upgrade qualification | Sign authorized artifacts and complete reproducibility, rollback, migration, incident and support gates. |
