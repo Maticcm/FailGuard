@@ -71,12 +71,14 @@ final class DistributedTransferFixture implements Listener {
     private final Path playerData;
     private final Path playerAdvancements;
     private final String boundary = System.getProperty("failguard.fixture.boundary");
+    private final boolean rollbackFixture = "baseline-rollback".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
     private volatile OwnershipStore.Fence owner;
     private ChestBlockEntity chest;
     private boolean clicked;
+    private boolean baselineReady;
     private LiveOutputHold gate;
 
     DistributedTransferFixture(JavaPlugin plugin, ExecutorService io, boolean standby) {
@@ -167,7 +169,18 @@ final class DistributedTransferFixture implements Listener {
                     } else {
                         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
                             player.containerMenu.broadcastFullState();
-                            player.sendSystemMessage(net.minecraft.network.chat.Component.literal("FAILGUARD_INPUT_READY"));
+                            if (rollbackFixture) {
+                                try {
+                                    DistributedTransferState.verifyCounts(player, chest, !deposit);
+                                    var baseline = capture(player);
+                                    io.execute(() -> commit(baseline, System.nanoTime(), true, channel));
+                                } catch (Exception failure) {
+                                    fail(failure);
+                                    channel.close();
+                                }
+                            } else {
+                                signalInputReady(player);
+                            }
                         }, 3);
                     }
                 } catch (Exception error) {
@@ -181,9 +194,25 @@ final class DistributedTransferFixture implements Listener {
         }
     }
 
+    private void signalInputReady(ServerPlayer player) {
+        player.sendSystemMessage(net.minecraft.network.chat.Component.literal("FAILGUARD_INPUT_READY"));
+    }
+
+    private CompoundTag capture(ServerPlayer player) throws Exception {
+        var snapshot = new CompoundTag();
+        snapshot.put("state", DistributedTransferState.capture(player, chest));
+        snapshot.putLong("chestPosition", chest.getBlockPos().asLong());
+        var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
+        NbtUtils.addCurrentDataVersion(output);
+        player.saveWithoutId(output);
+        snapshot.put("playerData", output.buildResult());
+        snapshot.putString("advancementFile", NativeProgression.nativeSave(player));
+        return snapshot;
+    }
+
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void click(InventoryClickEvent event) {
-        if (standby || clicked || chest == null
+        if (standby || clicked || chest == null || (rollbackFixture && !baselineReady)
                 || !(event.getView().getTopInventory() instanceof org.bukkit.craftbukkit.inventory.CraftInventory view)
                 || view.getInventory() != chest || event.getClick() != ClickType.SHIFT_LEFT
                 || event.getRawSlot() != (deposit ? 27 : 0)) {
@@ -197,22 +226,15 @@ final class DistributedTransferFixture implements Listener {
         channel.eventLoop().execute(gate::arm);
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             try {
-                CompoundTag snapshot = new CompoundTag();
                 DistributedTransferState.verifyCounts(player, chest, deposit);
-                snapshot.put("state", DistributedTransferState.capture(player, chest));
-                snapshot.putLong("chestPosition", chest.getBlockPos().asLong());
-                var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
-                NbtUtils.addCurrentDataVersion(output);
-                player.saveWithoutId(output);
-                snapshot.put("playerData", output.buildResult());
-                snapshot.putString("advancementFile", NativeProgression.nativeSave(player));
+                CompoundTag snapshot = capture(player);
                 channel.eventLoop().execute(() -> {
                     if (gate.size() == 0) {
                         fail(new IllegalStateException("No authoritative output reached the live hold"));
                     } else {
                         plugin.getLogger().info("M6_CLICK_HELD packets=" + gate.size());
                         if (!"before-prepare".equals(boundary)) {
-                            io.execute(() -> commit(snapshot, inputNanos));
+                            io.execute(() -> commit(snapshot, inputNanos, false, channel));
                         }
                     }
                 });
@@ -223,7 +245,7 @@ final class DistributedTransferFixture implements Listener {
         });
     }
 
-    private void commit(CompoundTag snapshot, long inputNanos) {
+    private void commit(CompoundTag snapshot, long inputNanos, boolean baseline, Channel channel) {
         try {
             var database = database();
             var owners = new OwnershipStore(database);
@@ -236,16 +258,20 @@ final class DistributedTransferFixture implements Listener {
             var proofKey = keys("standby-cert").getCertificate("peer").getPublicKey();
             var payload = new ByteArrayOutputStream();
             NbtIo.writeCompressed(snapshot, payload);
-            var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), 1, 0, payload.toByteArray());
+            long parent = rollbackFixture && !baseline ? 1 : 0;
+            var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), parent + 1, parent,
+                    payload.toByteArray());
             try (var socket = (SSLSocket) tls.getSocketFactory().createSocket()) {
                 socket.connect(new InetSocketAddress("127.0.0.1", transportPort), 3000);
                 var parameters = socket.getSSLParameters();
                 parameters.setEndpointIdentificationAlgorithm("HTTPS");
                 socket.setSSLParameters(parameters);
                 var receipt = PrepareProtocol.send(socket, mutation, proofKey);
-                plugin.getLogger().info("M6_RECEIPT_VERIFIED");
-                if ("after-prepare".equals(boundary)) {
-                    return;
+                if (!baseline) {
+                    plugin.getLogger().info("M6_RECEIPT_VERIFIED");
+                    if ("after-prepare".equals(boundary) || rollbackFixture) {
+                        return;
+                    }
                 }
                 var commits = new CommitStore("ambiguous-commit".equals(boundary)
                         ? stopBeforeCommitReturns(database) : database, proofKey);
@@ -269,8 +295,19 @@ final class DistributedTransferFixture implements Listener {
                         throw failure;
                     }
                 }
-                plugin.getLogger().info("M6_COMMITTED millis="
-                        + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inputNanos));
+                if (baseline) {
+                    plugin.getLogger().info("M6_BASELINE_COMMITTED");
+                    plugin.getServer().getScheduler().runTask(plugin, () -> {
+                        var player = plugin.getServer().getPlayerExact(CLIENT);
+                        if (player != null && ((CraftPlayer) player).getHandle().connection.connection.channel == channel) {
+                            baselineReady = true;
+                            signalInputReady(((CraftPlayer) player).getHandle());
+                        }
+                    });
+                } else {
+                    plugin.getLogger().info("M6_COMMITTED millis="
+                            + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inputNanos));
+                }
             }
         } catch (Exception failure) {
             fail(failure);
@@ -284,13 +321,19 @@ final class DistributedTransferFixture implements Listener {
             journal.adoptEpoch(1);
             listener.setNeedClientAuth(true);
             listener.setSoTimeout(200);
-            var key = (java.security.PrivateKey) keys("standby").getKey("local", password());
+            var credentials = keys("standby");
+            var key = (java.security.PrivateKey) credentials.getKey("local", password());
+            var proofKey = credentials.getCertificate("local").getPublicKey();
+            var commits = new CommitStore(database(), proofKey);
             var target = new StandbyPrepare(journal, key);
             plugin.getLogger().info("M6_STANDBY_READY");
             String recoveryTrigger = "stale-owner".equals(boundary) ? "promote-live-primary" : "primary-killed";
             while (!Files.exists(directory.resolve(recoveryTrigger))) {
                 try (var socket = (SSLSocket) listener.accept()) {
                     PrepareProtocol.serve(socket, mutation -> {
+                        if (rollbackFixture && mutation.parent() == 1) {
+                            confirmBaseline(journal, commits);
+                        }
                         var receipt = target.prepare(mutation);
                         if ("before-receipt".equals(boundary)) {
                             plugin.getLogger().info("M6_STANDBY_DURABLE");
@@ -314,8 +357,6 @@ final class DistributedTransferFixture implements Listener {
             while (System.nanoTime() < expiry) {
                 var acquired = owners.tryAcquire(stream, session, 1, Duration.ofSeconds(30));
                 if (acquired.isPresent()) {
-                    var proofKey = keys("standby").getCertificate("local").getPublicKey();
-                    var commits = new CommitStore(database, proofKey);
                     var replay = commits.recover(acquired.get(), journal);
                     if (replay.isEmpty()) {
                         if ("stale-owner".equals(boundary)) {
@@ -326,6 +367,9 @@ final class DistributedTransferFixture implements Listener {
                     }
                     if (replay.size() != 1 || commits.recover(acquired.get(), journal).size() != 1) {
                         throw new IllegalStateException("Unexpected committed prefix");
+                    }
+                    if (rollbackFixture && (commits.head(stream) != 1 || replay.getFirst().tick() != 1)) {
+                        throw new IllegalStateException("Recovery departed from the committed baseline");
                     }
                     recovered = NbtIo.readCompressed(new ByteArrayInputStream(replay.getFirst().payload()),
                             NbtAccounter.create(NBT_LIMIT));
@@ -341,6 +385,21 @@ final class DistributedTransferFixture implements Listener {
             throw new IllegalStateException("Replacement ownership did not become available");
         } catch (Exception failure) {
             fail(failure);
+        }
+    }
+
+    private void confirmBaseline(TickJournal journal, CommitStore commits) throws java.io.IOException {
+        if (!journal.replayAfter(0).isEmpty()) {
+            return;
+        }
+        var baseline = journal.pending().orElseThrow();
+        try {
+            if (baseline.tick() != 1 || commits.decide(baseline) != CommitStore.Outcome.COMMITTED) {
+                throw new IllegalStateException("Transfer arrived before the baseline committed");
+            }
+            journal.recordDecision(baseline.epoch(), baseline.operation(), TickJournal.State.COMMITTED);
+        } catch (java.sql.SQLException failure) {
+            throw new java.io.IOException("Could not reconcile the committed baseline", failure);
         }
     }
 

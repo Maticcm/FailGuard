@@ -8,6 +8,8 @@ The supervisor kills and reaps the actual primary before enabling the standby to
 
 The stale-owner control keeps the primary process and its client connection alive after a signed prepare receipt. The supervisor lets the standby acquire a newer epoch while the primary waits with output held. The original process then attempts to commit the exact signed receipt. MariaDB rejects the old epoch, the standby reconciles the abandoned prepare, and the client checks for escaped inventory and progression effects until process termination. The empty bootstrap still denies standby admission.
 
+The baseline rollback cases commit the starting inventory, chest and progression before prompting the client to click. The standby records this committed baseline only after an authoritative MariaDB readback. The client's transfer extends that checkpoint and reaches a signed durable prepare. The supervisor then kills the primary before the new SQL decision. Recovery aborts the later prepare and checks the committed head through two journal reconciliations. The recovering client compares the first inventory, chest and item components against the pre-click state. The server independently compares native slots, cursor and progression with the committed baseline.
+
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
 ```text
@@ -31,3 +33,5 @@ In the two commit cases on Windows, input-to-SQL-commit took 282 ms for withdraw
 Two additional kill points run through the same fixture in both directions. Before receipt delivery, the standby logs only after the forced journal completes and suppresses the response until the primary dies. For the ambiguous SQL result, the fixture delegates JDBC COMMIT to MariaDB, then holds the return to Paper until the supervisor kills it. Recovery reads the authoritative SQL decision under replacement ownership. Both pre-receipt cases refused admission. Both ambiguous cases recovered the committed snapshot.
 
 A withdrawal with a loopback TCP relay injecting 40 ms per direction measured 571 ms from input to SQL commit and 15.52 s from kill to independent verification. The corresponding earlier loopback trial measured 282 ms and 13.45 s. This single injected-delay trial includes handshake and request timing and does not establish a WAN distribution or production TPS.
+
+Baseline rollback on Windows took 12.94 s for withdrawal and 13.37 s for deposit from primary kill to verification by the recovering client. Both trials include waiting for the original lease to expire. These are fixture observations of read-only reconnect.

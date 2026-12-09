@@ -5,6 +5,8 @@ const fs = require('node:fs')
 const v8 = require('node:v8')
 const protocol = require(path.resolve(moduleDirectory))
 const deposit = direction === 'deposit'
+const recovering = mode === 'recover' || mode === 'recover-baseline'
+const expectedDeposit = mode === 'recover-baseline' ? !deposit : deposit
 const client = protocol.createClient({
   host: '127.0.0.1',
   port: Number(port),
@@ -71,11 +73,11 @@ client.on('position', packet => {
 client.on('open_window', packet => { windowId = packet.windowId })
 client.on('recipe_book_add', () => {
   if (mode === 'hold' && clicked) fail(new Error('Primary leaked a recipe update'))
-  if (clicked || mode === 'recover') recipeUpdates++
+  if (clicked || recovering) recipeUpdates++
 })
 client.on('advancements', () => {
   if (mode === 'hold' && clicked) fail(new Error('Primary leaked an advancement update'))
-  if (clicked || mode === 'recover') advancementUpdates++
+  if (clicked || recovering) advancementUpdates++
 })
 for (const packet of ['set_cursor_item', 'set_player_inventory', 'held_item_slot']) {
   client.on(packet, () => {
@@ -87,15 +89,15 @@ client.on('window_items', packet => {
     fail(new Error('Primary leaked a full menu update'))
     return
   }
-  if (mode === 'recover' && packet.windowId === 0 && !initialInventoryVerified) {
+  if (recovering && packet.windowId === 0 && !initialInventoryVerified) {
     const expected = v8.deserialize(fs.readFileSync(itemPath))
     const inventory = packet.items.filter(item => item?.itemCount > 0)
-    assert.deepEqual(inventory, deposit ? [] : [expected])
+    assert.deepEqual(inventory, expectedDeposit ? [] : [expected])
     initialInventoryVerified = true
   }
   if (windowId === undefined || packet.windowId !== windowId) return
   items = packet.items
-  if (mode === 'recover') {
+  if (recovering) {
     sourceItem = v8.deserialize(fs.readFileSync(itemPath))
     assert.equal(packet.carriedItem.itemCount, 0)
     check()
@@ -142,17 +144,17 @@ client.on('set_slot', packet => {
 let settle
 function check () {
   const count = subset => subset.reduce((sum, item) => sum + (item?.itemCount ?? 0), 0)
-  if (passed || settle || count(items.slice(0, 27)) !== (deposit ? 7 : 0)
-      || count(items.slice(27)) !== (deposit ? 0 : 7)) return
-  const destination = deposit ? items.slice(0, 27) : items.slice(27)
+  if (passed || settle || count(items.slice(0, 27)) !== (expectedDeposit ? 7 : 0)
+      || count(items.slice(27)) !== (expectedDeposit ? 0 : 7)) return
+  const destination = expectedDeposit ? items.slice(0, 27) : items.slice(27)
   assert.deepEqual(destination.find(item => item.itemCount === 7), sourceItem)
   settle = setTimeout(() => {
     if (failed) return
-    if (mode === 'recover' && !initialInventoryVerified) {
+    if (recovering && !initialInventoryVerified) {
       fail(new Error('Standby did not project the restored inventory at admission'))
       return
     }
-    if (!deposit && (recipeUpdates === 0 || advancementUpdates === 0)) {
+    if (!deposit && mode !== 'recover-baseline' && (recipeUpdates === 0 || advancementUpdates === 0)) {
       fail(new Error('Withdrawal produced no recipe or advancement updates'))
       return
     }

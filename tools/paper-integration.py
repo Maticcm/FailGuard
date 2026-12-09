@@ -229,6 +229,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "before-prepare": "M6_CLICK_HELD",
         "before-receipt": "M6_STANDBY_DURABLE",
         "after-prepare": "M6_RECEIPT_VERIFIED",
+        "baseline-rollback": "M6_RECEIPT_VERIFIED",
         "stale-owner": "M6_RECEIPT_VERIFIED",
         "ambiguous-commit": "M6_SQL_REPLY_HELD",
         "after-commit": "M6_COMMITTED",
@@ -268,13 +269,14 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                         primary_client.kill()
                         primary_client.wait(timeout=10)
         (case / "primary-killed").touch(exist_ok=False)
-        if boundary not in ("after-commit", "ambiguous-commit"):
+        if boundary not in ("after-commit", "ambiguous-commit", "baseline-rollback"):
             wait_for_start(standby, standby_log, "M6_UNCOMMITTED_REJECTED")
             run(client_command(client, standby_port, direction, "denied"),
                 case, 35, case / "standby-client.log")
         else:
             wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
-            run(client_command(client, standby_port, direction, "recover", item),
+            mode = "recover-baseline" if boundary == "baseline-rollback" else "recover"
+            run(client_command(client, standby_port, direction, mode, item),
                 case, 35, case / "standby-client.log")
             wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
         print(f"{direction} {boundary}: independently checked in {time.monotonic() - crashed:.2f}s after kill",
@@ -289,7 +291,8 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
     parser.add_argument("--distributed", action="store_true", help="run separated Paper crash and recovery cases")
-    boundaries = ("after-commit", "ambiguous-commit", "after-prepare", "before-receipt", "before-prepare", "stale-owner")
+    boundaries = ("after-commit", "ambiguous-commit", "after-prepare", "before-receipt", "before-prepare",
+                  "stale-owner", "baseline-rollback")
     parser.add_argument("--boundary", action="append", choices=boundaries)
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")
