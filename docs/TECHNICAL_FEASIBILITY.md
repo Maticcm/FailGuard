@@ -6,7 +6,7 @@ Research checked 2026-12-09. API contracts below are documentary evidence. FailG
 | --- | --- | --- |
 | Tick start/end notification | Demonstrated feasible | Documented Paper lifecycle API; full event ordering still needs a fixture |
 | Thread-safe block snapshots | Demonstrated feasible | Paper API's explicit ChunkSnapshot contract |
-| Preconnect gate/backend switch primitive | Demonstrated feasible | Velocity event and connection-request APIs; resumable gameplay needs independent evidence |
+| Proxy route closure and fresh reconnect | Demonstrated feasible | Stock Velocity fixture closes the former frontend, guards against direct login and admits the recovered read-only backend |
 | Capture arbitrary mutations via Bukkit events | Not currently achievable under the existing constraints | No universal transaction/change stream; direct internal writes and async plugin operations can bypass events |
 | Native player, block-entity and entity persistence | Requires version-specific Minecraft internals | Native serialization must be compared to runtime state; player save alone cannot include menu/cursor transaction closure |
 | Scheduled ticks, RNG, AI, POI, entity and chunk lifecycle exact restore | Requires version-specific Minecraft internals | Walk exact mapped code and compare restored state and next-tick behavior |
@@ -14,10 +14,12 @@ Research checked 2026-12-09. API contracts below are documentary evidence. FailG
 | Stop arbitrary simulation and co-resident plugin effects on ownership loss | Not currently achievable under the existing constraints | Stock lifecycle contract lacks complete sandboxing and same-process plugins have independent capabilities |
 | Arbitrary external SQL/economy writes | Requires third-party plugin cooperation | Explicit same-transaction participant or equivalent proven protocol |
 | Atomic stock plugin recovery for arbitrary gameplay and plugins | Not currently achievable under the existing constraints | Complete capture, activation barrier, and arbitrary side-effect coordination are missing |
-| Narrow exact protected operation | Requires experimental research | Enumerate dependency closure, exercise kill points, compare state and outbound trace |
+| Supervised committed single-chest transfer and recovery | Demonstrated feasible | The pinned fixture verifies both transfer directions with a real protocol client, authenticated durable prepare, a fenced SQL commit and abrupt termination |
+| Runtime serving authorization for a supported operation | Requires experimental research | Bind admission, release and revocation to the epoch across partitions and coordinator failures |
 | Non-simulating hot standby | Requires experimental research | Test isolation, scheduler, chunk readiness and activation lifecycle |
-| MariaDB leases, fencing, commit markers | Likely feasible but not yet demonstrated | DB locks and transactions support the design; races, ambiguous replies and crash durability require tests |
-| Journals, durable receipts and resumable transfer | Likely feasible but not yet demonstrated | Validate OS/filesystem semantics and retention invariants |
+| MariaDB leases, fencing, commit markers | Demonstrated feasible | Real MariaDB tests cover acquisition races and ambiguous responses. The gameplay fixture rejects a stale commit from a live Paper process |
+| Forced journal and signed prepare receipts | Demonstrated feasible | The tested process-failure cases reconcile exact receipt identities with the SQL head. Platform power-loss qualification remains open |
+| General resumable transfers and long-term journal retention | Likely feasible but not yet demonstrated | Qualify incremental transfer, compaction and checkpoint retention |
 | Secure pairing, configuration, commands, dashboard and diagnostics | Likely feasible but not yet demonstrated | Test least privilege and normal operating paths |
 | Stable operational file mirroring, manifests, priorities | Likely feasible but not yet demonstrated | Verify revisions, filesystem safety, fairness and resume |
 | Chunk-aware checkpointing and safe live activation | Requires experimental research | Native storage spans several namespaces and asynchronous tasks |
@@ -62,4 +64,6 @@ The separate distributed fixture retains the live socket output through a signed
 
 The bounded native transfer also recovers a previously committed baseline after a later transfer reaches durable prepare without a SQL decision. Both checkpoints use the same stream and the second record names the first as its predecessor. This covers recovery with a nonempty committed prefix for the fixture's supported chest state.
 
-Stock Velocity 4.3.1 build 45 can close an existing frontend route at the proxy and accept a fresh connection to a verified standby while the old Paper process remains alive. The pinned fixture uses an internal Netty channel close future because a requested disconnect alone does not establish closure. Control is local to the test supervisor. Epoch-bound production signaling, ordered primary packet release and preserved proxy sessions remain open.
+Stock Velocity 4.3.1 build 45 can close an existing frontend route at the proxy and accept a fresh connection to a verified standby while the old Paper process remains alive. The pinned fixture uses an internal Netty channel close future because a requested disconnect alone does not establish closure. Control is local to the test supervisor. Epoch-bound production signaling and preserved proxy sessions remain open.
+
+The isolated proxy drain test exercises the bounded chest operation's real held packets following the confirmed database decision. The independent client records the eligible effects and verifies committed state before and after a post-drain crash. In the prefix case, one held effect reaches the client and the rest of the batch is lost with the primary. The supported oracle verifies the committed state on reconnect. A race-free runtime permit exchange remains a separate safety gate.

@@ -307,6 +307,23 @@ final class DistributedTransferFixture implements Listener {
                 } else {
                     plugin.getLogger().info("M6_COMMITTED millis="
                             + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inputNanos));
+                    boolean prefix = "proxy-prefix".equals(boundary);
+                    if (prefix || "proxy-drain".equals(boundary)) {
+                        awaitMarker("allow-primary-drain");
+                        if (owners.current(stream).filter(fence::equals).isEmpty()) {
+                            throw new IllegalStateException("Primary lost ownership before the fixture drain");
+                        }
+                        channel.eventLoop().execute(() -> {
+                            try {
+                                int drained = gate.drain(Objects.requireNonNull(channel.pipeline().context(gate)), prefix);
+                                String marker = prefix ? "M6_PRIMARY_PREFIX" : "M6_PRIMARY_DRAINED";
+                                plugin.getLogger().info(marker + " packets=" + drained + " remaining=" + gate.size());
+                            } catch (Exception failure) {
+                                fail(failure);
+                                channel.close();
+                            }
+                        });
+                    }
                 }
             }
         } catch (Exception failure) {
@@ -329,7 +346,7 @@ final class DistributedTransferFixture implements Listener {
             plugin.getLogger().info("M6_STANDBY_READY");
             String recoveryTrigger = switch (boundary) {
                 case "stale-owner" -> "promote-live-primary";
-                case "proxy-fence" -> "proxy-fenced";
+                case "proxy-fence", "proxy-drain", "proxy-prefix" -> "proxy-fenced";
                 default -> "primary-killed";
             };
             while (!Files.exists(directory.resolve(recoveryTrigger))) {

@@ -12,11 +12,14 @@ The baseline rollback cases commit the starting inventory, chest and progression
 
 The route-revocation fixture adds stock Velocity 4.3.1 build 45 with modern forwarding. An isolated proxy test plugin stops admitting the old route and waits for the registered frontend socket to close. The supervisor enables standby ownership acquisition only after that completion. The old Paper process stays alive and rejects a direct login that bypasses modern forwarding. The same client reconnects through the same Velocity process after recovery readiness. The scope is a single test account and a forced reconnect.
 
+The packet-drain cases use the same proxy route. Once MariaDB confirms the decision, the supervisor permits the primary to drain its event-loop queue. The primary rechecks its ownership before scheduling the drain. The connected client rejects covered effects seen before the permit and records the wire order during release. The full-drain case kills and reaps the primary after client confirmation of the transfer. The prefix case flushes one queued packet and leaves the rest held. The runner kills the primary after the client observes that packet. Each case then verifies the committed outcome after a new client connection.
+
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
 ```text
 python tools/paper-integration.py --accept-minecraft-eula --distributed
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-drain
 ```
 
 On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`, plus `.local/velocity.jar` when run with `-ProxyFence`. The portable runner can download both pinned JARs. CI retains diagnostic logs and excludes TLS key stores, forwarding secrets and staged player files.
@@ -25,7 +28,7 @@ On Windows the existing MariaDB launcher provisions a private fixture schema and
 
 The crash fixture holds the primary packet batch through process death. The supervisor's process-death confirmation fences crash recovery. The stale-owner control exercises SQL rejection with a live primary and parked output. The Velocity fixture validates closure of the old client route before successor service. The supervisor carries this proof between the test processes. A production route fence still needs epoch-bound authorization and revocation when a live primary cannot cooperate. An asynchronous lease lookup on Paper cannot authorize a later channel flush because Paper can pause before flushing.
 
-The recovered fixture serves a read-only chest view because no replacement replication peer exists after the kill. General gameplay resumption, primary packet ordering through a fenced drain, death during drain, controlled loss, and the complete live fault matrix remain open.
+The recovered fixture serves a read-only chest view because no replacement replication peer exists after the kill. General gameplay resumption, release under an authenticated epoch-bound proxy permit, controlled transport loss and the complete live fault matrix remain open. The primary's SQL ownership check alone has a race with later writes. In the fixture, the supervisor orders route revocation before opening the successor route.
 
 
 ## Local evidence
@@ -40,3 +43,5 @@ A withdrawal with a loopback TCP relay injecting 40 ms per direction measured 57
 Baseline rollback on Windows took 12.94 s for withdrawal and 13.37 s for deposit from primary kill to verification by the recovering client. Both trials include waiting for the original lease to expire. These are fixture observations of read-only reconnect.
 
 Both Velocity cases with the direct-login negative control took 13.61 s from observed route revocation to independently verified read-only reconnect. The original process stayed alive through both reconnects. Observed input-to-commit times were 258 ms for withdrawal and 307 ms for deposit.
+
+In the six-case proxy run, withdrawal and deposit full-drain crashes recovered in 13.22 s and 13.21 s. Mid-drain crashes recovered in 13.55 s and 13.22 s after the clients observed exactly one slot update. The primary held 40 and 30 remaining outbound objects in those two prefix cases. The full withdrawal emitted two slot updates around the chat announcement, 12 recipe-book updates and one advancement update. The deposit emitted two slot updates. Input-to-commit in the four drain cases ranged from 251 to 284 ms. These are individual loopback trials that include lease expiry in the recovery interval.

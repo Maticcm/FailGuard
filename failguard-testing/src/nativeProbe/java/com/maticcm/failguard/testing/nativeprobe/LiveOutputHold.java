@@ -8,7 +8,7 @@ import java.nio.channels.ClosedChannelException;
 import java.util.ArrayDeque;
 import java.util.logging.Logger;
 
-/** Bounded, event-loop-confined hold for the crash-before-release fixture. */
+/** Bounded, event-loop-confined hold for the connected transfer fixture. */
 final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
     private static final int CAPACITY = 1024;
     private record Held(Object message, ChannelPromise promise) { }
@@ -27,6 +27,28 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
 
     int size() {
         return held.size();
+    }
+
+    int drain(ChannelHandlerContext context, boolean prefix) {
+        if (!context.executor().inEventLoop() || !context.channel().isActive() || !armed || held.isEmpty()) {
+            throw new IllegalStateException("No active output hold to drain");
+        }
+        if (prefix && held.size() < 2) {
+            throw new IllegalStateException("Partial drain needs at least two held packets");
+        }
+        int count = prefix ? 1 : held.size();
+        for (int index = 0; index < count; index++) {
+            Held packet = held.removeFirst();
+            context.write(packet.message(), packet.promise());
+        }
+        if (!prefix) {
+            if (!held.isEmpty()) {
+                throw new IllegalStateException("The held queue changed during drain");
+            }
+            armed = false;
+        }
+        context.flush();
+        return count;
     }
 
     @Override

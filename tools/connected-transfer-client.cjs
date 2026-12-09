@@ -5,12 +5,20 @@ const fs = require('node:fs')
 const v8 = require('node:v8')
 const protocol = require(path.resolve(moduleDirectory))
 const deposit = direction === 'deposit'
+const drains = mode === 'drain' || mode === 'prefix'
+const primaryFixture = mode === 'hold' || drains
+const drainPermit = drains ? path.join(path.dirname(itemPath), 'allow-primary-drain') : undefined
+const prefixKill = mode === 'prefix' ? path.join(path.dirname(itemPath), 'kill-after-prefix') : undefined
 const recovering = mode === 'recover' || mode === 'recover-baseline'
 const expectedDeposit = mode === 'recover-baseline' ? !deposit : deposit
 const expectedDenial = {
   denied: 'Recovery fixture is closed',
   'denied-direct': 'This server requires you to connect with Velocity.'
 }[mode]
+const effects = new Set([
+  'advancements', 'recipe_book_add', 'set_cursor_item', 'set_player_inventory',
+  'held_item_slot', 'set_slot', 'system_chat', 'window_items'
+])
 const client = protocol.createClient({
   host: '127.0.0.1',
   port: Number(port),
@@ -30,6 +38,7 @@ let items
 let initialMenu
 let initialInventoryVerified = false
 let rejectionSeen = false
+const wireOrder = []
 const deadline = setTimeout(() => fail(new Error('Connected transfer timed out')), 20000)
 
 function fail (error) {
@@ -42,7 +51,8 @@ function fail (error) {
 }
 
 function confirmKilledPrimary () {
-  if (mode !== 'hold' || !clicked || failed) return false
+  const expectedPrefix = prefixKill && fs.existsSync(prefixKill) && wireOrder.length === 1
+  if ((mode !== 'hold' && !expectedPrefix) || !clicked || failed) return false
   if (!passed) {
     passed = true
     clearTimeout(deadline)
@@ -51,10 +61,22 @@ function confirmKilledPrimary () {
   return true
 }
 
+function gated () {
+  return clicked && (mode === 'hold' || (drainPermit && !fs.existsSync(drainPermit)))
+}
+
 client.on('error', error => {
   if (error.code !== 'ECONNRESET' || !confirmKilledPrimary()) fail(error)
 })
 client.on('packet', (packet, metadata) => {
+  if (drains && clicked && effects.has(metadata.name)) {
+    if (gated()) fail(new Error('Primary leaked ' + metadata.name + ' before the drain permit'))
+    wireOrder.push(metadata.name)
+    if (mode === 'prefix') {
+      if (wireOrder.length !== 1) fail(new Error('Primary released more than the first held packet'))
+      else if (!failed) console.log('Committed prefix received: ' + metadata.name)
+    }
+  }
   if (expectedDenial && metadata.name === 'disconnect') {
     rejectionSeen = JSON.stringify(packet).includes(expectedDenial)
   }
@@ -65,7 +87,7 @@ client.on('end', reason => {
     clearTimeout(deadline)
     console.log('Admission rejected: ' + expectedDenial)
   }
-  if (reason === 'socketClosed') confirmKilledPrimary()
+  if (reason === 'socketClosed' || mode === 'prefix') confirmKilledPrimary()
   if (!passed) fail(new Error('Connection ended before transfer: ' + reason))
 })
 client.on('position', packet => {
@@ -76,20 +98,20 @@ client.on('position', packet => {
 })
 client.on('open_window', packet => { windowId = packet.windowId })
 client.on('recipe_book_add', () => {
-  if (mode === 'hold' && clicked) fail(new Error('Primary leaked a recipe update'))
+  if (gated()) fail(new Error('Primary leaked a recipe update'))
   if (clicked || recovering) recipeUpdates++
 })
 client.on('advancements', () => {
-  if (mode === 'hold' && clicked) fail(new Error('Primary leaked an advancement update'))
+  if (gated()) fail(new Error('Primary leaked an advancement update'))
   if (clicked || recovering) advancementUpdates++
 })
 for (const packet of ['set_cursor_item', 'set_player_inventory', 'held_item_slot']) {
   client.on(packet, () => {
-    if (mode === 'hold' && clicked) fail(new Error('Primary leaked ' + packet))
+    if (gated()) fail(new Error('Primary leaked ' + packet))
   })
 }
 client.on('window_items', packet => {
-  if (mode === 'hold' && clicked) {
+  if (gated()) {
     fail(new Error('Primary leaked a full menu update'))
     return
   }
@@ -112,10 +134,11 @@ client.on('window_items', packet => {
     return
   }
   initialMenu = packet
-  if (mode !== 'hold') sendClick()
+  if (!primaryFixture) sendClick()
 })
 client.on('system_chat', packet => {
-  if (mode === 'hold' && JSON.stringify(packet).includes('FAILGUARD_INPUT_READY')) {
+  if (gated()) fail(new Error('Primary leaked chat while gameplay output was held'))
+  if (primaryFixture && JSON.stringify(packet).includes('FAILGUARD_INPUT_READY')) {
     assert.ok(initialMenu, 'fixture signal arrived before the menu baseline')
     sendClick()
   }
@@ -128,14 +151,14 @@ function sendClick () {
   assert.ok(items[input].components.length, 'expected a custom item component')
   sourceItem = items[input]
   clicked = true
-  if (mode === 'hold') fs.writeFileSync(itemPath, v8.serialize(sourceItem))
+  if (primaryFixture) fs.writeFileSync(itemPath, v8.serialize(sourceItem))
   client.write('window_click', {
     windowId, stateId: initialMenu.stateId, slot: input, mouseButton: 0, mode: 1,
     changedSlots: [], cursorItem: undefined
   })
 }
 client.on('set_slot', packet => {
-  if (mode === 'hold' && clicked) {
+  if (gated()) {
     fail(new Error('Primary leaked a menu slot update'))
     return
   }
@@ -147,6 +170,7 @@ client.on('set_slot', packet => {
 
 let settle
 function check () {
+  if (mode === 'prefix') return
   const count = subset => subset.reduce((sum, item) => sum + (item?.itemCount ?? 0), 0)
   if (passed || settle || count(items.slice(0, 27)) !== (expectedDeposit ? 7 : 0)
       || count(items.slice(27)) !== (expectedDeposit ? 0 : 7)) return
@@ -164,7 +188,8 @@ function check () {
     }
     passed = true
     clearTimeout(deadline)
+    if (mode === 'drain') console.log('Committed packet order: ' + wireOrder.join(', '))
     console.log(`Connected ${direction} verified: recipeUpdates=${recipeUpdates} advancementUpdates=${advancementUpdates}`)
-    client.end()
+    if (mode !== 'drain') client.end()
   }, 300)
 }

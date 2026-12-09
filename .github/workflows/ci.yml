@@ -91,7 +91,11 @@ jobs:
 
   connected-paper:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [paper, proxy]
     services:
       mariadb:
         image: mariadb:11.8.6
@@ -121,24 +125,27 @@ jobs:
           node-version: '26.12.1'
           package-manager-cache: false
       - name: Run connected Paper transfers
+        if: matrix.suite == 'paper'
         run: python3 tools/paper-integration.py --accept-minecraft-eula --progression
       - name: Run distributed Paper crash fixtures
+        if: matrix.suite == 'paper'
         env:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
         run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed
-      - name: Run stock Velocity route revocation fixtures
+      - name: Run stock Velocity route and packet drain fixtures
+        if: matrix.suite == 'proxy'
         env:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
-        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
+        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-drain
       - name: Upload connected Paper evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: connected-paper-evidence
+          name: connected-${{ matrix.suite }}-evidence
           retention-days: 7
           path: |
             build/integration/paper-*/*.log

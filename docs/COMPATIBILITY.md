@@ -28,3 +28,5 @@ The distributed stale-owner control tests SQL fencing against a live stock Paper
 The baseline rollback cases restore the pre-click version of the same single-chest fixture after a prepared transfer is interrupted. The returning client uses a fresh menu session with the committed contents and cursor.
 
 Stock Velocity 4.3.1 build 45 and the pinned Paper build work with the test-only modern-forwarding fixture. It closes the old frontend socket, waits for committed-state recovery and accepts a fresh connection through the same proxy. The experiment is isolated from both production artifacts.
+
+The ordered and partial drain cases use this same version pair and one connected test account. The client can observe the committed transfer, or just its first slot packet before primary death, and verify the full committed state on reconnect. Runtime epoch signaling and continued protected writes on the recovered backend are unqualified.

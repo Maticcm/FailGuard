@@ -20,6 +20,7 @@ public final class ProxyRouteFixture {
     private final ProxyServer proxy;
     private final Logger logger;
     private final Path directory = Path.of(System.getProperty("failguard.fixture.directory"));
+    private final boolean acceptsClosedFrontend = Boolean.getBoolean("failguard.fixture.crashAfterDrain");
     private String route = "primary";
     private Channel admitted;
     private boolean revoked;
@@ -75,7 +76,7 @@ public final class ProxyRouteFixture {
             old = admitted;
         }
         try {
-            if (old == null || !old.isOpen()) {
+            if (old == null || (!old.isOpen() && !acceptsClosedFrontend)) {
                 throw new IllegalStateException("No live primary client route to revoke");
             }
             // Close the frontend on its own event loop. Wait on the scheduler thread for the close.

@@ -4,6 +4,7 @@ param(
     [switch]$Distributed,
     [switch]$AcceptMinecraftEula,
     [switch]$ProxyFence,
+    [switch]$ProxyDrain,
     [string[]]$Boundary,
     [string[]]$Direction,
     [int]$TransportDelayMs
@@ -58,6 +59,7 @@ try {
         if (!$AcceptMinecraftEula) { throw 'Distributed Paper fixtures require explicit Minecraft EULA acceptance.' }
         $options = @('--transport-delay-ms', $TransportDelayMs)
         if ($ProxyFence) { $options += @('--proxy-fence', '--velocity-jar', (Join-Path $root '.local/velocity.jar')) }
+        if ($ProxyDrain) { $options += '--proxy-drain' }
         foreach ($transfer in $Direction) { $options += @('--direction', $transfer) }
         foreach ($stage in $Boundary) { $options += @('--boundary', $stage) }
         & python (Join-Path $root 'tools/paper-integration.py') --accept-minecraft-eula --distributed --paper-jar (Join-Path $root '.local/paper.jar') @options
