@@ -229,6 +229,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "before-prepare": "M6_CLICK_HELD",
         "before-receipt": "M6_STANDBY_DURABLE",
         "after-prepare": "M6_RECEIPT_VERIFIED",
+        "stale-owner": "M6_RECEIPT_VERIFIED",
         "ambiguous-commit": "M6_SQL_REPLY_HELD",
         "after-commit": "M6_COMMITTED",
     }[boundary]
@@ -251,6 +252,12 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                         wait_for_start(standby, standby_log, marker)
                     else:
                         wait_for_start(primary, primary_log, marker)
+                    if boundary == "stale-owner":
+                        (case / "promote-live-primary").touch(exist_ok=False)
+                        wait_for_start(standby, standby_log, "M6_UNCOMMITTED_REJECTED")
+                        wait_for_start(primary, primary_log, "M6_STALE_REJECTED")
+                        if primary_client.poll() is not None:
+                            raise RuntimeError(f"Client disconnected before stale-owner rejection. See {client_log}")
                     crashed = time.monotonic()
                     primary.kill()
                     primary.wait(timeout=15)
@@ -282,7 +289,7 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
     parser.add_argument("--distributed", action="store_true", help="run separated Paper crash and recovery cases")
-    boundaries = ("after-commit", "ambiguous-commit", "after-prepare", "before-receipt", "before-prepare")
+    boundaries = ("after-commit", "ambiguous-commit", "after-prepare", "before-receipt", "before-prepare", "stale-owner")
     parser.add_argument("--boundary", action="append", choices=boundaries)
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")

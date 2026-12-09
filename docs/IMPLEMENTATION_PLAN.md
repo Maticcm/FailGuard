@@ -67,3 +67,5 @@ The standalone TLS prepare and MariaDB marker are now linked in integration test
 
 
 The connected-client trace now provides an independent packet oracle for both native transfer directions. Include the observed recipe and advancement updates in the operation dependency group before wiring real client release to the authoritative commit.
+
+M6 now connects the persistent input effects to a recoverable MariaDB decision in the crash fixture. Qualify packet drain at an independent client route before upgrading the fixture's serving claim. Serialize route revocation with forwarding and require its completion before the replacement can accept clients. Exercise a committed primary paused immediately before release, a revoked old route with a live primary, and a process crash mid-drain. Recover a previously committed baseline when the next input fails and preserve strict admission rules while redundancy is absent. See [the integrated fixture](DISTRIBUTED_PAPER_FIXTURE.md).

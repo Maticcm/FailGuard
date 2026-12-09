@@ -6,6 +6,8 @@ The primary enrolls a single synthetic account under a MariaDB lease. The client
 
 The supervisor kills and reaps the actual primary before enabling the standby to seek replacement ownership. When a committed image exists, the standby reconciles the journal with MariaDB and stages the player data, advancement file and chest before accepting a new login. Stock Paper loads the staged native files before its first player inventory projection. The client checks that inventory projection, chest slots, item components and cursor independently. It also observes the recovered recipe and advancement packets. The server verifies exact native progression and slot snapshots. The runner kills before prepare, after the standby forces the journal but before receipt delivery, after receipt but before SQL commit, after SQL commits but before the primary sees the JDBC result, and after confirmed commit. The first three cases leave this bootstrap fixture without a committed checkpoint and reject player admission.
 
+The stale-owner control keeps the primary process and its client connection alive after a signed prepare receipt. The supervisor lets the standby acquire a newer epoch while the primary waits with output held. The original process then attempts to commit the exact signed receipt. MariaDB rejects the old epoch, the standby reconciles the abandoned prepare, and the client checks for escaped inventory and progression effects until process termination. The empty bootstrap still denies standby admission.
+
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
 ```text
@@ -16,7 +18,7 @@ On Windows the existing MariaDB launcher provisions a private fixture schema and
 
 ## Remaining M6 safety gate
 
-The fixture holds the primary packet batch through process death. It deliberately has no primary packet drain. Its independent fence is the supervisor's process-death confirmation, which is sufficient for these crash cases. A living partitioned process remains outside that envelope. An asynchronous lookup of the SQL lease on Paper cannot by itself authorize a later channel flush. Paper can pause after that lookup, ownership can move, and packets queued on the old connection can still reach the client. A serving fence must revoke the old client route at an independent sink before a successor can serve, including when a live primary cannot cooperate.
+The fixture holds the primary packet batch through process death. The supervisor's process-death confirmation fences crash recovery. The stale-owner control exercises SQL rejection with a live primary and parked output. An asynchronous lease lookup on Paper cannot authorize a later channel flush. Paper can pause after that lookup, ownership can move, and packets queued on the old connection can still reach the client. A serving fence must revoke the old client route at an independent sink before a successor can serve, including when a live primary cannot cooperate.
 
 The recovered fixture serves a read-only chest view because no replacement replication peer exists after the kill. General gameplay resumption, primary packet ordering through a fenced drain, death during drain, controlled loss, and the complete live fault matrix remain open.
 

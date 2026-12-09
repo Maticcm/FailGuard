@@ -45,3 +45,5 @@ An offline candidate can now verify its complete local prefix against MariaDB wh
 
 
 The two-Paper fixture keeps primary egress parked and uses process-death confirmation as the independent crash fence. Before reopening admission, the standby materializes the verified SQL checkpoint as native player data, advancements and chest state. Production release requires independent client-route revocation, including during partitions. Local ownership readback followed by an asynchronous flush has a check/use race.
+
+The connected stale-owner control holds a signed receipt while the standby acquires a newer epoch. The original process stays alive and MariaDB rejects its commit. The output hold remains armed. This verifies database fencing through the connected gameplay path. A separate route owner must still fence writes from an old primary that already has a committed packet batch.

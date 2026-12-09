@@ -55,10 +55,11 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.mariadb.jdbc.MariaDbDataSource;
 
-/** Crash-only integration fixture. Old client egress is permanently closed before recovery. */
+/** Distributed integration fixture with primary gameplay output held through termination. */
 final class DistributedTransferFixture implements Listener {
     private static final String CLIENT = "FailGuardProbe";
     private static final Duration LEASE = Duration.ofSeconds(10);
+    private static final Duration STALE_TEST_LEASE = Duration.ofMillis(1500);
     private static final long NBT_LIMIT = 1024 * 1024L;
 
     private final JavaPlugin plugin;
@@ -135,7 +136,7 @@ final class DistributedTransferFixture implements Listener {
         try {
             Channel channel = player.connection.connection.channel;
             if (!standby) {
-                gate = new LiveOutputHold();
+                gate = new LiveOutputHold(plugin.getLogger());
                 channel.pipeline().addLast("failguard-fixture-hold", gate);
             }
             if (!standby) {
@@ -227,7 +228,8 @@ final class DistributedTransferFixture implements Listener {
             var database = database();
             var owners = new OwnershipStore(database);
             var fence = Objects.requireNonNull(owner);
-            if (!owners.renew(fence, LEASE)) {
+            Duration prepareLease = "stale-owner".equals(boundary) ? STALE_TEST_LEASE : LEASE;
+            if (!owners.renew(fence, prepareLease)) {
                 throw new IllegalStateException("Primary lost ownership before prepare");
             }
             var tls = identity("primary");
@@ -247,6 +249,19 @@ final class DistributedTransferFixture implements Listener {
                 }
                 var commits = new CommitStore("ambiguous-commit".equals(boundary)
                         ? stopBeforeCommitReturns(database) : database, proofKey);
+                if ("stale-owner".equals(boundary)) {
+                    awaitMarker("replacement-elected");
+                    try {
+                        commits.commit(fence, mutation, receipt);
+                    } catch (IllegalStateException stale) {
+                        if (!"Commit attempted without current ownership".equals(stale.getMessage())) {
+                            throw stale;
+                        }
+                        plugin.getLogger().info("M6_STALE_REJECTED");
+                        return;
+                    }
+                    throw new IllegalStateException("A stale live owner committed");
+                }
                 try {
                     commits.commit(fence, mutation, receipt);
                 } catch (java.sql.SQLException failure) {
@@ -272,13 +287,14 @@ final class DistributedTransferFixture implements Listener {
             var key = (java.security.PrivateKey) keys("standby").getKey("local", password());
             var target = new StandbyPrepare(journal, key);
             plugin.getLogger().info("M6_STANDBY_READY");
-            while (!Files.exists(directory.resolve("primary-killed"))) {
+            String recoveryTrigger = "stale-owner".equals(boundary) ? "promote-live-primary" : "primary-killed";
+            while (!Files.exists(directory.resolve(recoveryTrigger))) {
                 try (var socket = (SSLSocket) listener.accept()) {
                     PrepareProtocol.serve(socket, mutation -> {
                         var receipt = target.prepare(mutation);
                         if ("before-receipt".equals(boundary)) {
                             plugin.getLogger().info("M6_STANDBY_DURABLE");
-                            awaitPrimaryDeath();
+                            awaitMarker("primary-killed");
                             throw new ReceiptInterrupted();
                         }
                         return receipt;
@@ -302,6 +318,9 @@ final class DistributedTransferFixture implements Listener {
                     var commits = new CommitStore(database, proofKey);
                     var replay = commits.recover(acquired.get(), journal);
                     if (replay.isEmpty()) {
+                        if ("stale-owner".equals(boundary)) {
+                            Files.createFile(directory.resolve("replacement-elected"));
+                        }
                         plugin.getLogger().info("M6_UNCOMMITTED_REJECTED");
                         return;
                     }
@@ -328,11 +347,11 @@ final class DistributedTransferFixture implements Listener {
     private static final class ReceiptInterrupted extends java.io.IOException {
     }
 
-    private void awaitPrimaryDeath() throws java.io.IOException {
+    private void awaitMarker(String marker) throws java.io.IOException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
-        while (!Files.exists(directory.resolve("primary-killed"))) {
+        while (!Files.exists(directory.resolve(marker))) {
             if (System.nanoTime() >= deadline) {
-                throw new java.io.IOException("Primary termination marker timed out");
+                throw new java.io.IOException("Fixture marker timed out: " + marker);
             }
             try {
                 Thread.sleep(25);

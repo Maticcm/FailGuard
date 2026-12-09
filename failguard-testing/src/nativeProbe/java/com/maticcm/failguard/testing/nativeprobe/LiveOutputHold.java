@@ -6,14 +6,20 @@ import io.netty.channel.ChannelPromise;
 import io.netty.util.ReferenceCountUtil;
 import java.nio.channels.ClosedChannelException;
 import java.util.ArrayDeque;
+import java.util.logging.Logger;
 
 /** Bounded, event-loop-confined hold for the crash-before-release fixture. */
 final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
-    private static final int CAPACITY = 256;
+    private static final int CAPACITY = 1024;
     private record Held(Object message, ChannelPromise promise) { }
 
     private final ArrayDeque<Held> held = new ArrayDeque<>();
+    private final Logger logger;
     private boolean armed;
+
+    LiveOutputHold(Logger logger) {
+        this.logger = logger;
+    }
 
     void arm() {
         armed = true;
@@ -31,6 +37,7 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
             held.add(new Held(message, promise));
         } else {
             ReferenceCountUtil.release(message);
+            logger.severe("M6_FIXTURE_FAILED output hold exhausted at " + held.size() + " packets");
             promise.tryFailure(new IllegalStateException("Output hold exhausted"));
             context.close();
         }

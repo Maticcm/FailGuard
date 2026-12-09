@@ -57,3 +57,5 @@ The bounded prepare-to-commit fixture validated TLS peer trust, receipt identity
 
 
 The pinned experimental 26.3 client now connects to the stock build and observes both quick-move directions. Its withdrawal sees native recipe and advancement packets in addition to the slot state. The trace has no durable commit gate and does not restore progression.
+
+The separate distributed fixture retains the live socket output through a signed standby prepare and the fenced MariaDB decision. It restores native committed inventory and progression on a separate Paper server before a read-only reconnect. The stale-owner control verifies rejection after replacement ownership while the old client connection is still open. An independent route fence and primary packet drain still require evidence. See [the crash fixture](DISTRIBUTED_PAPER_FIXTURE.md).

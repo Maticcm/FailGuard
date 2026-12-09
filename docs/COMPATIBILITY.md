@@ -22,3 +22,5 @@ Paper 26.3 build 273 detached progression snapshots use the native advancement a
 
 
 The two-process crash fixture uses stock Paper 26.3 build 273 and the pinned 26.3 connected client. Its standby stages native login state before first inventory projection. It uses a read-only recovery connection and supervisor-confirmed termination of the primary.
+
+The distributed stale-owner control tests SQL fencing against a live stock Paper primary with a connected client and its packet batch held. Route-level revocation and release of authoritative packets remain unqualified.
