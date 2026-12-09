@@ -327,7 +327,11 @@ final class DistributedTransferFixture implements Listener {
             var commits = new CommitStore(database(), proofKey);
             var target = new StandbyPrepare(journal, key);
             plugin.getLogger().info("M6_STANDBY_READY");
-            String recoveryTrigger = "stale-owner".equals(boundary) ? "promote-live-primary" : "primary-killed";
+            String recoveryTrigger = switch (boundary) {
+                case "stale-owner" -> "promote-live-primary";
+                case "proxy-fence" -> "proxy-fenced";
+                default -> "primary-killed";
+            };
             while (!Files.exists(directory.resolve(recoveryTrigger))) {
                 try (var socket = (SSLSocket) listener.accept()) {
                     PrepareProtocol.serve(socket, mutation -> {

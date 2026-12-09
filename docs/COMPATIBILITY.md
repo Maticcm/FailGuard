@@ -26,3 +26,5 @@ The two-process crash fixture uses stock Paper 26.3 build 273 and the pinned 26.
 The distributed stale-owner control tests SQL fencing against a live stock Paper primary with a connected client and its packet batch held. Route-level revocation and release of authoritative packets remain unqualified.
 
 The baseline rollback cases restore the pre-click version of the same single-chest fixture after a prepared transfer is interrupted. The returning client uses a fresh menu session with the committed contents and cursor.
+
+Stock Velocity 4.3.1 build 45 and the pinned Paper build work with the test-only modern-forwarding fixture. It closes the old frontend socket, waits for committed-state recovery and accepts a fresh connection through the same proxy. The experiment is isolated from both production artifacts.

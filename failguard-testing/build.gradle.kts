@@ -2,6 +2,21 @@ plugins {
     java
 }
 
+val nativeVelocityJar = providers.gradleProperty("nativeVelocityJar")
+if (nativeVelocityJar.isPresent) {
+    val runtime = file(nativeVelocityJar.get())
+    require(runtime.isFile) { "Pass the pinned stock Velocity JAR as nativeVelocityJar" }
+    val proxyProbe = sourceSets.create("proxyProbe")
+    dependencies {
+        add(proxyProbe.compileOnlyConfigurationName, files(runtime))
+        add(proxyProbe.annotationProcessorConfigurationName, "com.velocitypowered:velocity-api:4.3.1")
+    }
+    tasks.register<Jar>("proxyProbeJar") {
+        archiveBaseName.set("FailGuard-ProxyProbe")
+        from(proxyProbe.output)
+    }
+}
+
 dependencies {
     compileOnly("io.papermc.paper:paper-api:26.3.build.273-stable")
     testImplementation(platform("org.junit:junit-bom:5.13.4"))

@@ -91,7 +91,7 @@ jobs:
 
   connected-paper:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       mariadb:
         image: mariadb:11.8.6
@@ -128,6 +128,12 @@ jobs:
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
         run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed
+      - name: Run stock Velocity route revocation fixtures
+        env:
+          FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
+          FAILGUARD_TEST_MARIADB_USER: failguard_fixture
+          FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
+        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
       - name: Upload connected Paper evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -141,3 +147,4 @@ jobs:
             build/integration/paper-*/withdrawal*/*.log
             build/integration/paper-*/distributed-*/*.log
             build/integration/paper-*/distributed-*/*/paper.log
+            build/integration/paper-*/distributed-*/velocity/velocity.log

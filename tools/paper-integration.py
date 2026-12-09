@@ -20,6 +20,8 @@ from gradle_ci import build
 ROOT = Path(__file__).resolve().parents[1]
 PAPER_DIGEST = "2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364"
 PAPER_URL = f"https://fill-data.papermc.io/v1/objects/{PAPER_DIGEST}/paper-26.3-273.jar"
+VELOCITY_DIGEST = "0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75"
+VELOCITY_URL = f"https://fill-data.papermc.io/v1/objects/{VELOCITY_DIGEST}/velocity-4.3.1-45.jar"
 DATA_REVISION = "312f3cada17a7d9e2e1a1834fe26f17296163096"
 DATA_DIGEST = "ebc54c6a833c98f3f00dc5c1ac92d35a83844c69879a73b7fdac3495fa5385d2"
 
@@ -66,16 +68,20 @@ def install_client(directory):
 
 
 def wait_for_start(process, server_log, marker=""):
+    wait_for_log(process, server_log, "Done (", "FailGuard Paper loaded.", marker)
+
+
+def wait_for_log(process, server_log, *markers):
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         output = server_log.read_text(encoding="utf-8", errors="replace")
         if process.poll() is not None or any(failure in output for failure in (
                 "Error occurred while enabling FailGuardNativeTransferProbe", "FAILGUARD_NATIVE_PROBE_FAIL", "M6_FIXTURE_FAILED")):
-            raise RuntimeError(f"Paper failed to start. See {server_log}")
-        if "Done (" in output and "FailGuard Paper loaded." in output and marker in output:
+            raise RuntimeError(f"Fixture failed before reaching {markers}. See {server_log}")
+        if all(marker in output for marker in markers):
             return
         time.sleep(0.25)
-    raise RuntimeError(f"Paper startup timed out. See {server_log}")
+    raise RuntimeError(f"Timed out waiting for {markers}. See {server_log}")
 
 
 def free_port():
@@ -85,7 +91,8 @@ def free_port():
 
 
 @contextmanager
-def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, benchmark=False, properties=()):
+def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, benchmark=False, properties=(),
+                 forwarding_secret=None):
     work = root / (direction if mode == "connected" else f"{direction}-{mode}")
     plugins = work / "plugins"
     plugins.mkdir(parents=True)
@@ -101,6 +108,12 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
     (work / "whitelist.json").write_text(json.dumps([
         {"uuid": "c71e422e-8688-3b05-a59b-6ca59170a5e9", "name": "FailGuardProbe"}
     ]), encoding="ascii")
+    if forwarding_secret:
+        config = work / "config"
+        config.mkdir()
+        (config / "paper-global.yml").write_text(
+            f"proxies:\n  velocity:\n    enabled: true\n    online-mode: false\n    secret: '{forwarding_secret}'\n",
+            encoding="ascii")
     server_log = work / "paper.log"
     command = [java, "-Xms256m", "-Xmx1g", "-Dterminal.jline=false", "-Dterminal.ansi=false", f"-DbundlerRepoDir={runtime}",
                f"-Dfailguard.fixture.mode={mode}",
@@ -118,6 +131,36 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
         finally:
             paper_process.kill()
             paper_process.wait(timeout=15)
+
+
+@contextmanager
+def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret):
+    work = case / "velocity"
+    plugins = work / "plugins"
+    plugins.mkdir(parents=True)
+    for project, artifact in (("velocity", "FailGuard-Velocity"), ("testing", "FailGuard-ProxyProbe")):
+        jar, = (ROOT / f"failguard-{project}" / "build" / "libs").glob(f"{artifact}-*.jar")
+        shutil.copyfile(jar, plugins / jar.name)
+    metrics = plugins / "bStats"
+    metrics.mkdir()
+    (metrics / "config.txt").write_text("enabled=false\n", encoding="ascii")
+    port = free_port()
+    (work / "forwarding.secret").write_text(forwarding_secret, encoding="ascii")
+    (work / "velocity.toml").write_text(
+        f'bind = "127.0.0.1:{port}"\nonline-mode = false\nforce-key-authentication = false\n'
+        'config-version = "2.9"\nplayer-info-forwarding-mode = "modern"\nforwarding-secret-file = "forwarding.secret"\n'
+        f'[servers]\nprimary = "127.0.0.1:{primary_port}"\nstandby = "127.0.0.1:{standby_port}"\n'
+        'try = ["primary"]\n[forced-hosts]\n', encoding="ascii")
+    log = work / "velocity.log"
+    command = [java, "-Xms128m", "-Xmx512m", f"-Dfailguard.fixture.directory={case}", "-jar", str(velocity)]
+    with log.open("wb") as output, subprocess.Popen(
+            command, cwd=work, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT) as process:
+        try:
+            wait_for_log(process, log, "Listening on", "FailGuard Velocity loaded.")
+            yield process, log, port
+        finally:
+            process.kill()
+            process.wait(timeout=15)
 
 
 def exercise(root, java, paper, runtime, client, direction, mode="connected", snapshot=None, benchmark=False):
@@ -216,11 +259,46 @@ def delayed_transport(standby_port, delay_ms):
             thread.join(timeout=12)
 
 
-def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms):
+def verify_proxy_fence(case, java, velocity, primary, primary_log, primary_port, standby, standby_log,
+                       standby_port, client, direction, forwarding_secret):
+    with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret) as (
+            proxy, proxy_log, port):
+        item = case / "wire-item.dat"
+        client_log = case / "primary-client.log"
+        with client_log.open("wb") as output, subprocess.Popen(
+                client_command(client, port, direction, "hold", item),
+                stdout=output, stderr=subprocess.STDOUT) as primary_client:
+            try:
+                wait_for_start(primary, primary_log, "M6_COMMITTED")
+                (case / "revoke-proxy-route").touch(exist_ok=False)
+                wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_REVOKED")
+                if primary_client.wait(timeout=10) != 0:
+                    raise RuntimeError(f"Client observed an invalid result during route revocation. See {client_log}")
+            finally:
+                if primary_client.poll() is None:
+                    primary_client.kill()
+                    primary_client.wait(timeout=10)
+        revoked = time.monotonic()
+        (case / "proxy-fenced").touch(exist_ok=False)
+        run(client_command(client, primary_port, direction, "denied-direct"),
+            case, 35, case / "direct-primary-client.log")
+        wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+        (case / "enable-standby-route").touch(exist_ok=False)
+        wait_for_log(proxy, proxy_log, "M6_PROXY_STANDBY_ROUTE")
+        run(client_command(client, port, direction, "recover", item), case, 35, case / "standby-client.log")
+        wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
+        if primary.poll() is not None:
+            raise RuntimeError("The old Paper process must stay alive through the proxy-fenced reconnect")
+        print(f"{direction} proxy fence: independently checked in {time.monotonic() - revoked:.2f}s after revocation",
+              flush=True)
+
+
+def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None):
     case = root / f"distributed-{direction}-{boundary}"
     case.mkdir()
     fixture_keys(java, case)
     transport_port = free_port()
+    forwarding_secret = uuid.uuid4().hex if velocity else None
     properties = (
         f"-Dfailguard.fixture.directory={case}", f"-Dfailguard.fixture.boundary={boundary}",
         f"-Dfailguard.fixture.stream={uuid.uuid4()}",
@@ -233,16 +311,23 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "stale-owner": "M6_RECEIPT_VERIFIED",
         "ambiguous-commit": "M6_SQL_REPLY_HELD",
         "after-commit": "M6_COMMITTED",
+        "proxy-fence": "M6_COMMITTED",
     }[boundary]
     with delayed_transport(transport_port, delay_ms) as primary_transport, launch_paper(
             case, java, paper, runtime, direction, "distributed-standby",
+            forwarding_secret=forwarding_secret,
             properties=properties + (f"-Dfailguard.fixture.transportPort={transport_port}",)) as (
             standby, standby_log, standby_port):
         wait_for_start(standby, standby_log, "M6_STANDBY_READY")
         with launch_paper(case, java, paper, runtime, direction, "distributed-primary",
+                          forwarding_secret=forwarding_secret,
                           properties=properties + (f"-Dfailguard.fixture.transportPort={primary_transport}",)) as (
                 primary, primary_log, primary_port):
             wait_for_start(primary, primary_log, "M6_PRIMARY_READY")
+            if velocity:
+                verify_proxy_fence(case, java, velocity, primary, primary_log, primary_port, standby, standby_log,
+                                   standby_port, client, direction, forwarding_secret)
+                return
             item = case / "wire-item.dat"
             client_log = case / "primary-client.log"
             with client_log.open("wb") as output, subprocess.Popen(
@@ -287,6 +372,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--accept-minecraft-eula", action="store_true", required=True)
     parser.add_argument("--paper-jar", type=Path)
+    parser.add_argument("--velocity-jar", type=Path)
+    parser.add_argument("--proxy-fence", action="store_true", help="test live route revocation with stock Velocity")
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
@@ -297,6 +384,8 @@ def main():
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")
     args = parser.parse_args()
+    if args.proxy_fence and (not args.distributed or args.boundary):
+        parser.error("--proxy-fence requires --distributed and selects its own case")
     if not 0 <= args.transport_delay_ms <= 200:
         parser.error("--transport-delay-ms must be between 0 and 200")
     if args.benchmark:
@@ -319,8 +408,21 @@ def main():
     run([java, "-Dpaperclip.patchonly=true", "-jar", str(paper)], runtime, 180, root / "bootstrap.log")
     build([":failguard-paper:jar", ":failguard-testing:nativeProbeJar",
            f"-PnativePaperHome={runtime}", "--warning-mode", "fail"], root / "gradle.log")
+    velocity = None
+    if args.proxy_fence:
+        velocity = args.velocity_jar.resolve() if args.velocity_jar else root / "velocity.jar"
+        if args.velocity_jar:
+            verify(velocity, VELOCITY_DIGEST)
+        else:
+            download(VELOCITY_URL, velocity, VELOCITY_DIGEST)
+        build([":failguard-velocity:jar", ":failguard-testing:proxyProbeJar",
+               f"-PnativeVelocityJar={velocity}", "--warning-mode", "fail"], root / "proxy-gradle.log")
     client = install_client(root / "client")
     for direction in args.direction or ("withdrawal", "deposit"):
+        if args.proxy_fence:
+            distributed_case(root, java, paper, runtime, client, direction, "proxy-fence", args.transport_delay_ms,
+                             velocity=velocity)
+            continue
         if args.distributed:
             for boundary in args.boundary or boundaries:
                 distributed_case(root, java, paper, runtime, client, direction, boundary, args.transport_delay_ms)

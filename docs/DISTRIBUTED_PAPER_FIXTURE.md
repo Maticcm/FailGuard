@@ -10,17 +10,20 @@ The stale-owner control keeps the primary process and its client connection aliv
 
 The baseline rollback cases commit the starting inventory, chest and progression before prompting the client to click. The standby records this committed baseline only after an authoritative MariaDB readback. The client's transfer extends that checkpoint and reaches a signed durable prepare. The supervisor then kills the primary before the new SQL decision. Recovery aborts the later prepare and checks the committed head through two journal reconciliations. The recovering client compares the first inventory, chest and item components against the pre-click state. The server independently compares native slots, cursor and progression with the committed baseline.
 
+The route-revocation fixture adds stock Velocity 4.3.1 build 45 with modern forwarding. An isolated proxy test plugin stops admitting the old route and waits for the registered frontend socket to close. The supervisor enables standby ownership acquisition only after that completion. The old Paper process stays alive and rejects a direct login that bypasses modern forwarding. The same client reconnects through the same Velocity process after recovery readiness. The scope is a single test account and a forced reconnect.
+
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
 ```text
 python tools/paper-integration.py --accept-minecraft-eula --distributed
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
 ```
 
-On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`. The portable runner can download the pinned JAR. CI retains diagnostic logs and excludes the TLS key stores and staged player files.
+On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`, plus `.local/velocity.jar` when run with `-ProxyFence`. The portable runner can download both pinned JARs. CI retains diagnostic logs and excludes TLS key stores, forwarding secrets and staged player files.
 
 ## Remaining M6 safety gate
 
-The fixture holds the primary packet batch through process death. The supervisor's process-death confirmation fences crash recovery. The stale-owner control exercises SQL rejection with a live primary and parked output. An asynchronous lease lookup on Paper cannot authorize a later channel flush. Paper can pause after that lookup, ownership can move, and packets queued on the old connection can still reach the client. A serving fence must revoke the old client route at an independent sink before a successor can serve, including when a live primary cannot cooperate.
+The crash fixture holds the primary packet batch through process death. The supervisor's process-death confirmation fences crash recovery. The stale-owner control exercises SQL rejection with a live primary and parked output. The Velocity fixture validates closure of the old client route before successor service. The supervisor carries this proof between the test processes. A production route fence still needs epoch-bound authorization and revocation when a live primary cannot cooperate. An asynchronous lease lookup on Paper cannot authorize a later channel flush because Paper can pause before flushing.
 
 The recovered fixture serves a read-only chest view because no replacement replication peer exists after the kill. General gameplay resumption, primary packet ordering through a fenced drain, death during drain, controlled loss, and the complete live fault matrix remain open.
 
@@ -35,3 +38,5 @@ Two additional kill points run through the same fixture in both directions. Befo
 A withdrawal with a loopback TCP relay injecting 40 ms per direction measured 571 ms from input to SQL commit and 15.52 s from kill to independent verification. The corresponding earlier loopback trial measured 282 ms and 13.45 s. This single injected-delay trial includes handshake and request timing and does not establish a WAN distribution or production TPS.
 
 Baseline rollback on Windows took 12.94 s for withdrawal and 13.37 s for deposit from primary kill to verification by the recovering client. Both trials include waiting for the original lease to expire. These are fixture observations of read-only reconnect.
+
+Both Velocity cases with the direct-login negative control took 13.61 s from observed route revocation to independently verified read-only reconnect. The original process stayed alive through both reconnects. Observed input-to-commit times were 258 ms for withdrawal and 307 ms for deposit.

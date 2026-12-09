@@ -9,12 +9,12 @@ FailGuard is a proprietary project developing active-passive clustering for stan
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **6** partial · **6** experimental · **2** blocked · **55** not implemented
+**14/83** verified requirements · **6** partial · **7** experimental · **2** blocked · **54** not implemented
 
 - **Current development phase** · Integration research and replication foundations
 - **Current engineering milestone** · M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results** · The clean build passed 6 storage tests and 2 packaging tests. [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48296832708) passed the build, 4 real MariaDB tests, connected Paper and 10 crash cases. Both live stale-owner controls, both committed-baseline rollback cases and a delayed-transport committed trial also passed locally. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers** · The two-Paper crash fixture has a process-death fence. Live primary packet drain, route revocation during a partition, and protected writes after reconnect remain open.
+- **Latest verified test results** · The clean build passed 6 storage tests and 2 packaging tests. [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48296832708) passed the build, 4 real MariaDB tests, connected Paper and 10 crash cases. Both live stale-owner controls, both committed-baseline rollback cases and both proxy-fenced reconnects passed locally. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers** · The proxy fixture proves forced route closure under test coordination. Authenticated epoch-bound revocation during partitions, live primary packet drain and protected writes after reconnect remain open.
 - **Production readiness** · Research and development. Protected operation is disabled.
 
 [View the complete Development Roadmap](ROADMAP.md)

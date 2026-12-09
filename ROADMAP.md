@@ -15,7 +15,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **6** partial · **6** experimental · **2** blocked · **55** not implemented
+**14/83** verified requirements · **6** partial · **7** experimental · **2** blocked · **54** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -31,7 +31,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | Anti-duplication and zero-loss consistency | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
 | Automatic failover and failback | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
@@ -54,8 +54,8 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: The clean build passed 6 storage tests and 2 packaging tests. [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48296832708) passed the build, 4 real MariaDB tests, connected Paper and 10 crash cases. Both live stale-owner controls, both committed-baseline rollback cases and a delayed-transport committed trial also passed locally. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: The two-Paper crash fixture has a process-death fence. Live primary packet drain, route revocation during a partition, and protected writes after reconnect remain open.
+- **Latest verified test results**: The clean build passed 6 storage tests and 2 packaging tests. [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48296832708) passed the build, 4 real MariaDB tests, connected Paper and 10 crash cases. Both live stale-owner controls, both committed-baseline rollback cases and both proxy-fenced reconnects passed locally. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: The proxy fixture proves forced route closure under test coordination. Authenticated epoch-bound revocation during partitions, live primary packet drain and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -163,7 +163,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | LOBBY-01 | [ ] | Optional embedded waiting state | Qualify session preservation and protocol support without mandatory extra server. |
-| LOBBY-02 | [ ] | Safe reconnect and redirect fallback | Handle stale routes, kick paths, connection races and readiness before entry. |
+| LOBBY-02 | 🧪 | Safe reconnect and redirect fallback | Stock Velocity closes the old frontend and routes a fresh login to the verified read-only standby while the former primary is alive. Automatic kick handling, arbitrary session races and reconnect without a test supervisor remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 
 ## Plugin, configuration and server software synchronization
 
@@ -267,7 +267,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills and synthetic stock-server snapshots run. Connected gameplay and full cluster crash stages remain open. |
-| TEST-03 | 🟡 | Connected client and automated distributed chaos | A pinned client drives six two-Paper crash cases, including recovery of the prior baseline, and a live stale-owner control in both directions. Velocity route fencing and mid-drain checks remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives six two-Paper crash cases, a live stale-owner control and a supervised Velocity route closure in both directions. Mid-drain and production route-epoch checks remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | TEST-04 | 🟡 | Scheduled qualification and release automation | Linux hosted MariaDB and connected Paper jobs passed and published reports, logs and development JARs. [CI run](https://github.com/Maticcm/FailGuard/actions/runs/48276489715). Long chaos, security, benchmarks and release checks remain open. |
 
 ## Documentation and deployment

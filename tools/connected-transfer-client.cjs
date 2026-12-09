@@ -7,6 +7,10 @@ const protocol = require(path.resolve(moduleDirectory))
 const deposit = direction === 'deposit'
 const recovering = mode === 'recover' || mode === 'recover-baseline'
 const expectedDeposit = mode === 'recover-baseline' ? !deposit : deposit
+const expectedDenial = {
+  denied: 'Recovery fixture is closed',
+  'denied-direct': 'This server requires you to connect with Velocity.'
+}[mode]
 const client = protocol.createClient({
   host: '127.0.0.1',
   port: Number(port),
@@ -51,15 +55,15 @@ client.on('error', error => {
   if (error.code !== 'ECONNRESET' || !confirmKilledPrimary()) fail(error)
 })
 client.on('packet', (packet, metadata) => {
-  if (mode === 'denied' && metadata.name === 'disconnect') {
-    rejectionSeen = JSON.stringify(packet).includes('Recovery fixture is closed')
+  if (expectedDenial && metadata.name === 'disconnect') {
+    rejectionSeen = JSON.stringify(packet).includes(expectedDenial)
   }
 })
 client.on('end', reason => {
-  if (mode === 'denied' && rejectionSeen) {
+  if (expectedDenial && rejectionSeen) {
     passed = true
     clearTimeout(deadline)
-    console.log('Standby rejected admission without a committed checkpoint')
+    console.log('Admission rejected: ' + expectedDenial)
   }
   if (reason === 'socketClosed') confirmKilledPrimary()
   if (!passed) fail(new Error('Connection ended before transfer: ' + reason))
