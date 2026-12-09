@@ -20,3 +20,7 @@
 
 
 - M4: Implemented JDBC ownership acquisition, fenced renewal and serialized readback with an InnoDB ownership table. Two integration tests passed on MariaDB 11.8.6 with Connector/J 3.5.7. They exercised a real acquisition race, expiry, stale epochs and an injected post-commit response failure. Commit-marker coordination and distributed serving fences remain open.
+
+
+- Published the public roadmap and generated progress validation. GitHub Actions run 48274364774 passed for roadmap commit 2b2149d.
+- Connected bounded TLS 1.3 prepare to the local standby journal and fenced MariaDB marker. Three MariaDB tests passed, including an interrupted request, wrong mutation receipt, lost commit response, and reconciled replay. The real-client storage and egress chain remains open.

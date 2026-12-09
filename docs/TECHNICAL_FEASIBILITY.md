@@ -51,3 +51,6 @@ Stock Paper 26.3 build 273 round-tripped the bounded native single-chest transfe
 
 
 MariaDB ownership admission and epoch monotonicity were demonstrated on the isolated 11.8.6 fixture. Acquisition raced across separate JDBC connections. The JDBC fault test injected a lost response after a real commit and resolved the outcome through serialized readback. The server-side gameplay fences and commit coordination remain unqualified.
+
+
+The bounded prepare-to-commit fixture validated TLS peer trust, receipt identity, forced journal append, and authoritative reconciliation with MariaDB 11.8.6. It used loopback sockets inside a test JVM and stopped before the gameplay path. Released minecraft-protocol 1.68.0 advertised support through 26.1 on this host. A pinned 26.3 client remains an experimental dependency.

@@ -2,6 +2,9 @@ package com.maticcm.failguard.database;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.maticcm.failguard.storage.StandbyPrepare;
+import com.maticcm.failguard.storage.TickJournal;
+import com.maticcm.failguard.storage.TickMutation;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
@@ -19,6 +22,7 @@ import org.mariadb.jdbc.MariaDbDataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 @Tag("mariadb")
 class MariaDbOwnershipTest {
@@ -39,6 +43,9 @@ class MariaDbOwnershipTest {
         try (var conn = source.getConnection(); var migration = getClass().getResourceAsStream("/db/V001__ownership.sql");
                 var sql = conn.createStatement()) {
             sql.execute(new String(Objects.requireNonNull(migration).readAllBytes(), StandardCharsets.UTF_8));
+            try (var commits = getClass().getResourceAsStream("/db/V002__committed_ticks.sql")) {
+                sql.execute(new String(Objects.requireNonNull(commits).readAllBytes(), StandardCharsets.UTF_8));
+            }
             try (var provision = conn.prepareStatement("INSERT INTO failguard_ownership_v1 (stream_id) VALUES (?)")) {
                 provision.setBytes(1, streamBytes());
                 assertEquals(1, provision.executeUpdate());
@@ -85,6 +92,39 @@ class MariaDbOwnershipTest {
         assertThrows(SQLException.class, () -> faulty.tryAcquire(stream, session, 0, TTL));
         assertEquals(new OwnershipStore.Fence(stream, session, 1), store.current(stream).orElseThrow());
         assertTrue(store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).isEmpty());
+    }
+
+    @Test
+    void preparedReceiptAndAuthoritativeReadbackResolveLostCommit(@TempDir java.nio.file.Path directory)
+            throws Exception {
+        var key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        var owner = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var mutation = new TickMutation(stream, UUID.randomUUID(), 1, 7, 0, new byte[] {7, 3});
+        var altered = new TickMutation(stream, mutation.operation(), 1, 7, 0, new byte[] {8, 2});
+        var path = directory.resolve("standby.wal");
+        var commits = new CommitStore(source, key.getPublic());
+        try (var journal = TickJournal.open(path, stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            var receipt = TlsPrepareFixture.send(directory, new StandbyPrepare(journal, key.getPrivate()),
+                    mutation, key.getPublic());
+            assertEquals(CommitStore.Outcome.ABSENT, commits.decide(mutation));
+            assertThrows(IllegalArgumentException.class, () -> commits.commit(owner, altered, receipt));
+            var faulty = new CommitStore(withLostCommitResponse(source), key.getPublic());
+            assertThrows(SQLException.class, () -> faulty.commit(owner, mutation, receipt));
+        }
+        try (var recovered = TickJournal.open(path, stream, TickJournal.DEFAULT_LIMIT)) {
+            assertEquals(CommitStore.Outcome.COMMITTED, commits.decide(mutation));
+            assertEquals(CommitStore.Outcome.CONFLICT, commits.decide(altered));
+            assertEquals(7, commits.head(stream));
+            var proof = new StandbyPrepare(recovered, key.getPrivate()).prepare(mutation);
+            commits.commit(owner, mutation, proof);
+            recovered.recordDecision(1, mutation.operation(), TickJournal.State.COMMITTED);
+            assertEquals(java.util.List.of(mutation), recovered.replayAfter(0));
+            expire();
+            var nextOwner = store.tryAcquire(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
+            assertEquals(2, nextOwner.epoch());
+            assertThrows(IllegalStateException.class, () -> commits.commit(owner, mutation, proof));
+        }
     }
 
     private java.util.Optional<OwnershipStore.Fence> contend(CountDownLatch ready, CountDownLatch start)

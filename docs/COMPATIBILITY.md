@@ -12,3 +12,6 @@
 | Other Paper builds, operating systems and architectures | Unqualified | Adapter is deliberately pinned |
 
 The experiment stays in its own artifact. No compatibility decision permits strict activation today.
+
+
+The standalone transport and commit fixture passed with TLS 1.3, Ed25519 receipts and MariaDB 11.8.6 on Windows. The experiment does not run inside the Paper or Velocity entry points.

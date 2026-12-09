@@ -7,13 +7,13 @@ FailGuard is a proprietary project developing active-passive clustering for stan
 ## Development Roadmap
 
 <!-- roadmap-progress:start -->
-**Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **15.7%**
+**Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**13/83** verified requirements · **4** partial · **4** experimental · **4** blocked · **58** not implemented
+**14/83** verified requirements · **3** partial · **4** experimental · **4** blocked · **58** not implemented
 
 - **Current development phase** · Integration research and replication foundations
 - **Current engineering milestone** · M4–M6, fenced commit coordination and the first connected-client transaction
-- **Latest verified test results** · 6 storage tests and 2 packaging tests passed; 2 ownership tests passed on MariaDB 11.8.6; 5 Paper JVM fixture runs passed. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results** · 6 storage tests and 2 packaging tests passed; 3 MariaDB 11.8.6 integration tests passed, including TLS prepare and ambiguous commit readback; 5 Paper JVM fixture runs passed. [GitHub CI](https://github.com/Maticcm/FailGuard/actions/runs/48274364774) passed for the roadmap commit. [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers** · No verified connected-client transfer or independent serving fence. Advancement and recipe output expands the protected state boundary.
 - **Production readiness** · Research and development. Protected operation is disabled.
 

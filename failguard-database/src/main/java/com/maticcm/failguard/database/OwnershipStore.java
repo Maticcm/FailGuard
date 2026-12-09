@@ -94,21 +94,24 @@ public final class OwnershipStore {
         byte[] streamBytes = id(stream);
         return inTransaction(connection -> {
             lockEpoch(connection, streamBytes);
-            try (var select = statement(connection, CURRENT)) {
-                select.setBytes(1, streamBytes);
-                try (var rows = select.executeQuery()) {
-                    if (!rows.next()) {
-                        return Optional.empty();
-                    }
-                    var session = ByteBuffer.wrap(rows.getBytes(1));
-                    return Optional.of(new Fence(stream, new UUID(session.getLong(), session.getLong()),
-                            rows.getLong(2)));
-                }
-            }
+            return currentLocked(connection, stream, streamBytes);
         });
     }
 
-    private static long lockEpoch(Connection connection, byte[] stream) throws SQLException {
+    static Optional<Fence> currentLocked(Connection connection, UUID stream, byte[] streamBytes) throws SQLException {
+        try (var select = statement(connection, CURRENT)) {
+            select.setBytes(1, streamBytes);
+            try (var rows = select.executeQuery()) {
+                if (!rows.next()) {
+                    return Optional.empty();
+                }
+                var session = ByteBuffer.wrap(rows.getBytes(1));
+                return Optional.of(new Fence(stream, new UUID(session.getLong(), session.getLong()), rows.getLong(2)));
+            }
+        }
+    }
+
+    static long lockEpoch(Connection connection, byte[] stream) throws SQLException {
         // Sample database time in a separate statement after acquiring the row lock.
         try (var lock = statement(connection, LOCK)) {
             lock.setBytes(1, stream);
@@ -121,7 +124,7 @@ public final class OwnershipStore {
         }
     }
 
-    private static PreparedStatement statement(Connection connection, String sql) throws SQLException {
+    static PreparedStatement statement(Connection connection, String sql) throws SQLException {
         PreparedStatement statement = connection.prepareStatement(sql);
         try {
             statement.setQueryTimeout(TIMEOUT_SECONDS);
@@ -143,16 +146,16 @@ public final class OwnershipStore {
         return ttl.toNanos() / 1000;
     }
 
-    private static byte[] id(UUID uuid) {
+    static byte[] id(UUID uuid) {
         return ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits())
                 .putLong(uuid.getLeastSignificantBits()).array();
     }
 
-    private interface Transaction<T> {
+    interface Transaction<T> {
         T run(Connection connection) throws SQLException;
     }
 
-    private <T> T inTransaction(Transaction<T> transaction) throws SQLException {
+    <T> T inTransaction(Transaction<T> transaction) throws SQLException {
         try (var connection = source.getConnection()) {
             connection.setAutoCommit(false);
             try {

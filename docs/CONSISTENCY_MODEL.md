@@ -36,3 +36,6 @@ Pin prepared payloads until the decision can no longer commit or an independentl
 
 
 The local journal and database ownership admission now have standalone tests. Neither is attached to plugin egress. A row-based ownership token and a locally forced journal record must be correlated with an authoritative commit marker and independent serving fence before any protected release.
+
+
+An authenticated standby receipt and a locked MariaDB marker now have a combined standalone fixture. Receipt signatures bind stream, operation, epoch, tick, predecessor and BLAKE3 hash of the full encoded record. A recovered local prepare becomes replayable only after an exact matching authoritative decision. A separate serving fence still governs release.

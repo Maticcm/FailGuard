@@ -13,9 +13,9 @@ FailGuard is building active-passive Minecraft clustering for two stock Paper se
 The denominator counts individually tracked requirements. Only `[x]` contributes to completion. Verified foundation work does not establish production readiness. Add, reopen or remove an item when its actual scope changes. The [technical roadmap](docs/ROADMAP.md) tracks engineering dependencies and exit gates.
 
 <!-- roadmap-progress:start -->
-**Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **15.7%**
+**Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**13/83** verified requirements · **4** partial · **4** experimental · **4** blocked · **58** not implemented
+**14/83** verified requirements · **3** partial · **4** experimental · **4** blocked · **58** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -24,7 +24,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 2 | 1 | 1 |
 | Tick-accurate replication | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
 | Durable transaction journals | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
-| Distributed commit protocol | 0/3 | 0.0% | 1 | 0 | 1 | 1 |
+| Distributed commit protocol | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
 | MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Player inventory and entity synchronization | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
 | World, chunk and region synchronization | 0/4 | 0.0% | 0 | 0 | 0 | 4 |
@@ -54,7 +54,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M4–M6, fenced commit coordination and the first connected-client transaction
-- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 2 ownership tests passed on MariaDB 11.8.6; 5 Paper JVM fixture runs passed. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: 6 storage tests and 2 packaging tests passed; 3 MariaDB 11.8.6 integration tests passed, including TLS prepare and ambiguous commit readback; 5 Paper JVM fixture runs passed. [GitHub CI](https://github.com/Maticcm/FailGuard/actions/runs/48274364774) passed for the roadmap commit. [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: No verified connected-client transfer or independent serving fence. Advancement and recipe output expands the protected state boundary.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -106,7 +106,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| COMMIT-01 | 🟡 | Authenticated standby receipt and MariaDB marker | Ownership and local durability are independently tested. The connected marker and receipt implementation is in progress. |
+| COMMIT-01 | [x] | Standalone authenticated prepare and MariaDB marker | Local integration passes mutual TLS, receipt binding, forced prepare, ambiguous COMMIT readback and replay. [Database evidence](docs/DATABASE_OWNERSHIP.md) |
 | COMMIT-02 | 🔴 | Complete distributed gameplay commit | Needs end-to-end admission, durable receipt, fenced release, crash matrix and client-visible recovery proof. |
 | COMMIT-03 | [ ] | Checkpoint reconciliation and receipt key lifecycle | Recover ambiguous and stale decisions, protect pinned data, provision/rotate peer identities and qualify failover. |
 
@@ -115,7 +115,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | DB-01 | [x] | Standalone transactional ownership admission | MariaDB 11.8.6 tests cover racing candidates, stale renewals and ownership readback. [Database ownership](docs/DATABASE_OWNERSHIP.md) |
-| DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | Ownership SQL exists. Runtime commit wiring, operator provisioning and safe activation remain open. |
+| DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | Standalone fenced marker and ownership SQL pass on MariaDB 11.8.6. Runtime wiring, provisioning and safe activation remain open. |
 | DB-03 | [ ] | Schema migration, pooled connections and outage policy | Isolate DDL and operational grants. Test deadlines, fail-closed retries, restore/rollback and compatible migrations. |
 
 ## Player inventory and entity synchronization

@@ -61,3 +61,6 @@ Done means both artifacts load on qualified stock servers, mandatory safety gate
 ## Native transfer evidence checkpoint
 
 The M2 fixture demonstrates exact covered after-images for a synthetic player and single chest. Native progression effects prevent promotion of the fixture to protected gameplay. Next close the real-player advancement, inbound validation, protocol emission and activation gaps. Keep the local journal separate from MariaDB authority and do not release effects based on a local durability receipt. See [experiment](NATIVE_TRANSFER_EXPERIMENT.md) and [journal](JOURNAL.md).
+
+
+The standalone TLS prepare and MariaDB marker are now linked in integration tests. Keep the receipt signature check independent of TLS trust. A valid marker still requires an independent serving fence at actual egress. See [database ownership](DATABASE_OWNERSHIP.md).
