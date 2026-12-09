@@ -307,27 +307,54 @@ final class DistributedTransferFixture implements Listener {
                 } else {
                     plugin.getLogger().info("M6_COMMITTED millis="
                             + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inputNanos));
-                    boolean prefix = "proxy-prefix".equals(boundary);
-                    if (prefix || "proxy-drain".equals(boundary)) {
-                        awaitMarker("allow-primary-drain");
-                        if (owners.current(stream).filter(fence::equals).isEmpty()) {
-                            throw new IllegalStateException("Primary lost ownership before the fixture drain");
-                        }
-                        channel.eventLoop().execute(() -> {
-                            try {
-                                int drained = gate.drain(Objects.requireNonNull(channel.pipeline().context(gate)), prefix);
-                                String marker = prefix ? "M6_PRIMARY_PREFIX" : "M6_PRIMARY_DRAINED";
-                                plugin.getLogger().info(marker + " packets=" + drained + " remaining=" + gate.size());
-                            } catch (Exception failure) {
-                                fail(failure);
-                                channel.close();
-                            }
-                        });
+                    switch (boundary) {
+                        case "proxy-fence", "proxy-drain", "proxy-prefix" -> requestDrain(owners, fence, channel);
+                        default -> { }
                     }
                 }
             }
         } catch (Exception failure) {
             fail(failure);
+        }
+    }
+
+    private void requestDrain(OwnershipStore owners, OwnershipStore.Fence fence, Channel channel)
+            throws java.io.IOException, java.sql.SQLException {
+        boolean revoked = "proxy-fence".equals(boundary);
+        if (revoked) {
+            awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
+        } else {
+            awaitMarker("allow-primary-drain");
+        }
+        var current = owners.current(stream).orElseThrow();
+        if (!fence.equals(current)) {
+            if (!revoked || current.epoch() <= fence.epoch()) {
+                throw new IllegalStateException("Primary lost ownership before the fixture drain");
+            }
+            channel.eventLoop().execute(() -> verifyRevokedDrain(channel, fence.epoch(), current.epoch()));
+            return;
+        }
+        if (revoked) {
+            throw new IllegalStateException("Live drain control requires a newer serving epoch");
+        }
+        boolean prefix = "proxy-prefix".equals(boundary);
+        channel.eventLoop().execute(() -> {
+            try {
+                int drained = gate.drain(Objects.requireNonNull(channel.pipeline().context(gate)), prefix);
+                String marker = prefix ? "M6_PRIMARY_PREFIX" : "M6_PRIMARY_DRAINED";
+                plugin.getLogger().info(marker + " packets=" + drained + " remaining=" + gate.size());
+            } catch (Exception failure) {
+                fail(failure);
+                channel.close();
+            }
+        });
+    }
+
+    private void verifyRevokedDrain(Channel channel, long oldEpoch, long currentEpoch) {
+        if (channel.isActive()) {
+            fail(new IllegalStateException("The revoked Velocity backend connection is still open"));
+        } else {
+            plugin.getLogger().info("M6_REVOKED_DRAIN_REJECTED oldEpoch=" + oldEpoch + " currentEpoch=" + currentEpoch);
         }
     }
 
@@ -428,7 +455,11 @@ final class DistributedTransferFixture implements Listener {
     }
 
     private void awaitMarker(String marker) throws java.io.IOException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
+        awaitMarker(marker, Duration.ofSeconds(12));
+    }
+
+    private void awaitMarker(String marker, Duration timeout) throws java.io.IOException {
+        long deadline = System.nanoTime() + timeout.toNanos();
         while (!Files.exists(directory.resolve(marker))) {
             if (System.nanoTime() >= deadline) {
                 throw new java.io.IOException("Fixture marker timed out: " + marker);

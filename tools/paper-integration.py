@@ -299,6 +299,9 @@ def verify_proxy_fence(case, java, velocity, primary, primary_log, primary_port,
             run(client_command(client, primary_port, direction, "denied-direct"),
                 case, 35, case / "direct-primary-client.log")
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+        if not drain:
+            (case / "retry-stale-drain").touch(exist_ok=False)
+            wait_for_start(primary, primary_log, "M6_REVOKED_DRAIN_REJECTED oldEpoch=1 currentEpoch=2")
         (case / "enable-standby-route").touch(exist_ok=False)
         wait_for_log(proxy, proxy_log, "M6_PROXY_STANDBY_ROUTE")
         run(client_command(client, port, direction, "recover", item), case, 35, case / "standby-client.log")
