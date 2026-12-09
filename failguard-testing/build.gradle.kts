@@ -10,10 +10,18 @@ if (nativeVelocityJar.isPresent) {
     dependencies {
         add(proxyProbe.compileOnlyConfigurationName, files(runtime))
         add(proxyProbe.annotationProcessorConfigurationName, "com.velocitypowered:velocity-api:4.3.1")
+        add(proxyProbe.implementationConfigurationName, project(":failguard-database"))
+        add(proxyProbe.implementationConfigurationName, "org.mariadb.jdbc:mariadb-java-client:3.5.7")
     }
     tasks.register<Jar>("proxyProbeJar") {
         archiveBaseName.set("FailGuard-ProxyProbe")
         from(proxyProbe.output)
+        val deps = configurations.named(proxyProbe.runtimeClasspathConfigurationName)
+        dependsOn(deps)
+        from({ deps.get().map(::zipTree) }) {
+            exclude("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA", "META-INF/INDEX.LIST", "**/module-info.class")
+        }
+        duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     }
 }
 

@@ -31,7 +31,7 @@ public final class OwnershipStore {
             WHERE stream_id = ? AND lease_until > UTC_TIMESTAMP(6)
             """;
     private static final String RECORDED_SESSION = """
-            SELECT owner_session FROM failguard_ownership_v1 WHERE stream_id = ?
+            SELECT owner_session, ownership_epoch FROM failguard_ownership_v1 WHERE stream_id = ?
             """;
     private static final int TIMEOUT_SECONDS = 5;
 
@@ -81,12 +81,8 @@ public final class OwnershipStore {
     }
 
     static boolean hasRecordedOwner(Connection connection, Fence expected) throws SQLException {
-        try (var select = statement(connection, RECORDED_SESSION)) {
-            select.setBytes(1, id(expected.stream()));
-            try (var rows = select.executeQuery()) {
-                return rows.next() && java.util.Arrays.equals(rows.getBytes(1), id(expected.session()));
-            }
-        }
+        return readOwner(connection, expected.stream(), id(expected.stream()), RECORDED_SESSION)
+                .filter(expected::equals).isPresent();
     }
 
     public boolean renew(Fence fence, Duration ttl) throws SQLException {
@@ -115,14 +111,32 @@ public final class OwnershipStore {
         });
     }
 
+    /** Returns the last recorded owner even after expiry, for authenticating shutdown evidence. */
+    public Optional<Fence> recordedOwner(UUID stream) throws SQLException {
+        byte[] streamBytes = id(stream);
+        return inTransaction(connection -> {
+            lockEpoch(connection, streamBytes);
+            return readOwner(connection, stream, streamBytes, RECORDED_SESSION);
+        });
+    }
+
     static Optional<Fence> currentLocked(Connection connection, UUID stream, byte[] streamBytes) throws SQLException {
-        try (var select = statement(connection, CURRENT)) {
+        return readOwner(connection, stream, streamBytes, CURRENT);
+    }
+
+    private static Optional<Fence> readOwner(Connection connection, UUID stream, byte[] streamBytes, String sql)
+            throws SQLException {
+        try (var select = statement(connection, sql)) {
             select.setBytes(1, streamBytes);
             try (var rows = select.executeQuery()) {
                 if (!rows.next()) {
                     return Optional.empty();
                 }
-                var session = ByteBuffer.wrap(rows.getBytes(1));
+                byte[] recorded = rows.getBytes(1);
+                if (recorded == null) {
+                    return Optional.empty();
+                }
+                var session = ByteBuffer.wrap(recorded);
                 return Optional.of(new Fence(stream, new UUID(session.getLong(), session.getLong()), rows.getLong(2)));
             }
         }

@@ -74,12 +74,16 @@ class MariaDbOwnershipTest {
         assertThrows(IllegalArgumentException.class,
                 () -> routes.publish(RouteClosureStore.sign(owner, UUID.randomUUID(), trusted.getPrivate())));
         assertFalse(routes.isClosed(stream, 1));
+        assertFalse(routes.hasPublished(proof));
         expire();
+        assertTrue(store.current(stream).isEmpty());
+        assertEquals(owner, store.recordedOwner(stream).orElseThrow());
         assertTrue(routes.tryAcquireAfterClose(stream, replacement, 1, TTL).isEmpty());
 
         var faulty = new RouteClosureStore(withLostCommitResponse(source), proxy, trusted.getPublic());
         assertThrows(SQLException.class, () -> faulty.publish(proof));
         assertTrue(routes.isClosed(stream, 1));
+        assertTrue(routes.hasPublished(proof));
         routes.publish(proof);
         var wrongKey = new RouteClosureStore(source, proxy, other.getPublic());
         var wrongSession = new RouteClosureStore(source, UUID.randomUUID(), trusted.getPublic());
@@ -88,6 +92,7 @@ class MariaDbOwnershipTest {
         assertEquals(new OwnershipStore.Fence(stream, replacement, 2),
                 routes.tryAcquireAfterClose(stream, replacement, 1, TTL).orElseThrow());
         assertFalse(routes.isClosed(stream, 1));
+        assertTrue(routes.hasPublished(proof));
         assertThrows(IllegalStateException.class, () -> routes.publish(proof));
     }
 

@@ -77,8 +77,7 @@ public final class RouteClosureStore {
             }
             Proof existing = find(connection, owner.stream(), owner.epoch());
             if (existing != null) {
-                if (!existing.owner().equals(owner) || !existing.proxySession().equals(proxySession)
-                        || !Arrays.equals(existing.signature(), proof.signature())) {
+                if (!sameProof(existing, proof)) {
                     throw new IllegalStateException("Conflicting route closure");
                 }
                 return null;
@@ -92,6 +91,14 @@ public final class RouteClosureStore {
                 insert.executeUpdate();
             }
             return null;
+        });
+    }
+
+    /** Resolves publication when the reply is lost, including after a replacement has acquired ownership. */
+    public boolean hasPublished(Proof proof) throws SQLException {
+        return verifies(proof) && ownership.inTransaction(connection -> {
+            var stored = find(connection, proof.owner().stream(), proof.owner().epoch());
+            return stored != null && sameProof(stored, proof);
         });
     }
 
@@ -144,6 +151,11 @@ public final class RouteClosureStore {
     private static UUID readId(byte[] bytes) {
         var buffer = ByteBuffer.wrap(bytes);
         return new UUID(buffer.getLong(), buffer.getLong());
+    }
+
+    private static boolean sameProof(Proof first, Proof second) {
+        return first.owner().equals(second.owner()) && first.proxySession().equals(second.proxySession())
+                && Arrays.equals(first.signature(), second.signature());
     }
 
     private static byte[] message(Fence owner, UUID proxySession) {

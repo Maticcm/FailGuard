@@ -2,6 +2,7 @@ package com.maticcm.failguard.testing.nativeprobe;
 
 import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore;
+import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
 import com.maticcm.failguard.storage.StandbyPrepare;
@@ -71,6 +72,7 @@ final class DistributedTransferFixture implements Listener {
     private final boolean standby;
     private final boolean deposit = Boolean.getBoolean("failguard.fixture.deposit");
     private final UUID stream = UUID.fromString(System.getProperty("failguard.fixture.stream"));
+    private final String proxySession = System.getProperty("failguard.fixture.proxySession");
     private final Path directory = Path.of(System.getProperty("failguard.fixture.directory"));
     private final Path playerData;
     private final Path playerAdvancements;
@@ -99,7 +101,8 @@ final class DistributedTransferFixture implements Listener {
         try {
             var database = database();
             try (var connection = database.getConnection(); var statement = connection.createStatement()) {
-                for (String migration : new String[] {"V001__ownership.sql", "V002__committed_ticks.sql"}) {
+                for (String migration : new String[] {
+                        "V001__ownership.sql", "V002__committed_ticks.sql", "V003__route_closures.sql"}) {
                     try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream("/db/" + migration))) {
                         statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
                     }
@@ -389,15 +392,14 @@ final class DistributedTransferFixture implements Listener {
             var credentials = keys("standby");
             var key = (java.security.PrivateKey) credentials.getKey("local", password());
             var proofKey = credentials.getCertificate("local").getPublicKey();
-            var commits = new CommitStore(database(), proofKey);
+            var database = database();
+            var commits = new CommitStore(database, proofKey);
+            var closures = proxySession == null ? null : new RouteClosureStore(database, UUID.fromString(proxySession),
+                    keys("proxy-cert").getCertificate("peer").getPublicKey());
             var target = new StandbyPrepare(journal, key);
             plugin.getLogger().info("M6_STANDBY_READY");
-            String recoveryTrigger = switch (boundary) {
-                case "stale-owner" -> "promote-live-primary";
-                case "proxy-fence", "proxy-drain", "proxy-prefix" -> "proxy-fenced";
-                default -> "primary-killed";
-            };
-            while (!Files.exists(directory.resolve(recoveryTrigger))) {
+            String recoveryTrigger = "stale-owner".equals(boundary) ? "promote-live-primary" : "primary-killed";
+            while (!canBeginRecovery(closures, journal, recoveryTrigger)) {
                 try (var socket = (SSLSocket) listener.accept()) {
                     PrepareProtocol.serve(socket, mutation -> {
                         if (rollbackFixture && mutation.parent() == 1) {
@@ -433,12 +435,12 @@ final class DistributedTransferFixture implements Listener {
                     }
                 }
             }
-            var database = database();
             var owners = new OwnershipStore(database);
             var session = UUID.randomUUID();
             long expiry = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
             while (System.nanoTime() < expiry) {
-                var acquired = owners.tryAcquire(stream, session, 1, Duration.ofSeconds(30));
+                var acquired = closures == null ? owners.tryAcquire(stream, session, 1, Duration.ofSeconds(30))
+                        : closures.tryAcquireAfterClose(stream, session, 1, Duration.ofSeconds(30));
                 if (acquired.isPresent()) {
                     var replay = commits.recover(acquired.get(), journal);
                     if (replay.isEmpty()) {
@@ -469,6 +471,14 @@ final class DistributedTransferFixture implements Listener {
         } catch (Exception failure) {
             fail(failure);
         }
+    }
+
+    private boolean canBeginRecovery(RouteClosureStore closures, TickJournal journal, String trigger)
+            throws java.sql.SQLException {
+        if (closures == null) {
+            return Files.exists(directory.resolve(trigger));
+        }
+        return journal.pending().isPresent() && closures.isClosed(stream, 1);
     }
 
     private static void requireEmptyJournal(TickJournal journal) {

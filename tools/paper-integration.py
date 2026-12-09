@@ -134,7 +134,7 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
 
 
 @contextmanager
-def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, drain):
+def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, drain, properties):
     work = case / "velocity"
     plugins = work / "plugins"
     plugins.mkdir(parents=True)
@@ -152,7 +152,7 @@ def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding
         f'[servers]\nprimary = "127.0.0.1:{primary_port}"\nstandby = "127.0.0.1:{standby_port}"\n'
         'try = ["primary"]\n[forced-hosts]\n', encoding="ascii")
     log = work / "velocity.log"
-    command = [java, "-Xms128m", "-Xmx512m", f"-Dfailguard.fixture.directory={case}",
+    command = [java, "-Xms128m", "-Xmx512m", *properties,
                f"-Dfailguard.fixture.crashAfterDrain={str(drain).lower()}", "-jar", str(velocity)]
     with log.open("wb") as output, subprocess.Popen(
             command, cwd=work, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.STDOUT) as process:
@@ -189,10 +189,13 @@ def client_command(client, port, direction, *extra):
             direction, *map(str, extra)]
 
 
-def fixture_keys(java, root):
+def fixture_keys(java, root, proxy=False):
     keytool = str(Path(java).with_name("keytool")) if Path(java).is_absolute() else "keytool"
     password = "fixture-only"
-    for role, algorithm in (("primary", "EC"), ("standby", "Ed25519")):
+    roles = (("primary", "EC"), ("standby", "Ed25519"))
+    if proxy:
+        roles += (("proxy", "Ed25519"),)
+    for role, algorithm in roles:
         store = root / f"{role}.p12"
         cert = root / f"{role}.der"
         log = root / f"{role}-keys.log"
@@ -260,11 +263,13 @@ def delayed_transport(standby_port, delay_ms):
             thread.join(timeout=12)
 
 
-def verify_proxy_fence(case, java, velocity, primary, primary_log, primary_port, standby, standby_log,
-                       standby_port, client, direction, forwarding_secret, boundary):
+def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, client, direction, forwarding_secret,
+                       boundary, properties):
+    primary, primary_log, primary_port = primary_runtime
+    standby, standby_log, standby_port = standby_runtime
     mode = {"proxy-fence": "hold", "proxy-drain": "drain", "proxy-prefix": "prefix"}[boundary]
     drain = mode != "hold"
-    with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, drain) as (
+    with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, drain, properties) as (
             proxy, proxy_log, port):
         item = case / "wire-item.dat"
         client_log = case / "primary-client.log"
@@ -294,7 +299,6 @@ def verify_proxy_fence(case, java, velocity, primary, primary_log, primary_port,
                     primary_client.kill()
                     primary_client.wait(timeout=10)
         revoked = time.monotonic()
-        (case / "proxy-fenced").touch(exist_ok=False)
         if not drain:
             run(client_command(client, primary_port, direction, "denied-direct"),
                 case, 35, case / "direct-primary-client.log")
@@ -316,13 +320,15 @@ def verify_proxy_fence(case, java, velocity, primary, primary_log, primary_port,
 def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None):
     case = root / f"distributed-{direction}-{boundary}"
     case.mkdir()
-    fixture_keys(java, case)
+    fixture_keys(java, case, proxy=velocity is not None)
     transport_port = free_port()
     forwarding_secret = uuid.uuid4().hex if velocity else None
     properties = (
         f"-Dfailguard.fixture.directory={case}", f"-Dfailguard.fixture.boundary={boundary}",
         f"-Dfailguard.fixture.stream={uuid.uuid4()}",
     )
+    if velocity:
+        properties += (f"-Dfailguard.fixture.proxySession={uuid.uuid4()}",)
     marker = {
         "before-prepare": "M6_CLICK_HELD",
         "before-durability": "M6_STANDBY_READ_REQUEST",
@@ -349,8 +355,9 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                 primary, primary_log, primary_port):
             wait_for_start(primary, primary_log, "M6_PRIMARY_READY")
             if velocity:
-                verify_proxy_fence(case, java, velocity, primary, primary_log, primary_port, standby, standby_log,
-                                   standby_port, client, direction, forwarding_secret, boundary)
+                verify_proxy_fence(case, java, velocity, (primary, primary_log, primary_port),
+                                   (standby, standby_log, standby_port), client, direction, forwarding_secret,
+                                   boundary, properties)
                 return
             item = case / "wire-item.dat"
             client_log = case / "primary-client.log"
