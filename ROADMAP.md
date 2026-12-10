@@ -172,7 +172,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | FILES-01 | 🟡 | File inventory and deployment policy | Standalone inventory passed Linux policy and exact-byte approval tests, including the pinned Paper player-data layout. Native Windows qualification and deployment integration remain open. [Synchronization](docs/SYNCHRONIZATION.md) |
-| FILES-02 | 🟡 | Staged install, deletions and revision control | Detached deployment verification and atomic staging passed process-kill tests. Authorization, runtime activation and rollback remain open. [Deployment staging](docs/SYNCHRONIZATION.md#detached-staging) |
+| FILES-02 | 🟡 | Staged install, deletions and revision control | Detached deployment verification and atomic staging passed process-kill tests. Storage evidence carries exact members and achieved durability. Authorization, runtime activation and rollback remain open. [Deployment staging](docs/SYNCHRONIZATION.md#detached-staging) |
 | FILES-03 | [ ] | Stable updates and reconciliation | Track revisions/watch signals and reconcile deletion, restart, exceptions and unsupported artifacts. |
 
 ## File hashing, Merkle trees and integrity verification
