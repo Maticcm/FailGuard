@@ -62,6 +62,9 @@ class MariaDbOwnershipTest {
             try (var proxyBoot = getClass().getResourceAsStream("/db/V007__proxy_boot.sql")) {
                 sql.execute(new String(Objects.requireNonNull(proxyBoot).readAllBytes(), StandardCharsets.UTF_8));
             }
+            try (var successorClosures = getClass().getResourceAsStream("/db/V008__proxy_successor_closures.sql")) {
+                sql.execute(new String(Objects.requireNonNull(successorClosures).readAllBytes(), StandardCharsets.UTF_8));
+            }
             try (var provision = conn.prepareStatement("INSERT INTO failguard_ownership_v1 (stream_id) VALUES (?)")) {
                 provision.setBytes(1, streamBytes());
                 assertEquals(1, provision.executeUpdate());
@@ -190,6 +193,127 @@ class MariaDbOwnershipTest {
     }
 
     @Test
+    void successorClosureFencesTheExactOldOwnerAndCommit(@TempDir java.nio.file.Path directory) throws Exception {
+        var keys = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var proxyKey = keys.generateKeyPair();
+        var standbyKey = keys.generateKeyPair();
+        var predecessor = UUID.randomUUID();
+        var successor = UUID.randomUUID();
+        var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var boots = new ProxyBootStore(source, proxyKey.getPublic());
+        var commits = new CommitStore(source, standbyKey.getPublic());
+        var closes = new RouteSuccessorStore(source, predecessor, successor, proxyKey.getPublic());
+        var oldRelease = new RouteReleaseStore(source, predecessor, proxyKey.getPublic());
+        var successorRelease = new RouteReleaseStore(source, successor, proxyKey.getPublic());
+        var head = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
+        var later = new TickMutation(stream, UUID.randomUUID(), 1, 2, 1, new byte[] {2});
+        boots.claim(stream, predecessor, Optional.empty(), proxyKey.getPrivate());
+
+        try (var journal = TickJournal.open(directory.resolve("succession.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            var prepares = new StandbyPrepare(journal, standbyKey.getPrivate());
+            commits.commit(primary, head, prepares.prepare(head));
+            journal.recordDecision(1, head.operation(), TickJournal.State.COMMITTED);
+            var laterReceipt = prepares.prepare(later);
+            assertTrue(oldRelease.grantCurrentHead(primary, proxyKey.getPrivate()));
+            assertTrue(oldRelease.allows(primary, head));
+            assertThrows(IllegalStateException.class, () -> closes.publish(primary, proxyKey.getPrivate()));
+
+            boots.claim(stream, successor, Optional.of(predecessor), proxyKey.getPrivate());
+            assertFalse(oldRelease.allows(primary, head));
+            assertFalse(successorRelease.grantCurrentHead(primary, proxyKey.getPrivate()));
+            assertFalse(closes.isClosed(stream, 1));
+            assertThrows(IllegalArgumentException.class, () -> closes.publish(primary, standbyKey.getPrivate()));
+            var wrongOwner = new OwnershipStore.Fence(stream, UUID.randomUUID(), 1);
+            assertThrows(IllegalStateException.class, () -> closes.publish(wrongOwner, proxyKey.getPrivate()));
+
+            var uncertain = new RouteSuccessorStore(withLostCommitResponse(source), predecessor,
+                    successor, proxyKey.getPublic());
+            assertThrows(SQLException.class, () -> uncertain.publish(primary, proxyKey.getPrivate()));
+            assertTrue(closes.hasPublished(primary));
+            closes.publish(primary, proxyKey.getPrivate());
+            assertTrue(closes.isClosed(stream, 1));
+            assertTrue(closes.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+            assertThrows(IllegalStateException.class, () -> commits.commit(primary, later, laterReceipt));
+            assertEquals(CommitStore.Outcome.COMMITTED, commits.decide(head));
+            assertEquals(CommitStore.Outcome.ABSENT, commits.decide(later));
+
+            expire();
+            var anotherBoot = new RouteSuccessorStore(source, predecessor, UUID.randomUUID(), proxyKey.getPublic());
+            assertTrue(anotherBoot.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+            var replacement = closes.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
+            assertEquals(2, replacement.epoch());
+            assertEquals(java.util.List.of(head), commits.recover(replacement, journal));
+            assertEquals(java.util.List.of(head), commits.recover(replacement, journal));
+            assertEquals(TickJournal.State.ABORTED, journal.state(later.operation()));
+        }
+    }
+
+    @Test
+    void successorClosureRequiresPredecessorPermitForTheCurrentHead(@TempDir java.nio.file.Path directory)
+            throws Exception {
+        var generator = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var proxyKey = generator.generateKeyPair();
+        var standbyKey = generator.generateKeyPair();
+        var predecessor = UUID.randomUUID();
+        var successor = UUID.randomUUID();
+        var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var boots = new ProxyBootStore(source, proxyKey.getPublic());
+        var commits = new CommitStore(source, standbyKey.getPublic());
+        boots.claim(stream, predecessor, Optional.empty(), proxyKey.getPrivate());
+        var head = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
+        var later = new TickMutation(stream, UUID.randomUUID(), 1, 2, 1, new byte[] {2});
+
+        try (var journal = TickJournal.open(directory.resolve("no-permit.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            var prepares = new StandbyPrepare(journal, standbyKey.getPrivate());
+            commits.commit(primary, head, prepares.prepare(head));
+            journal.recordDecision(1, head.operation(), TickJournal.State.COMMITTED);
+            assertTrue(new RouteReleaseStore(source, predecessor, proxyKey.getPublic())
+                    .grantCurrentHead(primary, proxyKey.getPrivate()));
+            commits.commit(primary, later, prepares.prepare(later));
+        }
+        boots.claim(stream, successor, Optional.of(predecessor), proxyKey.getPrivate());
+        var close = new RouteSuccessorStore(source, predecessor, successor, proxyKey.getPublic());
+        assertThrows(IllegalStateException.class, () -> close.publish(primary, proxyKey.getPrivate()));
+        expire();
+        assertTrue(close.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+    }
+
+    @Test
+    void aLaterProxyBootCannotUseAnotherSuccessorsClosure(@TempDir java.nio.file.Path directory) throws Exception {
+        var keys = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var proxy = keys.generateKeyPair();
+        var standby = keys.generateKeyPair();
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        var third = UUID.randomUUID();
+        var boots = new ProxyBootStore(source, proxy.getPublic());
+        var owner = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var head = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
+        boots.claim(stream, first, Optional.empty(), proxy.getPrivate());
+        try (var journal = TickJournal.open(directory.resolve("stale-boot.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            new CommitStore(source, standby.getPublic()).commit(owner, head,
+                    new StandbyPrepare(journal, standby.getPrivate()).prepare(head));
+        }
+        assertTrue(new RouteReleaseStore(source, first, proxy.getPublic()).grantCurrentHead(owner, proxy.getPrivate()));
+        boots.claim(stream, second, Optional.of(first), proxy.getPrivate());
+        var closes = new RouteSuccessorStore(source, first, second, proxy.getPublic());
+        closes.publish(owner, proxy.getPrivate());
+        assertTrue(closes.isClosed(stream, 1));
+
+        boots.claim(stream, third, Optional.of(second), proxy.getPrivate());
+        expire();
+        assertTrue(closes.hasPublished(owner));
+        assertFalse(closes.isClosed(stream, 1));
+        assertTrue(closes.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+        var current = new RouteSuccessorStore(source, second, third, proxy.getPublic());
+        assertThrows(IllegalStateException.class, () -> current.publish(owner, proxy.getPrivate()));
+        assertTrue(current.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+    }
+
+    @Test
     void readinessRequiresTheExactCommittedHeadAndLiveOwner(@TempDir java.nio.file.Path directory) throws Exception {
         var generator = java.security.KeyPairGenerator.getInstance("Ed25519");
         var backendKey = generator.generateKeyPair();
@@ -295,6 +419,13 @@ class MariaDbOwnershipTest {
         assertEquals(owner, store.current(stream).orElseThrow());
         assertFalse(permits.allows(owner, mutation));
         assertFalse(permits.grantCurrentHead(owner, proxyKey.getPrivate()));
+        try (var journal = TickJournal.open(directory.resolve("release.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.recordDecision(1, mutation.operation(), TickJournal.State.COMMITTED);
+            var later = new TickMutation(stream, UUID.randomUUID(), 1, 2, 1, new byte[] {3});
+            var receipt = new StandbyPrepare(journal, standbyKey.getPrivate()).prepare(later);
+            assertThrows(IllegalStateException.class,
+                    () -> new CommitStore(source, standbyKey.getPublic()).commit(owner, later, receipt));
+        }
         expire();
         var replacement = closures.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
         assertFalse(permits.grantCurrentHead(replacement, proxyKey.getPrivate()));

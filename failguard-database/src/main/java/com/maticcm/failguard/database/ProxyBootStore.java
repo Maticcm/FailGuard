@@ -99,7 +99,7 @@ public final class ProxyBootStore {
         });
     }
 
-    private Proof readVerified(Connection connection, UUID stream) throws SQLException {
+    Proof readVerified(Connection connection, UUID stream) throws SQLException {
         try (var query = OwnershipStore.statement(connection, FIND)) {
             query.setBytes(1, OwnershipStore.id(stream));
             try (var rows = query.executeQuery()) {

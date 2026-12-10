@@ -90,7 +90,7 @@ public final class InventoryPolicy {
             if (parts.contains("datapacks")) {
                 return Category.DATAPACK;
             }
-            if (parts.contains("playerdata") || parts.contains("advancements") || parts.contains("stats")) {
+            if (isPlayerData(parts)) {
                 return Category.PLAYER;
             }
             return switch (parts.size() > 1 ? parts.get(parts.size() - 2) : "") {
@@ -124,6 +124,14 @@ public final class InventoryPolicy {
             return Category.SERVER_CONFIGURATION;
         }
         return Category.UNKNOWN;
+    }
+
+    private static boolean isPlayerData(List<String> parts) {
+        if (parts.contains("playerdata") || parts.contains("advancements") || parts.contains("stats")) {
+            return true;
+        }
+        int size = parts.size();
+        return size >= 3 && parts.get(size - 3).equals("players") && parts.get(size - 2).equals("data");
     }
 
     private static boolean credentialName(String name) {

@@ -6,7 +6,9 @@ import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
+import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
+import com.maticcm.failguard.database.SqlFailures;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
@@ -14,6 +16,7 @@ import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
+import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
@@ -56,7 +59,9 @@ public final class ProxyRouteFixture {
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean watchHealth = "proxy-stall".equals(boundary) || "proxy-process-stall".equals(boundary);
     private final boolean watchLink = "proxy-link-partition".equals(boundary);
-    private final boolean restartRecovery = "proxy-restart".equals(boundary);
+    private final boolean watchAuthority = "proxy-database-outage".equals(boundary) || "shared-database-outage".equals(boundary);
+    private final boolean activeRestart = "proxy-active-restart".equals(boundary) || "proxy-prefix-restart".equals(boundary);
+    private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary);
     private OwnershipStore ownership;
     private RouteClosureStore closures;
     private RouteReadinessStore readiness;
@@ -70,8 +75,13 @@ public final class ProxyRouteFixture {
     private BackendRouteHeartbeat routeHeartbeat;
     private boolean revoked;
     private final AtomicBoolean polling = new AtomicBoolean();
+    private final AtomicBoolean rejectedClientHeartbeat = new AtomicBoolean();
     private volatile boolean failed;
     private boolean releaseGranted;
+    private OwnershipStore.Fence authorizedOwner;
+    private RouteClosureStore.Proof pendingClosure;
+    private RouteSuccessorStore restartClosure;
+    private OwnershipStore.Fence restartOwner;
     private volatile boolean primaryTransportLost;
 
     @Inject
@@ -119,6 +129,11 @@ public final class ProxyRouteFixture {
             synchronized (this) {
                 if (recordedOwner.isEmpty() && (boot == null || boot.generation() == 1)) {
                     route = "primary";
+                } else if (activeRestart && boot != null && boot.generation() == 2
+                        && recordedOwner.filter(owner -> owner.epoch() == 1).isPresent()) {
+                    restartClosure = new RouteSuccessorStore(database, boot.predecessor(), boot.session(), proxyKey);
+                    restartOwner = recordedOwner.orElseThrow();
+                    logger.info("M6_PROXY_BOOT_SUCCESSOR");
                 } else if (boot != null && boot.generation() == 2 && recordedOwner.filter(owner -> owner.epoch() == 2).isPresent()) {
                     // This boot has no prior frontend. The normal readiness check still governs admission.
                     revoked = true;
@@ -248,6 +263,9 @@ public final class ProxyRouteFixture {
     public void reserveHeartbeatChannel(PluginMessageEvent event) {
         if (watchLink && BackendRouteHeartbeat.CHANNEL.equals(event.getIdentifier().getId())) {
             event.setResult(PluginMessageEvent.ForwardResult.handled());
+            if (event.getSource() instanceof Player && rejectedClientHeartbeat.compareAndSet(false, true)) {
+                logger.info("M6_PROXY_CLIENT_HEARTBEAT_REJECTED");
+            }
         }
     }
 
@@ -286,9 +304,15 @@ public final class ProxyRouteFixture {
             return;
         }
         try {
+            if (failed || !retryPendingClosure() || !publishRestartClosure()) {
+                return;
+            }
             if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))
                     || backendStalled() || backendLinkTimedOut()) {
                 revoke();
+            }
+            if (watchAuthority && authorizedOwner != null && !revoked) {
+                checkServingAuthority();
             }
             if (!revoked || failed) {
                 if (!failed && !releaseGranted) {
@@ -320,6 +344,29 @@ public final class ProxyRouteFixture {
         } finally {
             polling.set(false);
         }
+    }
+
+    private boolean publishRestartClosure() throws SQLException {
+        if (restartOwner == null) {
+            return true;
+        }
+        if (custody == null || !custody.isValid()) {
+            throw new SQLException("Successor lost its exclusive proxy custody");
+        }
+        if (!Files.exists(directory.resolve("verify-active-restart-closure"))) {
+            return false;
+        }
+        try {
+            restartClosure.publish(restartOwner, closureKey);
+        } catch (SQLException failure) {
+            if (!restartClosure.hasPublished(restartOwner)) {
+                throw failure;
+            }
+        }
+        restartOwner = null;
+        revoked = true;
+        logger.info("M6_PROXY_SUCCESSOR_ROUTE_CLOSED");
+        return true;
     }
 
     private synchronized boolean backendLinkTimedOut() {
@@ -377,8 +424,61 @@ public final class ProxyRouteFixture {
         }
         var current = ownership.current(stream);
         if (current.isPresent() && permits.grantCurrentHead(current.orElseThrow(), closureKey)) {
+            authorizedOwner = current.orElseThrow();
             releaseGranted = true;
             logger.info("M6_PROXY_RELEASE_GRANTED");
+        }
+    }
+
+    private void checkServingAuthority() throws SQLException {
+        try {
+            if (ownership.current(stream).filter(authorizedOwner::equals).isEmpty()) {
+                revoke();
+            }
+        } catch (SQLException failure) {
+            if (!SqlFailures.connectionUnavailable(failure)) {
+                throw failure;
+            }
+            withdrawDuringDatabaseOutage();
+        }
+    }
+
+    private void withdrawDuringDatabaseOutage() {
+        Channel old;
+        synchronized (this) {
+            if (!"primary".equals(route)) {
+                return;
+            }
+            route = null;
+            old = admitted;
+        }
+        try {
+            closeFrontend(old);
+            pendingClosure = RouteClosureStore.sign(authorizedOwner, proxySession, closureKey);
+            logger.info("M6_PROXY_DATABASE_AUTHORITY_UNAVAILABLE");
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            failed = true;
+            logger.error("M6_FIXTURE_FAILED frontend close interrupted during database loss", stopped);
+        } catch (Exception failure) {
+            failed = true;
+            logger.error("M6_FIXTURE_FAILED frontend close failed during database loss", failure);
+        }
+    }
+
+    private boolean retryPendingClosure() throws SQLException {
+        if (pendingClosure == null) {
+            return true;
+        }
+        try {
+            publishClosure(pendingClosure);
+            pendingClosure = null;
+            return true;
+        } catch (SQLException failure) {
+            if (!SqlFailures.connectionUnavailable(failure)) {
+                throw failure;
+            }
+            return false;
         }
     }
 
@@ -406,33 +506,40 @@ public final class ProxyRouteFixture {
             old = admitted;
         }
         try {
-            if (old == null || (!old.isOpen() && !acceptsClosedFrontend)) {
-                throw new IllegalStateException("No live primary client route to revoke");
-            }
             var servingOwner = ownership.recordedOwner(stream).orElseThrow();
-            // Close the frontend on its own event loop. Wait on the scheduler thread for the close.
-            var closed = old.close();
-            if (!closed.await(5, TimeUnit.SECONDS) || !closed.isSuccess() || old.isOpen()) {
-                throw new IllegalStateException("Could not close the old client socket");
-            }
-            var proof = RouteClosureStore.sign(servingOwner, proxySession, closureKey);
-            try {
-                closures.publish(proof);
-            } catch (SQLException failure) {
-                if (!closures.hasPublished(proof)) {
-                    throw failure;
-                }
-            }
-            synchronized (this) {
-                admitted = null;
-                revoked = true;
-            }
-            logger.info("M6_PROXY_ROUTE_REVOKED");
+            closeFrontend(old);
+            publishClosure(RouteClosureStore.sign(servingOwner, proxySession, closureKey));
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
             logger.error("M6_FIXTURE_FAILED proxy route close interrupted", stopped);
         } catch (Exception failure) {
             logger.error("M6_FIXTURE_FAILED proxy route close failed", failure);
         }
+    }
+
+    private void closeFrontend(Channel old) throws InterruptedException {
+        if (old == null || (!old.isOpen() && !acceptsClosedFrontend)) {
+            throw new IllegalStateException("No live primary client route to revoke");
+        }
+        // Close on the frontend's event loop and wait for confirmation on the scheduler thread.
+        var closed = old.close();
+        if (!closed.await(5, TimeUnit.SECONDS) || !closed.isSuccess() || old.isOpen()) {
+            throw new IllegalStateException("Could not close the old client socket");
+        }
+    }
+
+    private void publishClosure(RouteClosureStore.Proof proof) throws SQLException {
+        try {
+            closures.publish(proof);
+        } catch (SQLException failure) {
+            if (!closures.hasPublished(proof)) {
+                throw failure;
+            }
+        }
+        synchronized (this) {
+            admitted = null;
+            revoked = true;
+        }
+        logger.info("M6_PROXY_ROUTE_REVOKED");
     }
 }
