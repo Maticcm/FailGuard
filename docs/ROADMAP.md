@@ -10,7 +10,7 @@ See the [public roadmap](../ROADMAP.md) for product requirements, evidence and g
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, socket loss, main-thread stall and pre-release commit decisions | Qualify the full input and effect envelope, whole-process stalls, proxy partitions and restart recovery, and the actual production JARs |
+| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, socket loss, main-thread stall, pre-release commit decisions and staged proxy restart | Qualify the full input and effect envelope, whole-process stalls, proxy partitions, restart during active service, and the actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
 | M8 Files/world baseline | M6 | Planned | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
@@ -35,4 +35,4 @@ Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519
 
 The [simulation health store](DATABASE_OWNERSHIP.md#separate-simulation-liveness) supplies independent heartbeat ages to the experimental Velocity watchdog. The [connected fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies main-thread-stall recovery.
 
-The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The connected restart still requires exclusive local custody and fresh checkpoint readiness.
+The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The [connected restart case](DISTRIBUTED_PAPER_FIXTURE.md) exercises local custody, competitor refusal and fresh checkpoint readiness.

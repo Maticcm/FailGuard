@@ -10,7 +10,7 @@
 | Advancement/recipe slot listener | Ineligible for this fixture | Native listener emits additional recipe-book effects which the gate rejects |
 | Connected client, Paper 26.3 build 273 | Experimental single-server trace | Both inbound quick-move directions conserved items with components and emitted observed progression updates |
 | Active drag, arbitrary containers and plugin side effects | Unqualified | Require broader state closure and activation tests |
-| Paper 26.3 build 273 and Velocity 4.3.1 build 45, bounded distributed transfer | Experimental connected-client recovery | Signed release, route closure and readiness. Sudden loss of the established primary backend route, a fresh proxy boot's refusal and read-only reconnect are covered by the fixture. |
+| Paper 26.3 build 273 and Velocity 4.3.1 build 45, bounded distributed transfer | Experimental connected-client recovery | Signed release, route closure and readiness, sudden primary backend loss, simulation stall, and read-only reconnect. The restart fixture covers a replacement proxy on the same host after staged recovery and fresh session-bound readiness. |
 | Paper 26.3 build 273, connected quick-move input authorization | Experimental single action | Native decoded input matches one menu revision and arms output on the connection event loop. The recovered connection refuses another quick-move. The tested cursor is empty. |
 | Distributed epoch and release fence, strict tick protection | Unqualified | Production adapters, health detection beyond an established socket, writable recovery and broader state remain open. |
 | Other Paper builds, operating systems and architectures | Unqualified | Adapter is deliberately pinned |

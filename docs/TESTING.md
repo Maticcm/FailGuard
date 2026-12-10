@@ -32,4 +32,4 @@ The connected crash fixture records live capture, allocation, tick time, prepare
 
 Pushes let an active branch workflow finish and retain at most the newest pending run for that ref. Superseded pull request runs can be cancelled. This preserves a complete long-running fault matrix while development pushes continue. See [GitHub Actions concurrency](https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency).
 
-The hosted stock-server matrix isolates the two Paper transfer directions, the Velocity delivery suite and the Velocity decision and simulation-stall suite. Each lane provisions a disposable database and has a 15-minute timeout.
+The hosted stock-server matrix isolates the two Paper transfer directions, the Velocity delivery suite and the Velocity decision, simulation-stall and staged-recovery restart suite. Each lane provisions a disposable database and has a 15-minute timeout.

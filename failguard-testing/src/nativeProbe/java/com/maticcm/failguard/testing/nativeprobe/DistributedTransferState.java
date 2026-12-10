@@ -46,6 +46,15 @@ final class DistributedTransferState {
         var expected = tag.getCompound("container").orElseThrow();
         var ops = RegistryOps.create(NbtOps.INSTANCE, level.registryAccess());
         restore(chest, expected, ops);
+        verifyChestContents(chest, expected, ops);
+    }
+
+    static void verifyChest(net.minecraft.server.level.ServerLevel level, Container chest, CompoundTag tag) {
+        verifyChestContents(chest, tag.getCompound("container").orElseThrow(),
+                RegistryOps.create(NbtOps.INSTANCE, level.registryAccess()));
+    }
+
+    private static void verifyChestContents(Container chest, CompoundTag expected, RegistryOps<Tag> ops) {
         if (!expected.equals(capture(chest, ops))) {
             throw new IllegalStateException("Staged chest differs from the committed checkpoint");
         }

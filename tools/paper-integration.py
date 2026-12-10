@@ -319,12 +319,20 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
     primary, primary_log, primary_port = primary_runtime
     standby, standby_log, standby_port = standby_runtime
     mode = {"proxy-fence": "hold", "proxy-stall": "hold", "proxy-drain": "drain", "proxy-prefix": "prefix",
-            "proxy-rollback": "proxy-held", "proxy-ambiguous": "proxy-held"}[boundary]
+            "proxy-rollback": "proxy-held", "proxy-ambiguous": "proxy-held", "proxy-restart": "proxy-held"}[boundary]
     live_revocation = boundary == "proxy-fence"
     simulation_stall = boundary == "proxy-stall"
     live_primary = live_revocation or simulation_stall
     rollback = boundary == "proxy-rollback"
+    restart_recovery = boundary == "proxy-restart"
     before_release = mode == "proxy-held"
+
+    def replacement(work_name):
+        boot = tuple(value for value in properties if not value.startswith("-Dfailguard.fixture.proxySession="))
+        boot += (f"-Dfailguard.fixture.proxySession={uuid.uuid4()}",)
+        return launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, False,
+                               boot, work_name=work_name)
+
     with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret,
                          not live_primary, properties) as (
             proxy, proxy_log, port):
@@ -338,7 +346,10 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 if before_release:
                     if rollback:
                         wait_for_start(primary, primary_log, "M6_BASELINE_COMMITTED")
-                    marker = "M6_RECEIPT_VERIFIED" if rollback else "M6_SQL_REPLY_HELD"
+                    marker = {
+                        "proxy-rollback": "M6_RECEIPT_VERIFIED", "proxy-ambiguous": "M6_SQL_REPLY_HELD",
+                        "proxy-restart": "M6_COMMITTED",
+                    }[boundary]
                     wait_for_start(primary, primary_log, marker)
                     if primary_client.poll() is not None:
                         raise RuntimeError(f"Client disconnected while the transaction's effects were held. See {client_log}")
@@ -383,6 +394,9 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     primary_client.kill()
                     primary_client.wait(timeout=10)
         revoked = time.monotonic()
+        if restart_recovery:
+            verify_restart_after_staging(proxy, replacement, standby_runtime, client, direction, item)
+            return
         if live_revocation:
             run(client_command(client, primary_port, direction, "denied-direct"),
                 case, 35, case / "direct-primary-client.log")
@@ -417,16 +431,41 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             proxy.wait(timeout=15)
 
     if live_revocation:
-        restart_properties = tuple(p for p in properties if not p.startswith("-Dfailguard.fixture.proxySession="))
-        restart_properties += (f"-Dfailguard.fixture.proxySession={uuid.uuid4()}",)
-        with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, False,
-                             restart_properties, work_name="velocity-restart") as (replacement, log, port):
-            wait_for_log(replacement, log, "M6_PROXY_RESTART_FENCED")
+        with replacement("velocity-restart") as (new_proxy, log, port):
+            wait_for_log(new_proxy, log, "M6_PROXY_RESTART_FENCED")
             run(client_command(client, port, direction, "denied-readiness"),
                 case, 10, case / "proxy-restart-client.log")
-            wait_for_log(replacement, log, "M6_PROXY_READINESS_DENIED")
+            wait_for_log(new_proxy, log, "M6_PROXY_READINESS_DENIED")
             if primary.poll() is not None or standby.poll() is not None:
                 raise RuntimeError("Both backends must stay alive throughout the proxy restart")
+
+
+def verify_restart_after_staging(original, replacement, standby_runtime, client, direction, item):
+    standby, standby_log, _ = standby_runtime
+    case = item.parent
+    wait_for_start(standby, standby_log, "M6_RESTART_RECOVERY_STAGED")
+    with replacement("velocity-contender") as (contender, log, port):
+        wait_for_log(contender, log, "M6_PROXY_CUSTODY_BUSY")
+        run(client_command(client, port, direction, "denied-readiness"), case, 10, case / "proxy-contender-client.log")
+        wait_for_log(contender, log, "M6_PROXY_READINESS_DENIED")
+        if original.poll() is not None:
+            raise RuntimeError("The original Velocity process must hold custody during contention")
+    original.kill()
+    original.wait(timeout=15)
+    restarted = time.monotonic()
+    with replacement("velocity-restart") as (proxy, log, port):
+        wait_for_log(proxy, log, "M6_PROXY_BOOT_SUCCESSOR")
+        wait_for_start(standby, standby_log, "M6_STANDBY_PROXY_BOOT_VERIFIED")
+        run(client_command(client, port, direction, "denied-readiness"), case, 10, case / "proxy-restart-unready-client.log")
+        wait_for_log(proxy, log, "M6_PROXY_READINESS_DENIED")
+        (case / "verify-restart-readiness").touch(exist_ok=False)
+        wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+        wait_for_log(proxy, log, "M6_PROXY_STANDBY_ROUTE")
+        run(client_command(client, port, direction, "recover", item), case, 35, case / "standby-client.log")
+        wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
+        wait_for_log(standby, standby_log, "M6_CLIENT_CLICK_REJECTED scope=closed")
+        elapsed = time.monotonic() - restarted
+    print(f"{direction} read-only recovery verified {elapsed:.2f}s after the old proxy died", flush=True)
 
 
 def read_time_marker(log, marker):
@@ -466,6 +505,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "proxy-rollback": "M6_RECEIPT_VERIFIED",
         "proxy-ambiguous": "M6_SQL_REPLY_HELD",
         "proxy-stall": "M6_COMMITTED",
+        "proxy-restart": "M6_COMMITTED",
     }[boundary]
     response_cut = case / "receipt-lane-cut" if boundary == "receipt-return-partition" else None
     with delayed_transport(transport_port, delay_ms, response_cut) as primary_transport, launch_paper(
@@ -542,6 +582,7 @@ def main():
     parser.add_argument("--proxy-drain", action="store_true", help="also crash during and after client-verified delivery")
     parser.add_argument("--proxy-decisions", action="store_true", help="run crashes before commit and after an ambiguous commit")
     parser.add_argument("--proxy-stall", action="store_true", help="run recovery after a main-thread stall")
+    parser.add_argument("--proxy-restart", action="store_true", help="run recovery across a proxy JVM restart")
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
@@ -561,6 +602,8 @@ def main():
         parser.error("--proxy-decisions requires --proxy-fence and selects its own case")
     if args.proxy_stall and (not args.proxy_fence or args.proxy_drain):
         parser.error("--proxy-stall requires --proxy-fence")
+    if args.proxy_restart and (not args.proxy_fence or args.proxy_drain):
+        parser.error("--proxy-restart requires --proxy-fence")
     if not 0 <= args.transport_delay_ms <= 200:
         parser.error("--transport-delay-ms must be between 0 and 200")
     if args.benchmark:
@@ -607,6 +650,8 @@ def main():
                 recovery_cases = ("proxy-rollback", "proxy-ambiguous")
             if args.proxy_stall:
                 recovery_cases += ("proxy-stall",)
+            if args.proxy_restart:
+                recovery_cases += ("proxy-restart",)
             drain_cases = ("proxy-fence", "proxy-drain", "proxy-prefix") if args.proxy_drain else ("proxy-fence",)
             proxy_cases = recovery_cases or drain_cases
             for boundary in proxy_cases:

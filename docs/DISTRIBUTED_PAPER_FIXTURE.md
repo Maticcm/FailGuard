@@ -28,6 +28,8 @@ The proxy decision controls crash before packet release. In the first case, a st
 
 The simulation-stall control parks the Paper tick thread after Paper verifies its release permit and before packet drain. Completed ticks stop increasing. A separate bounded heartbeat task keeps publishing a new process sequence against the live epoch. Velocity requires an active primary backend channel, a process sample at most one second old and a simulation sample at least two seconds old. It then uses the same signed frontend-close path. The old primary resumes after replacement readiness and rejects its stale release. The runner verifies the old process remained alive and specifically requires a simulation-stall signal before recovery.
 
+The proxy-restart case kills the primary after commit and before release. The original proxy observes backend loss, closes the old frontend and signs closure before the standby stages the committed checkpoint. A separate Velocity JVM competes for the same private custody lock and refuses a real client while the original still runs. After abrupt termination of the original proxy, a new process takes the lock and publishes a signed immediate boot successor. The standby checks that successor against the pinned proxy key and old session. The replacement denies a client while the runner pauses readiness verification. The standby then rereads the staged player NBT, advancement file and loaded chest, verifies the same committed data and signs readiness for the new session. The independent client verifies the recovered state and confirms that a new mutation remains blocked. [JDK FileLock](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/FileLock.html)
+
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
 ```text
@@ -37,13 +39,14 @@ python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-drain
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions --proxy-stall
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart
 ```
 
 On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`, plus `.local/velocity.jar` when run with `-ProxyFence`. The portable runner can download both pinned JARs. CI retains diagnostic logs and excludes TLS key stores, forwarding secrets and staged player files.
 
 ## Remaining M6 safety gate
 
-The direct crash fixture holds the primary packet batch through process death. The supervisor's process-death confirmation fences that recovery. The stale-owner control exercises SQL rejection with a live primary and parked output. The live revocation control requests closure of a healthy primary route. The drain crash cases exercise closure prompted by the loss of an established backend connection. Production still needs failure detection during JVM stalls and asymmetric partitions, plus a safe restart procedure that can certify a fresh proxy session. Frontend closure before the successor takes ownership remains essential because Paper can pause between verifying a permit and flushing.
+The direct crash fixture holds the primary packet batch through process death. The supervisor's process-death confirmation fences that recovery. The stale-owner control exercises SQL rejection with a live primary and parked output. The live revocation control requests closure of a healthy primary route. The drain crash cases exercise closure prompted by the loss of an established backend connection. The restart case covers cooperating proxy processes using the same private lock path on one host. Whole-process stalls, asymmetric proxy partitions, cross-host proxy succession and restart during active gameplay need further qualification. Frontend closure before the successor takes ownership remains essential because Paper can pause between verifying a permit and flushing.
 
 The recovered fixture serves a read-only chest view because no replacement replication peer exists after the kill. General gameplay resumption, asymmetric loss of the proxy-to-backend route and the complete live fault matrix remain open. The primary's SQL ownership check can race with later writes. The standby needs signed closure from Velocity before it can take ownership and independently verified readiness before it can admit the client.
 
@@ -76,3 +79,5 @@ The receipt fixture held 92 outbound objects for withdrawal and 77 for deposit i
 All four proxy decision controls passed on Windows. The rollback checkpoint verified in 13.93 s for withdrawal and 14.20 s for deposit. The ambiguous SQL decision verified in 14.22 s for withdrawal and 14.14 s for deposit. The independent client received no premature gameplay effects and verified the expected read-only state after reconnect.
 
 Both standalone simulation-stall trials passed. Velocity observed process ages of 32 ms and 170 ms while the corresponding simulation ages were 2.089 s and 2.008 s. Independent recovery took 14.33 s and 14.14 s from the runner's observed stall marker. A subsequent combined recovery suite passed withdrawal at both commit decision boundaries and during a main-thread stall. These cases isolate the tick thread and verify read-only recovery. Whole-process freezes and other fault combinations still need separate tests.
+
+The Windows restart fixture passed withdrawal and deposit. The independent client verified the committed read-only view 7.36 s and 7.29 s after the original Velocity process died. The timer starts after the primary crash, closure and standby staging, so these samples measure the proxy-restart phase. Both cases verified competitor refusal and replacement refusal before readiness.

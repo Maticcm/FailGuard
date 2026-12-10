@@ -2,6 +2,7 @@ package com.maticcm.failguard.testing.proxyprobe;
 
 import com.google.inject.Inject;
 import com.maticcm.failguard.database.OwnershipStore;
+import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
@@ -10,6 +11,7 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
+import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
@@ -17,10 +19,16 @@ import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Objects;
@@ -43,18 +51,20 @@ public final class ProxyRouteFixture {
     private final UUID proxySession = UUID.fromString(System.getProperty("failguard.fixture.proxySession"));
     private final boolean acceptsClosedFrontend = Boolean.getBoolean("failguard.fixture.crashAfterDrain");
     private final boolean watchSimulation = "proxy-stall".equals(System.getProperty("failguard.fixture.boundary"));
+    private final boolean restartRecovery = "proxy-restart".equals(System.getProperty("failguard.fixture.boundary"));
     private OwnershipStore ownership;
     private RouteClosureStore closures;
     private RouteReadinessStore readiness;
     private RouteReleaseStore permits;
     private SimulationHealthStore health;
     private PrivateKey closureKey;
+    private FileLock custody;
     private String route;
     private Channel admitted;
     private MinecraftConnection watchedPrimary;
     private boolean revoked;
     private final AtomicBoolean polling = new AtomicBoolean();
-    private boolean failed;
+    private volatile boolean failed;
     private boolean releaseGranted;
     private volatile boolean primaryTransportLost;
 
@@ -76,21 +86,34 @@ public final class ProxyRouteFixture {
                 credentials.load(input, password);
             }
             closureKey = (PrivateKey) credentials.getKey("local", password);
+            var proxyKey = credentials.getCertificate("local").getPublicKey();
+            ProxyBootStore.Proof boot = null;
+            if (restartRecovery) {
+                if (!acquireCustody()) {
+                    logger.info("M6_PROXY_CUSTODY_BUSY");
+                    return;
+                }
+                boot = claimBoot(database, proxyKey);
+            }
             ownership = new OwnershipStore(database);
             if (watchSimulation) {
                 health = new SimulationHealthStore(database);
             }
-            closures = new RouteClosureStore(database, proxySession, credentials.getCertificate("local").getPublicKey());
-            permits = new RouteReleaseStore(database, proxySession, credentials.getCertificate("local").getPublicKey());
+            closures = new RouteClosureStore(database, proxySession, proxyKey);
+            permits = new RouteReleaseStore(database, proxySession, proxyKey);
             var standbyTrust = KeyStore.getInstance("PKCS12");
             try (var input = Files.newInputStream(directory.resolve("standby-cert.p12"))) {
                 standbyTrust.load(input, password);
             }
             readiness = new RouteReadinessStore(database, proxySession, standbyTrust.getCertificate("peer").getPublicKey());
-            boolean initialStream = ownership.recordedOwner(stream).isEmpty();
+            var recordedOwner = ownership.recordedOwner(stream);
             synchronized (this) {
-                if (initialStream) {
+                if (recordedOwner.isEmpty() && (boot == null || boot.generation() == 1)) {
                     route = "primary";
+                } else if (boot != null && boot.generation() == 2 && recordedOwner.filter(owner -> owner.epoch() == 2).isPresent()) {
+                    // This boot has no prior frontend. The normal readiness check still governs admission.
+                    revoked = true;
+                    logger.info("M6_PROXY_BOOT_SUCCESSOR");
                 } else {
                     logger.info("M6_PROXY_RESTART_FENCED");
                 }
@@ -101,6 +124,62 @@ public final class ProxyRouteFixture {
                 route = null;
             }
             logger.error("M6_FIXTURE_FAILED could not initialize proxy closure identity", failure);
+        }
+    }
+
+    private boolean acquireCustody() throws IOException {
+        var channel = FileChannel.open(directory.resolve("proxy-custody.lock"),
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+        try {
+            custody = channel.tryLock(0, 1, false);
+            return custody != null;
+        } finally {
+            if (custody == null) {
+                channel.close();
+            }
+        }
+    }
+
+    private ProxyBootStore.Proof claimBoot(MariaDbDataSource database, PublicKey proxyKey) throws SQLException {
+        var boots = new ProxyBootStore(database, proxyKey);
+        var predecessor = boots.current(stream).map(ProxyBootStore.Proof::session);
+        try {
+            return boots.claim(stream, proxySession, predecessor, closureKey);
+        } catch (SQLException failure) {
+            var current = boots.current(stream).filter(proof -> proof.session().equals(proxySession)
+                    && proof.predecessor().equals(predecessor.orElse(proxySession)));
+            if (current.isPresent()) {
+                return current.orElseThrow();
+            }
+            throw failure;
+        }
+    }
+
+    @Subscribe
+    public void shutdown(ProxyShutdownEvent event) {
+        if (custody == null) {
+            return;
+        }
+        Channel frontend;
+        synchronized (this) {
+            route = null;
+            failed = true;
+            frontend = admitted;
+            admitted = null;
+        }
+        try {
+            if (frontend != null) {
+                var closed = frontend.close();
+                if (!closed.await(5, TimeUnit.SECONDS) || !closed.isSuccess() || frontend.isOpen()) {
+                    logger.warn("Holding proxy custody until JVM exit because the frontend close is incomplete");
+                    return;
+                }
+            }
+            custody.channel().close();
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        } catch (IOException failure) {
+            logger.warn("Could not close the proxy custody channel", failure);
         }
     }
 
@@ -157,7 +236,8 @@ public final class ProxyRouteFixture {
 
     @Subscribe
     public synchronized void preConnect(ServerPreConnectEvent event) {
-        boolean routeClosed = route == null || ("primary".equals(route) && primaryTransportLost);
+        boolean routeClosed = route == null || failed || (restartRecovery && (custody == null || !custody.isValid()))
+                || ("primary".equals(route) && primaryTransportLost);
         if (routeClosed || !(event.getPlayer() instanceof ConnectedPlayer player)
                 || !player.getUsername().equals("FailGuardProbe")) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
@@ -193,6 +273,9 @@ public final class ProxyRouteFixture {
             boolean eligible = readiness.current(stream).isPresent();
             Channel stale = null;
             synchronized (this) {
+                if (failed) {
+                    return;
+                }
                 if (eligible && route == null) {
                     route = "standby";
                     logger.info("M6_PROXY_STANDBY_ROUTE");

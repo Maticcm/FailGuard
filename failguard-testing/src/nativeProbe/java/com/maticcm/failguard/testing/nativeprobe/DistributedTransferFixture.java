@@ -3,6 +3,7 @@ package com.maticcm.failguard.testing.nativeprobe;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore;
+import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
@@ -126,7 +127,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             try (var connection = database.getConnection(); var statement = connection.createStatement()) {
                 for (String migration : new String[] {
                         "V001__ownership.sql", "V002__committed_ticks.sql", "V003__route_closures.sql",
-                        "V004__route_readiness.sql", "V005__release_permits.sql", "V006__simulation_health.sql"}) {
+                        "V004__route_readiness.sql", "V005__release_permits.sql", "V006__simulation_health.sql",
+                        "V007__proxy_boot.sql"}) {
                     try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream("/db/" + migration))) {
                         statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
                     }
@@ -604,19 +606,27 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     var checkpoint = replay.getFirst();
                     recovered = NbtIo.readCompressed(new ByteArrayInputStream(checkpoint.payload()),
                             NbtAccounter.create(NBT_LIMIT));
-                    stagePlayerFiles(recovered);
+                    var stagedFiles = stagePlayerFiles(recovered);
                     stageChest();
                     owner = acquired.get();
-                    if (proxyIdentity != null) {
-                        readiness = new RouteReadinessStore(database, proxyIdentity, proofKey);
+                    UUID servingProxy = proxyIdentity;
+                    if ("proxy-restart".equals(boundary)) {
+                        plugin.getLogger().info("M6_RESTART_RECOVERY_STAGED");
+                        servingProxy = awaitProxySuccessor(database, Objects.requireNonNull(proxyIdentity));
+                        plugin.getLogger().info("M6_STANDBY_PROXY_BOOT_VERIFIED");
+                        awaitMarker("verify-restart-readiness");
+                        stagedFiles.verify();
+                        verifyStagedChest();
+                    }
+                    if (servingProxy != null) {
+                        readiness = new RouteReadinessStore(database, servingProxy, proofKey);
                         if ("proxy-fence".equals(boundary)) {
                             plugin.getLogger().info("M6_STAGED_ADMISSION_CLOSED");
                             awaitMarker("resume-readiness");
                         }
                     }
-                    ready = true;
                     if (readiness != null) {
-                        var proof = RouteReadinessStore.sign(owner, proxyIdentity, checkpoint, key);
+                        var proof = RouteReadinessStore.sign(owner, servingProxy, checkpoint, key);
                         try {
                             readiness.publish(proof);
                         } catch (java.sql.SQLException failure) {
@@ -625,6 +635,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             }
                         }
                     }
+                    ready = true;
                     plugin.getLogger().info("M6_RECOVERY_READY");
                     return;
                 }
@@ -634,6 +645,22 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         } catch (Exception failure) {
             fail(failure);
         }
+    }
+
+    private UUID awaitProxySuccessor(MariaDbDataSource database, UUID predecessor) throws Exception {
+        var bootStore = new ProxyBootStore(database, keys("proxy-cert").getCertificate("peer").getPublicKey());
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
+        while (System.nanoTime() < deadline) {
+            var current = bootStore.current(stream).orElseThrow();
+            if (!current.session().equals(predecessor)) {
+                if (current.generation() != 2 || !current.predecessor().equals(predecessor)) {
+                    throw new IllegalStateException("Unexpected proxy boot succession");
+                }
+                return current.session();
+            }
+            Thread.sleep(100);
+        }
+        throw new IllegalStateException("Replacement proxy boot was never verified");
     }
 
     private boolean canBeginRecovery(RouteClosureStore closures, TickJournal journal, String trigger)
@@ -716,7 +743,16 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
     }
 
-    private void stagePlayerFiles(CompoundTag snapshot) throws Exception {
+    private record StagedFiles(Path data, Path advancements, CompoundTag player, String progress) {
+        void verify() throws java.io.IOException {
+            if (!player.equals(NbtIo.readCompressed(data, NbtAccounter.create(NBT_LIMIT)))
+                    || !progress.equals(Files.readString(advancements))) {
+                throw new IllegalStateException("Staged native player files differ from the committed checkpoint");
+            }
+        }
+    }
+
+    private StagedFiles stagePlayerFiles(CompoundTag snapshot) throws Exception {
         var player = UUID.fromString(snapshot.getCompound("state").orElseThrow().getString("player").orElseThrow());
         Files.createDirectories(playerData);
         Files.createDirectories(playerAdvancements);
@@ -729,22 +765,41 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             NbtIo.writeCompressed(savedPlayer, dataFile);
             Files.writeString(advancementFile, savedProgress);
         }
-        if (!savedPlayer.equals(NbtIo.readCompressed(dataFile, NbtAccounter.create(NBT_LIMIT)))
-                || !savedProgress.equals(Files.readString(advancementFile))) {
-            throw new IllegalStateException("Staged native player files differ from the committed checkpoint");
-        }
+        var staged = new StagedFiles(dataFile, advancementFile, savedPlayer, savedProgress);
+        staged.verify();
+        return staged;
     }
 
     private void stageChest() throws Exception {
+        onServerThread(() -> {
+            var world = (org.bukkit.craftbukkit.CraftWorld) plugin.getServer().getWorlds().getFirst();
+            var level = world.getHandle();
+            var position = BlockPos.of(recovered.getLong("chestPosition").orElseThrow());
+            level.setBlock(position, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
+            chest = (ChestBlockEntity) level.getBlockEntity(position);
+            DistributedTransferState.restoreChest(level, chest, recovered.getCompound("state").orElseThrow());
+        });
+    }
+
+    private void verifyStagedChest() throws Exception {
+        onServerThread(() -> {
+            var world = (org.bukkit.craftbukkit.CraftWorld) plugin.getServer().getWorlds().getFirst();
+            var level = world.getHandle();
+            var position = BlockPos.of(recovered.getLong("chestPosition").orElseThrow());
+            if (!level.getBlockState(position).equals(Blocks.CHEST.defaultBlockState())
+                    || !(level.getBlockEntity(position) instanceof ChestBlockEntity staged)) {
+                throw new IllegalStateException("The staged chest changed before proxy restart");
+            }
+            DistributedTransferState.verifyChest(level, staged, recovered.getCompound("state").orElseThrow());
+            chest = staged;
+        });
+    }
+
+    private void onServerThread(Runnable action) throws Exception {
         var applied = new java.util.concurrent.CompletableFuture<Void>();
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             try {
-                var world = (org.bukkit.craftbukkit.CraftWorld) plugin.getServer().getWorlds().getFirst();
-                var level = world.getHandle();
-                var position = BlockPos.of(recovered.getLong("chestPosition").orElseThrow());
-                level.setBlock(position, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
-                chest = (ChestBlockEntity) level.getBlockEntity(position);
-                DistributedTransferState.restoreChest(level, chest, recovered.getCompound("state").orElseThrow());
+                action.run();
                 applied.complete(null);
             } catch (Exception failure) {
                 applied.completeExceptionally(failure);
