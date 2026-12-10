@@ -134,7 +134,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | WORLD-01 | [ ] | Cross-chunk and cross-dimension consistency cuts | Coordinate chunks, containers, entities and player changes as groups. |
 | WORLD-02 | [ ] | Native world snapshots and safe staging | Preserve block properties, block entities, redstone, fluids, ticks, POI, structures, rules, time, weather and generator metadata. |
-| WORLD-03 | 🟡 | Chunk-aware checkpoint and region handling | Standalone offline Anvil layout inspection passed synthetic tests for region, entity, POI and external layouts. Native fixtures, payload validation and checkpoint staging remain open. [Anvil layout](docs/ANVIL_LAYOUT.md) |
+| WORLD-03 | 🟡 | Chunk-aware checkpoint and region handling | Standalone offline Anvil layout tests cover region, entity, POI, external and unpadded final sectors. Native fixtures, payload validation and checkpoint staging remain open. [Anvil layout](docs/ANVIL_LAYOUT.md) |
 | WORLD-04 | [ ] | Incremental world baseline and restore | Build verified checkpoints continuously. Benchmark activation at increasing world size. |
 
 ## Anti-duplication and zero-loss consistency

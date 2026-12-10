@@ -62,7 +62,7 @@ public final class AnvilLayout {
         Path region = root.resolve("r." + regionX + "." + regionZ + ".mca");
         BasicFileAttributes before = regularFile(region);
         long size = before.size();
-        if (size < HEADER_BYTES || size > maxRegionBytes || size % SECTOR_BYTES != 0) {
+        if (size < HEADER_BYTES || size > maxRegionBytes) {
             throw new IOException("Anvil region has an invalid or oversized length");
         }
         var chunks = new ArrayList<Chunk>();
@@ -70,13 +70,21 @@ public final class AnvilLayout {
             ByteBuffer header = ByteBuffer.allocate(HEADER_BYTES);
             readFully(file, 0, header);
             ByteBuffer prefix = ByteBuffer.allocate(Integer.BYTES + 1);
-            List<Extent> extents = extents(file, header, prefix, size / SECTOR_BYTES);
+            long fileSectors = Math.ceilDiv(size, SECTOR_BYTES);
+            List<Extent> extents = extents(file, header, prefix, fileSectors);
+            if (size % SECTOR_BYTES != 0 && extents.stream().noneMatch(extent -> extent.end() == fileSectors)) {
+                throw new IOException("Anvil region has an unallocated partial trailing sector");
+            }
             for (Extent extent : extents) {
-                readFully(file, (long) extent.first() * SECTOR_BYTES, prefix);
+                long offset = (long) extent.first() * SECTOR_BYTES;
+                readFully(file, offset, prefix);
                 int storedLength = prefix.getInt();
                 int type = Byte.toUnsignedInt(prefix.get());
                 if (storedLength < 1 || storedLength > (long) extent.count() * SECTOR_BYTES - Integer.BYTES) {
                     throw new IOException("Anvil chunk length exceeds its extent");
+                }
+                if (offset + Integer.BYTES + (long) storedLength > size) {
+                    throw new EOFException("Anvil chunk payload extends beyond the physical file");
                 }
                 Compression compression = compression(type & ~EXTERNAL_FLAG);
                 int x = baseX + extent.slot() % SIDE;

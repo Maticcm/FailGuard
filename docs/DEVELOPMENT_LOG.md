@@ -8,6 +8,8 @@
 
 - AGENT-02 added bounded read-only Anvil layout inspection for WORLD-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed seven synthetic layout cases, including external sidecar and pinned Paper extended-sector controls. Exact-build native fixtures, payload verification and authoritative checkpoint staging remain open. [Anvil layout evidence](ANVIL_LAYOUT.md)
 
+- After the lead observed 12 unpadded region files from stock Paper 26.3, the offline parser was changed to check exact physical payload lengths and accept missing final padding. The paired complete and one-byte-truncated cases passed with `./gradlew --no-daemon :failguard-storage:test --warning-mode fail`.
+
 
 - Verification: the wrapper clean build passed with two packaging tests and zero failures or skips. Both stock runtimes started in isolated loopback fixtures and loaded the plugins. Velocity 4.3.1 build 45 emitted an upstream Unsafe deprecation warning. The CI workflow is configured. No hosted run, cluster fault tests or performance measurements were observed.
 

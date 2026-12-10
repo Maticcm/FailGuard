@@ -8,6 +8,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -105,6 +106,21 @@ class AnvilLayoutTest {
             Assumptions.abort("Symbolic links unavailable");
         }
         assertThrows(IOException.class, this::read);
+    }
+
+    @Test
+    void acceptsUnpaddedFinalSectorOnlyWhenTheExactPayloadIsPresent() throws IOException {
+        byte[] paddedRegion = oneChunk(8, 1, 2);
+        int exactLength = 2 * SECTOR + Integer.BYTES + 8;
+        Path file = Files.write(temp.resolve("r.0.0.mca"), Arrays.copyOf(paddedRegion, exactLength));
+        var observed = read();
+        assertEquals(exactLength, observed.size());
+        assertEquals(7, observed.chunks().getFirst().payloadBytes());
+        assertEquals(1, observed.chunks().getFirst().sectors());
+
+        Files.write(file, Arrays.copyOf(paddedRegion, exactLength - 1));
+        var error = assertThrows(IOException.class, this::read);
+        assertTrue(error.getMessage().contains("beyond the physical file"));
     }
 
     @Test
