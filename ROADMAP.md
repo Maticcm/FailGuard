@@ -195,7 +195,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | BAND-01 | [ ] | Negotiated compression | Benchmark Zstandard and qualify platform fallback, limits and corruption handling. |
-| BAND-02 | 🟡 | Deduplication and stream credit | Local BLAKE3 content reuse and retained references passed Linux tests. Authenticated stream credit, mandatory bandwidth reservation and performance qualification remain open. The independent Linux child-process custody probe passed. [Content catalog](docs/CONTENT_CATALOG.md) |
+| BAND-02 | 🟡 | Deduplication and stream credit | Local BLAKE3 content reuse and retained references and scoped read handles passed Linux tests. Authenticated stream credit, mandatory bandwidth reservation and performance qualification remain open. The independent Linux child-process custody probe passed. [Content catalog](docs/CONTENT_CATALOG.md) |
 
 ## Intelligent chunk prioritization and predictive caching
 

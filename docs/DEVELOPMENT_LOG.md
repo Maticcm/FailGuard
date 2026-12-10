@@ -156,3 +156,5 @@
 - AGENT-02 added bounded local content addressing and recorded reachability for BAND-02 and PRUNE-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified concurrent deduplication, reference corruption refusal, capacity bounds and two abrupt child JVM terminations after blob and reference publication. Cleanup and garbage collection remain open. [Content catalog evidence](CONTENT_CATALOG.md)
 
 - AGENT-02 verified that ContentCatalog holds Linux OS custody against an independent child process after a rejected same-JVM duplicate open. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
+
+- AGENT-02 added bounded local reader pins for BAND-02. The full Gradle storage test suite verified independent handle lifetimes, child-stream closure before pin release, refusal of corrupt bytes and preservation of permanent references.

@@ -7,6 +7,8 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.ClosedChannelException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -22,12 +24,17 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import org.bouncycastle.crypto.digests.Blake3Digest;
 
 /** Local immutable payload catalog. Retention inspection never removes a blob. */
 public final class ContentCatalog implements AutoCloseable {
+    private static final int MAX_PINS = 128;
+    private static final int MAX_CHILD_READS = 64;
     private static final int BUFFER_BYTES = 64 * 1024;
     private static final int HASH_BYTES = 32;
     private static final int REFERENCES_MAGIC = 0x46474331;
@@ -50,6 +57,135 @@ public final class ContentCatalog implements AutoCloseable {
         }
     }
 
+    /** A temporary reader pin on an immutable and already retained local reference. */
+    public final class ReadPin implements AutoCloseable {
+        private final String referenceId;
+        private final Map<String, Blob> members;
+        private final List<FileChannel> readers = new ArrayList<>();
+        private boolean closing;
+
+        private ReadPin(String referenceId, Map<String, Blob> members) {
+            this.referenceId = referenceId;
+            this.members = Map.copyOf(members);
+        }
+
+        public String referenceId() {
+            return referenceId;
+        }
+
+        public Map<String, Blob> members() {
+            return members;
+        }
+
+        public InputStream open(String digest) throws IOException {
+            synchronized (ContentCatalog.this) {
+                requireOpen();
+                if (closing) {
+                    throw new IOException("Content read pin is closed");
+                }
+                Blob blob = members.get(digest);
+                if (blob == null) {
+                    throw new IOException("Content object is outside the pinned reference");
+                }
+                int readCount = 0;
+                for (ReadPin active : pins) {
+                    active.readers.removeIf(reader -> !reader.isOpen());
+                    readCount += active.readers.size();
+                }
+                if (readCount >= MAX_CHILD_READS) {
+                    throw new IOException("Content read capacity exhausted");
+                }
+                Path object = objects.resolve(digest);
+                if (regularSize(object) != blob.bytes()) {
+                    throw new IOException("Pinned content changed size");
+                }
+                FileChannel reader = FileChannel.open(object, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS);
+                try {
+                    var input = Channels.newInputStream(reader);
+                    consume(blob, input, null);
+                    reader.position(0);
+                    readers.add(reader);
+                    return new BoundedRead(reader, input, blob.bytes());
+                } catch (IOException | RuntimeException | Error failure) {
+                    try {
+                        reader.close();
+                    } catch (IOException closeFailure) {
+                        failure.addSuppressed(closeFailure);
+                    }
+                    throw failure;
+                }
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            synchronized (ContentCatalog.this) {
+                closing = true;
+                IOException failure = null;
+                for (FileChannel reader : readers) {
+                    try {
+                        reader.close();
+                    } catch (IOException closingReader) {
+                        if (failure == null) {
+                            failure = closingReader;
+                        } else {
+                            failure.addSuppressed(closingReader);
+                        }
+                    }
+                }
+                readers.removeIf(reader -> !reader.isOpen());
+                if (readers.isEmpty() && pins.remove(this)) {
+                    pinnedMembers -= members.size();
+                }
+                if (failure != null) {
+                    throw failure;
+                }
+            }
+        }
+    }
+
+    private static final class BoundedRead extends InputStream {
+        private final FileChannel channel;
+        private final InputStream source;
+        private long remaining;
+
+        private BoundedRead(FileChannel channel, InputStream source, long remaining) {
+            this.channel = channel;
+            this.source = source;
+            this.remaining = remaining;
+        }
+
+        @Override
+        public int read() throws IOException {
+            byte[] one = new byte[1];
+            return read(one, 0, 1) == -1 ? -1 : Byte.toUnsignedInt(one[0]);
+        }
+
+        @Override
+        public int read(byte[] destination, int offset, int length) throws IOException {
+            Objects.checkFromIndexSize(offset, length, destination.length);
+            if (!channel.isOpen()) {
+                throw new ClosedChannelException();
+            }
+            if (length == 0) {
+                return 0;
+            }
+            if (remaining == 0) {
+                return -1;
+            }
+            int read = source.read(destination, offset, (int) Math.min(length, remaining));
+            if (read < 0) {
+                throw new IOException("Incomplete pinned content object");
+            }
+            remaining -= read;
+            return read;
+        }
+
+        @Override public void close() throws IOException {
+            channel.close();
+        }
+    }
+
     private record Reachability(HashSet<String> digests, int references, int memberships) {
     }
 
@@ -59,6 +195,8 @@ public final class ContentCatalog implements AutoCloseable {
     private final long maxBlobBytes;
     private final long maxPayloadBytes;
     private final LocalCustody custody;
+    private final HashSet<ReadPin> pins = new HashSet<>();
+    private int pinnedMembers;
 
     private ContentCatalog(Path root, int maxObjects, long maxBlobBytes, long maxPayloadBytes, LocalCustody custody)
             throws IOException {
@@ -169,6 +307,28 @@ public final class ContentCatalog implements AutoCloseable {
         });
     }
 
+    public synchronized ReadPin pin(String referenceId) throws IOException {
+        requireOpen();
+        validateDigest(referenceId);
+        if (pins.size() == MAX_PINS) {
+            throw new IOException("Content read pin capacity exhausted");
+        }
+        var digests = readReference(references.resolve(referenceId));
+        if (digests.size() > maxObjects * 4 - pinnedMembers) {
+            throw new IOException("Content pinned membership capacity exhausted");
+        }
+        var members = new TreeMap<String, Blob>();
+        for (String digest : digests) {
+            var blob = new Blob(digest, regularSize(objects.resolve(digest)));
+            checkBlobLimit(blob);
+            members.put(digest, blob);
+        }
+        var pin = new ReadPin(referenceId, members);
+        pins.add(pin);
+        pinnedMembers += members.size();
+        return pin;
+    }
+
     /** Inspect recorded reachability. Unreferenced blobs can still be needed by unfinished work. */
     public synchronized Accounting inspect() throws IOException {
         requireOpen();
@@ -207,6 +367,9 @@ public final class ContentCatalog implements AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
+        if (!pins.isEmpty()) {
+            throw new IOException("Content catalog has open reader pins");
+        }
         custody.close();
     }
 
