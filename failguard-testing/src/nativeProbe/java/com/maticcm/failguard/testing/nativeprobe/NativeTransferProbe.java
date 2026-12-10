@@ -309,7 +309,7 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
         return new NativeTransferState(world.getHandle(), CHEST_POSITION, gate);
     }
 
-    private static long allocatedBytes() {
+    static long allocatedBytes() {
         var bean = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
         return bean.getCurrentThreadAllocatedBytes();
     }

@@ -1,5 +1,6 @@
 package com.maticcm.failguard.testing.nativeprobe;
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.RouteClosureStore;
@@ -89,6 +90,7 @@ final class DistributedTransferFixture implements Listener {
     private ChestBlockEntity chest;
     private boolean clicked;
     private boolean baselineReady;
+    private boolean capturedDuringTick;
     private LiveOutputHold gate;
 
     DistributedTransferFixture(JavaPlugin plugin, ExecutorService io, boolean standby) {
@@ -251,8 +253,14 @@ final class DistributedTransferFixture implements Listener {
         Channel channel = player.connection.connection.channel;
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             try {
+                long allocationStart = NativeTransferProbe.allocatedBytes();
+                long captureStart = System.nanoTime();
                 DistributedTransferState.verifyCounts(player, chest, deposit);
                 CompoundTag snapshot = capture(player);
+                long captureElapsed = System.nanoTime() - captureStart;
+                long capturedBytes = NativeTransferProbe.allocatedBytes() - allocationStart;
+                capturedDuringTick = true;
+                plugin.getLogger().info("M6_LIVE_CAPTURE nanos=" + captureElapsed + " bytes=" + capturedBytes);
                 channel.eventLoop().execute(() -> {
                     if (gate.size() == 0) {
                         fail(new IllegalStateException("No authoritative output reached the live hold"));
@@ -270,8 +278,17 @@ final class DistributedTransferFixture implements Listener {
         });
     }
 
+    @EventHandler
+    public void captureTickEnded(ServerTickEndEvent event) {
+        if (capturedDuringTick) {
+            capturedDuringTick = false;
+            plugin.getLogger().info("M6_CAPTURE_TICK tick=" + event.getTickNumber() + " millis=" + event.getTickDuration());
+        }
+    }
+
     private void commit(CompoundTag snapshot, long inputNanos, boolean baseline, Channel channel) {
         try {
+            long workerStarted = System.nanoTime();
             var database = database();
             var owners = new OwnershipStore(database);
             var fence = Objects.requireNonNull(owner);
@@ -279,13 +296,16 @@ final class DistributedTransferFixture implements Listener {
             if (!owners.renew(fence, prepareLease)) {
                 throw new IllegalStateException("Primary lost ownership before prepare");
             }
+            long leaseRenewed = System.nanoTime();
             var tls = identity("primary");
             var proofKey = keys("standby-cert").getCertificate("peer").getPublicKey();
+            long identityLoaded = System.nanoTime();
             var payload = new ByteArrayOutputStream();
             NbtIo.writeCompressed(snapshot, payload);
             long parent = rollbackFixture && !baseline ? 1 : 0;
             var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), parent + 1, parent,
                     payload.toByteArray());
+            long payloadEncoded = System.nanoTime();
             try (var socket = (SSLSocket) tls.getSocketFactory().createSocket()) {
                 socket.connect(new InetSocketAddress("127.0.0.1", transportPort), 3000);
                 var parameters = socket.getSSLParameters();
@@ -307,6 +327,7 @@ final class DistributedTransferFixture implements Listener {
                             + gate.size() + " packets=" + gate.packetMix()));
                     return;
                 }
+                long receiptVerified = System.nanoTime();
                 if (!baseline) {
                     plugin.getLogger().info("M6_RECEIPT_VERIFIED");
                     if ("after-prepare".equals(boundary) || rollbackFixture) {
@@ -345,8 +366,15 @@ final class DistributedTransferFixture implements Listener {
                         }
                     });
                 } else {
+                    long committed = System.nanoTime();
+                    plugin.getLogger().info("M6_COMMIT_PHASE_MICROS inputToWorker=" + micros(workerStarted - inputNanos)
+                            + " renew=" + micros(leaseRenewed - workerStarted)
+                            + " loadIdentity=" + micros(identityLoaded - leaseRenewed)
+                            + " encodeNbt=" + micros(payloadEncoded - identityLoaded)
+                            + " prepareAndVerify=" + micros(receiptVerified - payloadEncoded)
+                            + " decision=" + micros(committed - receiptVerified));
                     plugin.getLogger().info("M6_COMMITTED millis="
-                            + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inputNanos));
+                            + TimeUnit.NANOSECONDS.toMillis(committed - inputNanos));
                     switch (boundary) {
                         case "proxy-fence", "proxy-drain", "proxy-prefix" -> requestDrain(database, owners, fence, mutation, channel);
                         default -> { }
@@ -356,6 +384,10 @@ final class DistributedTransferFixture implements Listener {
         } catch (Exception failure) {
             fail(failure);
         }
+    }
+
+    private static long micros(long nanos) {
+        return TimeUnit.NANOSECONDS.toMicros(nanos);
     }
 
     private static void sendTruncatedPrepare(SSLSocket socket, TickMutation mutation) throws java.io.IOException {
@@ -445,7 +477,9 @@ final class DistributedTransferFixture implements Listener {
                             awaitMarker("primary-killed");
                             throw new ReceiptInterrupted();
                         }
+                        long preparing = System.nanoTime();
                         var receipt = target.prepare(mutation);
+                        plugin.getLogger().info("M6_STANDBY_PREPARE_MICROS elapsed=" + micros(System.nanoTime() - preparing));
                         if ("receipt-return-partition".equals(boundary)) {
                             plugin.getLogger().info("M6_STANDBY_DURABLE");
                             awaitMarker("receipt-lane-cut");

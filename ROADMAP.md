@@ -215,7 +215,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | PERF-01 | [x] | Reproducible local journal and codec latency baseline | 1,000 recorded samples and allocation estimate on Windows. [Journal](docs/JOURNAL.md) |
-| PERF-02 | 🧪 | Native capture measurement | Cold and warmed tick-thread capture samples exist. The distributed fixture has single-sample commit and reconnect timings with loopback and injected transport delay. GC and live TPS impact remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| PERF-02 | 🧪 | Native capture measurement | Cold connected samples separate capture allocations, whole tick duration and commit phases under loopback and controlled delay. Warmed detached capture uses a smaller state path. GC and steady-state live TPS impact remain open. [Benchmarks](docs/BENCHMARKS.md) |
 | PERF-03 | [ ] | Off-thread capture pipeline and adaptive backpressure | Preserve immutable boundaries. Adapt bulk work to MSPT, queue bytes, memory, CPU, GC, disk and WAN latency. |
 | PERF-04 | [ ] | Qualified performance objectives | Benchmark nominal 20 TPS and additional capture mean/P99 under 0.5/1 ms; measure recovery and planned transfer targets on representative environments. |
 
