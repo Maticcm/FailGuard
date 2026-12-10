@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **11** partial · **10** experimental · **2** blocked · **46** not implemented
+**14/83** verified requirements · **11** partial · **11** experimental · **2** blocked · **45** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -35,7 +35,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
-| File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
+| File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
@@ -181,7 +181,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
 | HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned local deployment manifests validate direct lineage, exact-byte artifact approvals and deletion tombstones. Abrupt-process publication tests passed. Authoritative checkpoint binding and activation remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) |
-| HASH-03 | [ ] | Merkle indexes | Qualify incremental comparisons against a baseline and implement when workloads justify them. |
+| HASH-03 | 🧪 | Merkle indexes | In-memory Merkle comparison outperformed a linear baseline on nested 100,000-file manifests and regressed on flat manifests. Persistence and workload selection remain open. [Benchmark](docs/SYNCHRONIZATION.md#merkle-comparison) |
 
 ## Incremental synchronization and binary deltas
 

@@ -49,3 +49,27 @@ rmdir "$snapshot_benchmark_dir"
 ```
 
 On Zorin OS 18.2, Temurin 25.0.5.1 and an Intel Core i7-5500U, five warm-cache samples observed 82.98–113.91 MiB/s of verified content, with an 88.55 MiB/s median. Each sample verified the same 128 MiB seeded file after three warmups. CPU time varied from 1.11–1.52 s and allocated bytes were about 12.65 MB per sample. The JVM used a 64 MiB heap and the reader used a 64 KiB buffer per operation. CPU and throughput samples include concurrent development work. Heap occupancy, cold disk throughput and live-server impact remain unmeasured.
+
+## Merkle comparison
+
+The experimental in-memory index derives a BLAKE3 digest for each manifest path and directory. It binds entry type, revision, category, content digest and size to ordered child names and child digests. It compares matching subtrees by digest and reports divergent paths. Incremental updates consume changes validated against a manifest, carry tombstones and reuse immutable nodes. Build from the validated manifest after restart. A persisted index and independent validation of its reload path remain open.
+
+```bash
+./gradlew --no-daemon :failguard-storage:test --warning-mode fail
+merkle_bcprov=$(rg --files --hidden ~/.gradle/caches/modules-2/files-2.1/org.bouncycastle/bcprov-jdk18on/1.87 -g '*.jar' | head -1)
+merkle_junit=$(rg --files --hidden ~/.gradle/caches/modules-2/files-2.1/org.junit.jupiter/junit-jupiter-api/5.13.4 -g '*.jar' | head -1)
+java -Xms128m -Xmx512m -cp "failguard-storage/build/classes/java/main:failguard-storage/build/classes/java/test:$merkle_bcprov:$merkle_junit" com.maticcm.failguard.storage.sync.MerkleBenchmark
+```
+
+On Zorin OS 18.2 with JDK 25 and an i7-5500U, the synthetic probe changed ten distinct entries at each size and compared a prebuilt index against a sorted linear merge. Reported values are medians after two warmup batches, in microseconds per operation.
+
+| Files | Layout | Index build | Incremental update | Indexed comparison | Linear comparison |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,000 | Nested | 6,441.68 | 931.44 | 111.28 | 143.74 |
+| 1,000 | Flat | 4,704.14 | 610.82 | 128.02 | 150.44 |
+| 10,000 | Nested | 18,441.63 | 303.25 | 116.17 | 204.01 |
+| 10,000 | Flat | 22,736.45 | 3,294.14 | 1,080.36 | 206.05 |
+| 100,000 | Nested | 253,466.20 | 349.02 | 141.66 | 3,245.38 |
+| 100,000 | Flat | 297,542.74 | 33,956.53 | 13,411.55 | 3,259.08 |
+
+The nested 100,000-entry comparison was about 23 times faster once both indexes existed. Building an index for each one-off comparison costs more than a linear comparison, and flat layouts lose the subtree benefit. Keep the index experimental while measuring reuse, memory overhead and real manifest shapes.
