@@ -74,7 +74,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure on backend socket loss, signed readiness before read-only recovery, direct-backend refusal and stale-route refusal after proxy restart. Broader fault handling and safe restart recovery remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies closure after socket loss, signed readiness, rejection after a live primary had already verified its release permit, direct-backend refusal and fresh-proxy refusal. Broader fault handling and safe restart recovery remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration

@@ -54,7 +54,7 @@ In the stock Velocity fixture, the proxy owns admission and the frontend channel
 
 The experimental drain keeps writes parked until the signed prepare and MariaDB decision complete and Velocity signs the exact head for delivery on its current frontend route. Paper verifies this release together with live ownership and the absence of closure. Packet writes stay in queue order on the Paper connection's event loop. In a check/use race, independently closing the old frontend prevents those packets from reaching a successor connection. Loss of a partially delivered batch leaves the SQL decision intact. Recovery verifies the committed state before admitting the reconnecting client.
 
-A parked batch can be committed and still be ineligible for delivery. The supervised live route case revokes epoch 1's route, lets the verified standby acquire epoch 2, and then resumes the old primary at the normal drain guard. The already committed batch remains recoverable through the successor. The old connection stays closed.
+A parked batch can lose its release eligibility even after it obtains a valid permit. The live route control pauses after Paper verifies that permit. Velocity revokes epoch 1's frontend and the standby acquires epoch 2. Paper verifies the former permit no longer authorizes delivery and checks that its old backend connection is closed. The already committed batch remains recoverable through the successor.
 
 The authenticated prepare receiver invokes its journal handler only after the complete body passes framing and mutation decoding. The connected fixture tests both an authenticated frame with a truncated body and a valid request parked before the journal handler appends. Neither leaves a pending gameplay record or authorizes admission.
 

@@ -177,7 +177,7 @@ public final class ProxyRouteFixture {
                 revoke();
             }
             if (!revoked || failed) {
-                if (!failed && acceptsClosedFrontend && !releaseGranted) {
+                if (!failed && !releaseGranted) {
                     authorizeRelease();
                 }
                 return;

@@ -10,7 +10,7 @@ See the [public roadmap](../ROADMAP.md) for product requirements, evidence and g
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Signed release, readiness, socket-loss closure and loss of the durability receipt verified in the connected fixture | Bound all gameplay input and effects, verify proxy partitions and safe proxy restart recovery, qualify actual production JARs |
+| M6 First protected operation | M2–M5 | Signed release, stale-permit revocation, readiness, socket-loss closure and loss of the durability receipt verified in the connected fixture | Bound all gameplay input and effects, verify proxy partitions and safe proxy restart recovery, qualify actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
 | M8 Files/world baseline | M6 | Planned | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |

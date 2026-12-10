@@ -366,16 +366,6 @@ final class DistributedTransferFixture implements Listener {
                               TickMutation mutation, Channel channel) throws Exception {
         var permits = new RouteReleaseStore(database, UUID.fromString(proxySession),
                 keys("proxy-cert").getCertificate("peer").getPublicKey());
-        boolean revoked = "proxy-fence".equals(boundary);
-        if (revoked) {
-            awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
-            var current = owners.current(stream).orElseThrow();
-            if (current.epoch() <= fence.epoch() || permits.allows(fence, mutation)) {
-                throw new IllegalStateException("Former owner was not fenced from the revoked route");
-            }
-            channel.eventLoop().execute(() -> verifyRevokedDrain(channel, fence.epoch(), current.epoch()));
-            return;
-        }
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!permits.allows(fence, mutation)) {
             if (System.nanoTime() >= deadline || !channel.isActive()) {
@@ -384,6 +374,17 @@ final class DistributedTransferFixture implements Listener {
             Thread.sleep(25);
         }
         plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
+        if ("proxy-fence".equals(boundary)) {
+            // Pause at the check/use boundary with the real release permit already verified.
+            plugin.getLogger().info("M6_PRIMARY_HELD_AFTER_AUTHORIZATION");
+            awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
+            var current = owners.current(stream).orElseThrow();
+            if (current.epoch() <= fence.epoch() || permits.allows(fence, mutation)) {
+                throw new IllegalStateException("Former owner was not fenced from the revoked route");
+            }
+            channel.eventLoop().execute(() -> verifyRevokedDrain(channel, fence.epoch(), current.epoch()));
+            return;
+        }
         boolean prefix = "proxy-prefix".equals(boundary);
         channel.eventLoop().execute(() -> {
             try {

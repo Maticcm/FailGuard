@@ -322,8 +322,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 stdout=output, stderr=subprocess.STDOUT) as primary_client:
             try:
                 wait_for_start(primary, primary_log, "M6_COMMITTED")
+                wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
                 if drain:
-                    wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
                     if mode == "prefix":
                         wait_for_start(primary, primary_log, "M6_PRIMARY_PREFIX")
                         wait_for_log(primary_client, client_log, "Committed prefix received:")
@@ -340,6 +340,9 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     primary.wait(timeout=15)
                     wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_TRANSPORT_LOST")
                 else:
+                    wait_for_start(primary, primary_log, "M6_PRIMARY_HELD_AFTER_AUTHORIZATION")
+                    if primary_client.poll() is not None:
+                        raise RuntimeError(f"Client disconnected before an already authorized drain was held. See {client_log}")
                     (case / "revoke-proxy-route").touch(exist_ok=False)
                 wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_REVOKED")
                 if primary_client.wait(timeout=10) != 0:
