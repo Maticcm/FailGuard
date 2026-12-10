@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **12** partial · **10** experimental · **2** blocked · **45** not implemented
+**14/83** verified requirements · **13** partial · **10** experimental · **2** blocked · **44** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -36,7 +36,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
-| Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
@@ -187,7 +187,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| DELTA-01 | [ ] | Bounded resumable chunk and file transfer | Resume from verified offsets, reject conflicts, quarantine bad data and preserve revision tombstones. |
+| DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | Local chunk reception and whole-file reconstruction passed forced process-death tests. Authenticated transport, quotas, quarantining and revision integration remain open. [Chunk transfer](docs/CHUNK_TRANSFER.md) |
 | DELTA-02 | [ ] | Binary delta evaluation and fallback | Benchmark logical records, fixed chunks and delta schemes. Preserve full-extent fallback. |
 
 ## Compression, deduplication and bandwidth optimization
