@@ -318,9 +318,13 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                        boundary, properties):
     primary, primary_log, primary_port = primary_runtime
     standby, standby_log, standby_port = standby_runtime
-    mode = {"proxy-fence": "hold", "proxy-drain": "drain", "proxy-prefix": "prefix"}[boundary]
-    drain = mode != "hold"
-    with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, drain, properties) as (
+    mode = {"proxy-fence": "hold", "proxy-drain": "drain", "proxy-prefix": "prefix",
+            "proxy-rollback": "proxy-held", "proxy-ambiguous": "proxy-held"}[boundary]
+    live_revocation = boundary == "proxy-fence"
+    rollback = boundary == "proxy-rollback"
+    before_release = mode == "proxy-held"
+    with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret,
+                         not live_revocation, properties) as (
             proxy, proxy_log, port):
         item = case / "wire-item.dat"
         client_log = case / "primary-client.log"
@@ -328,10 +332,19 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 client_command(client, port, direction, mode, item),
                 stdout=output, stderr=subprocess.STDOUT) as primary_client:
             try:
-                wait_for_start(primary, primary_log, "M6_COMMITTED")
                 wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered")
-                wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
-                if drain:
+                if before_release:
+                    if rollback:
+                        wait_for_start(primary, primary_log, "M6_BASELINE_COMMITTED")
+                    marker = "M6_RECEIPT_VERIFIED" if rollback else "M6_SQL_REPLY_HELD"
+                    wait_for_start(primary, primary_log, marker)
+                    if primary_client.poll() is not None:
+                        raise RuntimeError(f"Client disconnected while the transaction's effects were held. See {client_log}")
+                    (case / "kill-held-primary").touch(exist_ok=False)
+                else:
+                    wait_for_start(primary, primary_log, "M6_COMMITTED")
+                    wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
+                if not live_revocation and not before_release:
                     if mode == "prefix":
                         wait_for_start(primary, primary_log, "M6_PRIMARY_PREFIX")
                         wait_for_log(primary_client, client_log, "Committed prefix received:")
@@ -343,6 +356,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     first_effect = read_time_marker(client_log, "First committed effect")
                     if first_effect < verified:
                         raise RuntimeError(f"Client observed an effect before the signed permit was verified. See {client_log}")
+                if not live_revocation:
                     killed = time.monotonic()
                     primary.kill()
                     primary.wait(timeout=15)
@@ -360,7 +374,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     primary_client.kill()
                     primary_client.wait(timeout=10)
         revoked = time.monotonic()
-        if not drain:
+        if live_revocation:
             run(client_command(client, primary_port, direction, "denied-direct"),
                 case, 35, case / "direct-primary-client.log")
             wait_for_start(standby, standby_log, "M6_STAGED_ADMISSION_CLOSED")
@@ -369,23 +383,25 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             wait_for_log(proxy, proxy_log, "M6_PROXY_READINESS_DENIED")
             (case / "resume-readiness").touch(exist_ok=False)
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
-        if not drain:
+        if live_revocation:
             (case / "retry-stale-drain").touch(exist_ok=False)
             wait_for_start(primary, primary_log, "M6_REVOKED_DRAIN_REJECTED oldEpoch=1 currentEpoch=2")
         wait_for_log(proxy, proxy_log, "M6_PROXY_STANDBY_ROUTE")
-        run(client_command(client, port, direction, "recover", item), case, 35, case / "standby-client.log")
+        recovery_mode = "recover-baseline" if rollback else "recover"
+        run(client_command(client, port, direction, recovery_mode, item), case, 35, case / "standby-client.log")
         wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
         wait_for_start(standby, standby_log, "M6_CLIENT_CLICK_REJECTED scope=closed")
-        if not drain and primary.poll() is not None:
+        if live_revocation and primary.poll() is not None:
             raise RuntimeError("The old Paper process must stay alive through the proxy-fenced reconnect")
-        phase = {"hold": "route revocation", "drain": "post-drain crash", "prefix": "mid-drain crash"}[mode]
-        elapsed = time.monotonic() - (killed if drain else revoked)
+        phase = {"hold": "route revocation", "drain": "post-drain crash", "prefix": "mid-drain crash",
+                 "proxy-held": "crash before packet release"}[mode]
+        elapsed = time.monotonic() - (revoked if live_revocation else killed)
         print(f"{direction} proxy fence: independently checked in {elapsed:.2f}s after {phase}", flush=True)
-        if not drain:
+        if live_revocation:
             proxy.kill()
             proxy.wait(timeout=15)
 
-    if not drain:
+    if live_revocation:
         restart_properties = tuple(p for p in properties if not p.startswith("-Dfailguard.fixture.proxySession="))
         restart_properties += (f"-Dfailguard.fixture.proxySession={uuid.uuid4()}",)
         with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, False,
@@ -432,6 +448,8 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "proxy-fence": "M6_COMMITTED",
         "proxy-drain": "M6_COMMITTED",
         "proxy-prefix": "M6_COMMITTED",
+        "proxy-rollback": "M6_RECEIPT_VERIFIED",
+        "proxy-ambiguous": "M6_SQL_REPLY_HELD",
     }[boundary]
     response_cut = case / "receipt-lane-cut" if boundary == "receipt-return-partition" else None
     with delayed_transport(transport_port, delay_ms, response_cut) as primary_transport, launch_paper(
@@ -506,6 +524,7 @@ def main():
     parser.add_argument("--fetch", action="store_true", help="test boot logs and the shipped diagnostics command")
     parser.add_argument("--proxy-fence", action="store_true", help="test live route revocation with stock Velocity")
     parser.add_argument("--proxy-drain", action="store_true", help="also crash during and after client-verified delivery")
+    parser.add_argument("--proxy-decisions", action="store_true", help="run crashes before commit and after an ambiguous commit")
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
@@ -521,6 +540,8 @@ def main():
         parser.error("--proxy-fence requires --distributed and selects its own case")
     if args.proxy_drain and not args.proxy_fence:
         parser.error("--proxy-drain requires --proxy-fence")
+    if args.proxy_decisions and (not args.proxy_fence or args.proxy_drain):
+        parser.error("--proxy-decisions requires --proxy-fence and selects its own case")
     if not 0 <= args.transport_delay_ms <= 200:
         parser.error("--transport-delay-ms must be between 0 and 200")
     if args.benchmark:
@@ -563,6 +584,8 @@ def main():
     for direction in args.direction or ("withdrawal", "deposit"):
         if args.proxy_fence:
             proxy_cases = ("proxy-fence", "proxy-drain", "proxy-prefix") if args.proxy_drain else ("proxy-fence",)
+            if args.proxy_decisions:
+                proxy_cases = ("proxy-rollback", "proxy-ambiguous")
             for boundary in proxy_cases:
                 distributed_case(root, java, paper, runtime, client, direction, boundary, args.transport_delay_ms,
                                  velocity=velocity)

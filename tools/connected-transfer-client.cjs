@@ -6,8 +6,10 @@ const v8 = require('node:v8')
 const protocol = require(path.resolve(moduleDirectory))
 const deposit = direction === 'deposit'
 const drains = mode === 'drain' || mode === 'prefix'
-const primaryFixture = mode === 'hold' || drains
+const holding = mode === 'hold' || mode === 'proxy-held'
+const primaryFixture = holding || drains
 const prefixKill = mode === 'prefix' ? path.join(path.dirname(itemPath), 'kill-after-prefix') : undefined
+const heldKill = mode === 'proxy-held' ? path.join(path.dirname(itemPath), 'kill-held-primary') : undefined
 const recovering = mode === 'recover' || mode === 'recover-baseline'
 const expectedDeposit = mode === 'recover-baseline' ? !deposit : deposit
 const expectedDenial = {
@@ -53,7 +55,8 @@ function fail (error) {
 
 function confirmKilledPrimary () {
   const expectedPrefix = prefixKill && fs.existsSync(prefixKill) && wireOrder.length === 1
-  if ((mode !== 'hold' && !expectedPrefix) || !clicked || failed) return false
+  const expectedHold = holding && (!heldKill || fs.existsSync(heldKill))
+  if ((!expectedHold && !expectedPrefix) || !clicked || failed) return false
   if (!passed) {
     passed = true
     clearTimeout(deadline)
@@ -63,7 +66,7 @@ function confirmKilledPrimary () {
 }
 
 function gated () {
-  return clicked && mode === 'hold'
+  return clicked && holding
 }
 
 function confirmClosedAdmission () {
@@ -100,7 +103,7 @@ client.on('end', reason => {
     console.log('Admission rejected: ' + expectedDenial)
   }
   if (reason === 'socketClosed') confirmClosedAdmission()
-  if (reason === 'socketClosed' || mode === 'prefix') confirmKilledPrimary()
+  if (reason === 'socketClosed' || mode === 'prefix' || heldKill) confirmKilledPrimary()
   if (!passed) fail(new Error('Connection ended before transfer: ' + reason))
 })
 client.on('position', packet => {

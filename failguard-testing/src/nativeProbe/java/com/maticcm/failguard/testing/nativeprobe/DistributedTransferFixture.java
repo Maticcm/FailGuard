@@ -82,7 +82,8 @@ final class DistributedTransferFixture implements Listener {
     private final Path playerData;
     private final Path playerAdvancements;
     private final String boundary = System.getProperty("failguard.fixture.boundary");
-    private final boolean rollbackFixture = "baseline-rollback".equals(boundary);
+    private final boolean rollbackFixture = "baseline-rollback".equals(boundary) || "proxy-rollback".equals(boundary);
+    private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary) || "proxy-ambiguous".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
@@ -339,7 +340,7 @@ final class DistributedTransferFixture implements Listener {
                         return;
                     }
                 }
-                var commits = new CommitStore("ambiguous-commit".equals(boundary)
+                var commits = new CommitStore(ambiguousCommit
                         ? stopBeforeCommitReturns(database) : database, proofKey);
                 if ("stale-owner".equals(boundary)) {
                     awaitMarker("replacement-elected");

@@ -107,7 +107,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | COMMIT-01 | [x] | Standalone authenticated prepare and MariaDB marker | Nine real MariaDB tests passed with the buffered v1 exchange, including mutual TLS, forced prepare, receipt verification, ambiguous COMMIT readback and replay. [Database evidence](docs/DATABASE_OWNERSHIP.md) |
-| COMMIT-02 | 🧪 | Complete distributed gameplay commit | Stock Velocity signs the exact committed operation for release, and Paper verifies it before drain. The fixture also enforces signed closure and readiness for recovery. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| COMMIT-02 | 🧪 | Complete distributed gameplay commit | Stock Velocity signs the exact committed operation for release, and Paper verifies it before drain. Pre-release crashes through the proxy verify both rollback to the starting checkpoint and recovery of a committed decision with a lost SQL reply. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | COMMIT-03 | 🟡 | Checkpoint reconciliation and receipt key lifecycle | Detached recovery verifies the journal against the SQL head and resolves older prepares. Plugin application, pinned snapshots and peer-key rotation remain open. [Evidence](docs/CONSISTENCY_MODEL.md) |
 
 ## MariaDB integration and ownership fencing

@@ -5,6 +5,7 @@ param(
     [switch]$AcceptMinecraftEula,
     [switch]$ProxyFence,
     [switch]$ProxyDrain,
+    [switch]$ProxyDecisions,
     [string[]]$Boundary,
     [string[]]$Direction,
     [int]$TransportDelayMs
@@ -60,6 +61,7 @@ try {
         $options = @('--transport-delay-ms', $TransportDelayMs)
         if ($ProxyFence) { $options += @('--proxy-fence', '--velocity-jar', (Join-Path $root '.local/velocity.jar')) }
         if ($ProxyDrain) { $options += '--proxy-drain' }
+        if ($ProxyDecisions) { $options += '--proxy-decisions' }
         foreach ($transfer in $Direction) { $options += @('--direction', $transfer) }
         foreach ($stage in $Boundary) { $options += @('--boundary', $stage) }
         & python (Join-Path $root 'tools/paper-integration.py') --accept-minecraft-eula --distributed --paper-jar (Join-Path $root '.local/paper.jar') @options
