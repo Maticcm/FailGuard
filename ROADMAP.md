@@ -195,7 +195,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | BAND-01 | [ ] | Negotiated compression | Benchmark Zstandard and qualify platform fallback, limits and corruption handling. |
-| BAND-02 | 🟡 | Deduplication and stream credit | The detached pipeline verified duplicate artifact reuse from a retained catalog with zero download budget. Fair stream credit, quotas and priority reservation for mandatory traffic remain open. [Retained content](docs/OFFLINE_PIPELINE.md#retained-content-reuse) |
+| BAND-02 | 🟡 | Deduplication and stream credit | The detached pipeline verified retained duplicate-content reuse with zero download budget on native Linux and Windows. Fair stream credit, quotas and priority reservation for mandatory traffic remain open. [Retained content](docs/OFFLINE_PIPELINE.md#retained-content-reuse) |
 
 ## Intelligent chunk prioritization and predictive caching
 
