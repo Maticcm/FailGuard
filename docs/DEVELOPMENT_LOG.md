@@ -2,6 +2,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 measured fixed and rolling deltas against two stopped stock Paper Anvil/NBT revisions. For the region, 512-byte deltas used roughly 131 kB; full JDK zlib output used about 79 kB. Both 4 KiB planners chose full transfer. Every reconstruction matched the independent target bytes. [Native delta measurement](FIXED_BLOCK_DELTAS.md#native-paper-block-change-sample)
+
 - AGENT-02 added bounded portable inventory and conservative classification under FILES-01. The Zorin OS baseline `./gradlew --no-daemon test` passed at `efa636b`. `./gradlew --no-daemon :failguard-storage:test` passed after adding category, exclusion, world datapack, portable name, collision, symlink and scan limit tests. Exact-byte approval and deployment integration remain open. [Synchronization foundations](SYNCHRONIZATION.md)
 - Added standalone streaming BLAKE3 observation for private snapshots. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked known vectors, buffer boundaries, limits and interruption. A real same-size rewrite between reads, with the original modification time restored, was rejected. Bounded worker integration and manifests remain open.
 

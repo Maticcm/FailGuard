@@ -188,7 +188,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | Local chunk reception and whole-file reconstruction passed forced process-death tests. Authenticated transport, quotas, quarantining and revision integration remain open. [Chunk transfer](docs/CHUNK_TRANSFER.md) |
-| DELTA-02 | 🧪 | Binary delta evaluation and fallback | Fixed and rolling deltas measured synthetic aligned, shifted and gzip workloads with whole-extent fallback. Native-record and content-defined comparisons remain open. [Fixed-block experiment](docs/FIXED_BLOCK_DELTAS.md) |
+| DELTA-02 | 🧪 | Binary delta evaluation and fallback | Fixed and rolling deltas measured seeded cases and two offline Paper Anvil/NBT revisions. Full compressed transfer beat the uncompressed deltas in the native sample. Native-record and content-defined comparisons remain open. [Fixed-block experiment](docs/FIXED_BLOCK_DELTAS.md) |
 
 ## Compression, deduplication and bandwidth optimization
 
