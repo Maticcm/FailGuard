@@ -8,12 +8,14 @@ import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import io.netty.channel.Channel;
@@ -53,6 +55,7 @@ public final class ProxyRouteFixture {
     private final boolean acceptsClosedFrontend = Boolean.getBoolean("failguard.fixture.crashAfterDrain");
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean watchHealth = "proxy-stall".equals(boundary) || "proxy-process-stall".equals(boundary);
+    private final boolean watchLink = "proxy-link-partition".equals(boundary);
     private final boolean restartRecovery = "proxy-restart".equals(boundary);
     private OwnershipStore ownership;
     private RouteClosureStore closures;
@@ -64,6 +67,7 @@ public final class ProxyRouteFixture {
     private String route;
     private Channel admitted;
     private MinecraftConnection watchedPrimary;
+    private BackendRouteHeartbeat routeHeartbeat;
     private boolean revoked;
     private final AtomicBoolean polling = new AtomicBoolean();
     private volatile boolean failed;
@@ -100,6 +104,9 @@ public final class ProxyRouteFixture {
             ownership = new OwnershipStore(database);
             if (watchHealth) {
                 health = new SimulationHealthStore(database);
+            }
+            if (watchLink) {
+                proxy.getChannelRegistrar().register(MinecraftChannelIdentifier.from(BackendRouteHeartbeat.CHANNEL));
             }
             closures = new RouteClosureStore(database, proxySession, proxyKey);
             permits = new RouteReleaseStore(database, proxySession, proxyKey);
@@ -225,7 +232,23 @@ public final class ProxyRouteFixture {
                     context.fireExceptionCaught(cause);
                 }
             });
+            if (watchLink) {
+                var heartbeat = new BackendRouteHeartbeat(logger);
+                pipeline.addBefore(pipeline.context(connection).name(), "failguard-fixture-route-heartbeat", heartbeat);
+                synchronized (this) {
+                    if (admitted == frontend && watchedPrimary == connection) {
+                        routeHeartbeat = heartbeat;
+                    }
+                }
+            }
         });
+    }
+
+    @Subscribe
+    public void reserveHeartbeatChannel(PluginMessageEvent event) {
+        if (watchLink && BackendRouteHeartbeat.CHANNEL.equals(event.getIdentifier().getId())) {
+            event.setResult(PluginMessageEvent.ForwardResult.handled());
+        }
     }
 
     private synchronized void primaryTransportLost(Channel frontend, MinecraftConnection backend) {
@@ -263,7 +286,8 @@ public final class ProxyRouteFixture {
             return;
         }
         try {
-            if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route")) || backendStalled()) {
+            if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))
+                    || backendStalled() || backendLinkTimedOut()) {
                 revoke();
             }
             if (!revoked || failed) {
@@ -296,6 +320,15 @@ public final class ProxyRouteFixture {
         } finally {
             polling.set(false);
         }
+    }
+
+    private synchronized boolean backendLinkTimedOut() {
+        if (!"primary".equals(route) || admitted == null || !admitted.isActive() || watchedPrimary == null
+                || !watchedPrimary.getChannel().isActive() || routeHeartbeat == null || !routeHeartbeat.timedOut()) {
+            return false;
+        }
+        logger.info("M6_PROXY_PRIMARY_LINK_TIMED_OUT");
+        return true;
     }
 
     private boolean backendStalled() throws SQLException {
@@ -335,7 +368,9 @@ public final class ProxyRouteFixture {
     private void authorizeRelease() throws SQLException {
         Channel frontend;
         synchronized (this) {
-            frontend = "primary".equals(route) && watchedPrimary != null && !primaryTransportLost ? admitted : null;
+            boolean liveLink = !watchLink || (routeHeartbeat != null && routeHeartbeat.verified());
+            frontend = "primary".equals(route) && watchedPrimary != null && !primaryTransportLost && liveLink
+                    ? admitted : null;
         }
         if (frontend == null || !frontend.isActive()) {
             return;

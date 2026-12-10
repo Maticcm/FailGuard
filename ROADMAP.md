@@ -56,8 +56,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48615496254) passed all six jobs, including both staged proxy restarts. Local stock-server tests also covered staged data alteration and whole-JVM suspension before release. [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: Proxy partitions, restart during active service, broader state coverage and protected writes after reconnect remain open.
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48617110810) passed all seven jobs, including refusal of altered staged checkpoints. Local stock-server tests verified read-only recovery after whole-JVM suspension and one-way cuts on the backend socket. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: Database outage recovery, broader network faults, restart during active service, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after abrupt backend loss, a stale simulation with a live process, or a suspended JVM with an open backend route. Signed readiness gates read-only reconnect, including after same-host restart during staging. Partitions, broader fault boundaries, persisted recovery transitions and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after abrupt backend loss, a stalled simulation, a suspended JVM or one-way loss on the active backend socket. Signed readiness gates read-only reconnect, including after same-host restart during staging. Database outages, broader partitions, persisted recovery transitions and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 
