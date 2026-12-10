@@ -26,3 +26,26 @@ On Zorin OS 18.2 with Temurin 25.0.5.1, the baseline `./gradlew --no-daemon test
 The blocking file observer uses the existing Bouncy Castle BLAKE3 dependency and a 64 KiB buffer. It requires a regular file beneath a private snapshot root, enforces the caller's file-size bound, compares two independent reads, checks file identity and metadata around the operation, and honors interruption. The caller must control directory entries and snapshot writers throughout the read. These checks detect changes and corruption under that contract. A digest represents observed content and still requires comparison with the expected deployment or recovery artifact.
 
 `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checks the empty and `abc` vectors, a file spanning three full buffers, length and size limits and interruption. A deterministic test rewrites a real open file between passes, restores its original modification time and confirms rejection at the original size. The checks use synthetic files. [Published BLAKE3 vectors](https://llvm.googlesource.com/llvm-project/+/refs/tags/llvmorg-16.0.0/llvm/unittests/Support/BLAKE3Test.cpp)
+
+## Local deployment manifests
+
+Version 1 uses canonical big-endian binary encoding. The header includes `FGDM`, the version, source/deployment UUIDs, generation, creation time supplied by the caller, a parent digest for generations after one, and the number of entries. Entries are strictly sorted by portable relative path using its original case. An entry records its revision and an explicit live or tombstone tag. Live entries record the deployment category, 32-byte BLAKE3 digest and length. Strings are length-prefixed ASCII. Read limits are 200,000 entries and 32 MiB. The digest of the complete encoding is the manifest ID.
+
+A new generation is built from complete reviewed membership. Each changed entry receives the new generation number as its revision. Unchanged entries and existing tombstones retain their revisions. Omitted live entries become tombstones and can be superseded only by new membership in a validated successor. Validation compares a candidate directly with its caller-supplied trusted parent and checks for dropped entries, stale revisions and source/deployment mismatch. File paths and their directory prefixes must agree on case, with distinct identities for each portable key. The local format is scoped to one deployment source. Source handoff, format negotiation and authoritative checkpoint binding remain external integration work.
+
+Exact-byte approval matches an allowed offline staging path to its reviewed digest. The local manifest catalog stores immutable objects by digest in a validated private directory. It forces a temporary file before same-directory atomic publication, verifies published bytes on load and leaves unfinished temporary files invisible to readers. A caller supplies the trusted ID. The catalog allocates no authoritative head, and it has no authority to activate a deployment or reclaim pending files. Process-crash evidence covers publication. Power-loss durability, directory synchronization, cleanup and native Windows qualification remain open.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified deterministic encodings, corruption and truncation rejection, directory aliases, direct lineage and tombstones, exact-byte approval, and concurrent publication of the same manifest. A test supervisor forcibly terminated two child JVMs after file force and before publication, and after publication. The restart oracle found the forced temporary file without a published manifest at the first boundary, then successfully retried. At the second boundary it independently loaded and compared the published bytes.
+
+## Snapshot hashing benchmark
+
+After the storage test build, run the manual Java probe against an empty scratch directory.
+
+```bash
+snapshot_benchmark_dir=$(mktemp -d)
+snapshot_bouncycastle_jar=$(rg --files --hidden ~/.gradle/caches/modules-2/files-2.1/org.bouncycastle/bcprov-jdk18on/1.87 -g '*.jar' | head -1)
+java -Xms64m -Xmx64m -cp "failguard-storage/build/classes/java/main:failguard-storage/build/classes/java/test:$snapshot_bouncycastle_jar" com.maticcm.failguard.storage.sync.SnapshotHashBenchmark "$snapshot_benchmark_dir"
+rmdir "$snapshot_benchmark_dir"
+```
+
+On Zorin OS 18.2, Temurin 25.0.5.1 and an Intel Core i7-5500U, five warm-cache samples observed 82.98–113.91 MiB/s of verified content, with an 88.55 MiB/s median. Each sample verified the same 128 MiB seeded file after three warmups. CPU time varied from 1.11–1.52 s and allocated bytes were about 12.65 MB per sample. The JVM used a 64 MiB heap and the reader used a 64 KiB buffer per operation. CPU and throughput samples include concurrent development work. Heap occupancy, cold disk throughput and live-server impact remain unmeasured.
