@@ -28,3 +28,5 @@ M2 evidence: the bounded connected transaction captures native progression and h
 M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for signed route closure, staged recovery, client evidence and the open fault envelope.
 
 M6 performance evidence includes phase-separated connected transactions over loopback and controlled delay. See [benchmarks](BENCHMARKS.md) for the cold measurements and the remaining workload qualification.
+
+Branch CI allows an active fault matrix to finish while a newer commit is queued. See the [CI test strategy](TESTING.md) for the queue limit and command coverage.
