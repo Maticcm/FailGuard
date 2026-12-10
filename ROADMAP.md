@@ -187,7 +187,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | Local chunk reception and whole-file reconstruction passed forced process-death tests. Authenticated transport, quotas, quarantining and revision integration remain open. [Chunk transfer](docs/CHUNK_TRANSFER.md) |
+| DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | Local chunk reception passed process-death tests and rejects a second process after a duplicate same-JVM open. Authenticated transport, quotas, quarantining and revision integration remain open. [Chunk transfer](docs/CHUNK_TRANSFER.md) |
 | DELTA-02 | [ ] | Binary delta evaluation and fallback | Benchmark logical records, fixed chunks and delta schemes. Preserve full-extent fallback. |
 
 ## Compression, deduplication and bandwidth optimization

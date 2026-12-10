@@ -1,14 +1,13 @@
 package com.maticcm.failguard.storage.transfer;
 
 import com.maticcm.failguard.storage.MutationCodec;
+import com.maticcm.failguard.storage.fs.LocalCustody;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -64,14 +63,12 @@ public final class ChunkTransfer implements AutoCloseable {
 
     private final Path directory;
     private final Plan plan;
-    private final FileChannel lockChannel;
-    private final FileLock lock;
+    private final LocalCustody custody;
 
-    private ChunkTransfer(Path directory, Plan plan, FileChannel lockChannel, FileLock lock) {
+    private ChunkTransfer(Path directory, Plan plan, LocalCustody custody) {
         this.directory = directory;
         this.plan = plan;
-        this.lockChannel = lockChannel;
-        this.lock = lock;
+        this.custody = custody;
     }
 
     public static ChunkTransfer open(Path root, Plan plan, long maxTransferBytes) throws IOException {
@@ -87,25 +84,7 @@ public final class ChunkTransfer implements AutoCloseable {
             // Validate the existing object before opening its lock.
         }
         validateDirectory(directory);
-        Path lockFile = directory.resolve("transfer.lock");
-        if (Files.exists(lockFile, LinkOption.NOFOLLOW_LINKS)) {
-            validateFile(lockFile, 0);
-        }
-        FileChannel channel = FileChannel.open(lockFile, StandardOpenOption.CREATE,
-                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-        try {
-            FileLock lock = channel.tryLock();
-            if (lock == null) {
-                throw new IOException("Transfer already has a local writer");
-            }
-            return new ChunkTransfer(directory, plan, channel, lock);
-        } catch (OverlappingFileLockException conflicting) {
-            channel.close();
-            throw new IOException("Transfer already has a local writer");
-        } catch (IOException | RuntimeException failure) {
-            channel.close();
-            throw failure;
-        }
+        return new ChunkTransfer(directory, plan, LocalCustody.acquire(directory.resolve("transfer.lock")));
     }
 
     public synchronized Receipt accept(int index, byte[] payload) throws IOException {
@@ -173,17 +152,11 @@ public final class ChunkTransfer implements AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
-        try {
-            if (lock.isValid()) {
-                lock.release();
-            }
-        } finally {
-            lockChannel.close();
-        }
+        custody.close();
     }
 
     private void requireOpen() throws IOException {
-        if (!lock.isValid()) {
+        if (!custody.isValid()) {
             throw new IOException("Transfer is closed");
         }
         validateDirectory(directory);
