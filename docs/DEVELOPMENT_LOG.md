@@ -7,7 +7,7 @@
 
 - AGENT-02 added Paper 26.3 player-layout classification for `players/data`, with regression coverage for data, advancements and statistics in the same snapshot policy. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
 - AGENT-02 added canonical v1 deployment manifests, direct lineage and durable-file publication through a local catalog. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified distinct deployment lineage, retained tombstones, exact-byte approval, corruption and same-ID concurrent publication. Two worker JVMs were forcibly killed on opposite sides of atomic publication, and load or retry followed the expected boundary. The five-sample 128 MiB hashing probe observed an 88.55 MiB/s median. [Synchronization evidence](SYNCHRONIZATION.md#local-deployment-manifests)
-- AGENT-02 added native FILES-01 qualification with strict exact-byte checks, Linux symlinks, Windows junctions and a pinned Paper directory oracle. The targeted Linux suite passed its local filesystem tests. Hosted platform evidence is pending.
+- AGENT-02 added native FILES-01 qualification with strict exact-byte checks, Linux symlinks, Windows junctions and a pinned Paper directory oracle. Hosted run `48630164472` passed all applicable controls on Linux and Windows at `6b58dbd`. The same Linux controls passed in a forced local rerun using the generated Paper directory. The closure gate remains a rerun after manifest integration.
 
 ## 2026-12-09
 

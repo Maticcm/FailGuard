@@ -46,9 +46,9 @@ jobs:
           if ($runs.Count -ne 1) { throw 'Expected one pinned Paper fixture.' }
           $env:FAILGUARD_TEST_PAPER_ROOT = Join-Path $runs[0].FullName 'withdrawal'
           if ($IsWindows) {
-            .\gradlew.bat --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --warning-mode fail
+            .\gradlew.bat --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --rerun-tasks --warning-mode fail
           } else {
-            ./gradlew --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --warning-mode fail
+            ./gradlew --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --rerun-tasks --warning-mode fail
           }
       - name: Upload qualification evidence
         if: always()

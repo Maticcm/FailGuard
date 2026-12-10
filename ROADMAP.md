@@ -171,7 +171,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FILES-01 | 🟡 | File inventory and deployment policy | Hosted Linux native Paper, link and exact-byte controls passed. Windows Paper classification passed and NTFS junction and exact-byte controls are being rerun with canonical fixture roots. [Native file-policy qualification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) |
+| FILES-01 | 🟡 | File inventory and deployment policy | Hosted Linux and Windows verified stopped stock Paper classification, exact-byte controls, separate roots, Linux symlinks and Windows NTFS junction rejection. The post-manifest integration check remains open. [Native file-policy qualification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) |
 | FILES-02 | [ ] | Staged install, deletions and revision control | Validate destinations, allowlists, manifests, restarts, licensing and rollback. Prevent stale resurrection. |
 | FILES-03 | [ ] | Stable updates and reconciliation | Track revisions/watch signals and reconcile deletion, restart, exceptions and unsupported artifacts. |
 
