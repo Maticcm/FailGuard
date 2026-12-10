@@ -76,7 +76,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. It refuses admission when staged advancement or player data changes. Restarts during active service and the broader fault envelope remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. It refuses altered staged player data and rejects frontend traffic on the internal backend health channel. Active-service restart and broader coverage remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration

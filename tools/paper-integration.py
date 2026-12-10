@@ -329,7 +329,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
     primary, primary_log, primary_port = primary_runtime
     standby, standby_log, standby_port = standby_runtime
     mode = {"proxy-fence": "hold", "proxy-stall": "hold", "proxy-process-stall": "hold",
-            "proxy-link-partition": "hold", "proxy-drain": "drain", "proxy-prefix": "prefix",
+            "proxy-link-partition": "link-hold", "proxy-drain": "drain", "proxy-prefix": "prefix",
             "proxy-rollback": "proxy-held", "proxy-ambiguous": "proxy-held", "proxy-restart": "proxy-held"}[boundary]
     live_revocation = boundary == "proxy-fence"
     simulation_stall = boundary == "proxy-stall"
@@ -391,7 +391,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     if primary_client.poll() is not None:
                         raise RuntimeError(f"Client disconnected before an already authorized drain was held. See {client_log}")
                     if link_cut is not None:
-                        wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_HEARTBEAT_VERIFIED")
+                        wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_HEARTBEAT_VERIFIED", "M6_PROXY_CLIENT_HEARTBEAT_REJECTED")
                         stalled = time.monotonic()
                         link_cut.touch(exist_ok=False)
                         wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_LINK_TIMED_OUT")
@@ -446,16 +446,17 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         wait_for_start(standby, standby_log, "M6_CLIENT_CLICK_REJECTED scope=closed")
         if live_primary and primary.poll() is not None:
             raise RuntimeError("The old Paper process must stay alive through the proxy-fenced reconnect")
-        phase = {"hold": "route revocation", "drain": "post-drain crash", "prefix": "mid-drain crash",
-                 "proxy-held": "crash before packet release"}[mode]
         if link_cut is not None:
             phase = f"cutting the {'Paper-to-proxy' if direction == 'withdrawal' else 'proxy-to-Paper'} lane"
-            elapsed = time.monotonic() - stalled
+            started = stalled
         elif simulation_stall or process_stall:
             phase = "suspending the primary JVM" if process_stall else "observed simulation stall"
-            elapsed = time.monotonic() - stalled
+            started = stalled
         else:
-            elapsed = time.monotonic() - (revoked if live_revocation else killed)
+            phase = {"hold": "route revocation", "drain": "post-drain crash", "prefix": "mid-drain crash",
+                     "proxy-held": "crash before packet release"}[mode]
+            started = revoked if live_revocation else killed
+        elapsed = time.monotonic() - started
         print(f"{direction} proxy fence: independently checked in {elapsed:.2f}s after {phase}", flush=True)
         if live_revocation:
             proxy.kill()

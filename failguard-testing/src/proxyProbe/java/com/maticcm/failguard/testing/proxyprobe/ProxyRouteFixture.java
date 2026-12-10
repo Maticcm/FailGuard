@@ -14,6 +14,7 @@ import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
+import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
@@ -70,6 +71,7 @@ public final class ProxyRouteFixture {
     private BackendRouteHeartbeat routeHeartbeat;
     private boolean revoked;
     private final AtomicBoolean polling = new AtomicBoolean();
+    private final AtomicBoolean rejectedClientHeartbeat = new AtomicBoolean();
     private volatile boolean failed;
     private boolean releaseGranted;
     private volatile boolean primaryTransportLost;
@@ -248,6 +250,9 @@ public final class ProxyRouteFixture {
     public void reserveHeartbeatChannel(PluginMessageEvent event) {
         if (watchLink && BackendRouteHeartbeat.CHANNEL.equals(event.getIdentifier().getId())) {
             event.setResult(PluginMessageEvent.ForwardResult.handled());
+            if (event.getSource() instanceof Player && rejectedClientHeartbeat.compareAndSet(false, true)) {
+                logger.info("M6_PROXY_CLIENT_HEARTBEAT_REJECTED");
+            }
         }
     }
 
