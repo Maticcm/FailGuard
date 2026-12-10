@@ -12,9 +12,9 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, socket loss, stalls, one-way backend cuts, proxy database loss, commit decisions and staged proxy restart | Qualify the full input and effect envelope, shared database outages and wider network partitions, restart during active service, and the actual production JARs |
+| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, stalls, backend cuts, proxy database loss, commit decisions and a same-host serving-proxy restart with a held release | Qualify the full input and effect envelope, shared database outages, combined network/restart faults, and the actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
-| M8 Files/world baseline | M6 for activation | Standalone reconciliation triggers verified on Linux | Staged verified sync, resume, deletion and no live region replacement |
+| M8 Files/world baseline | M6 for activation | Standalone inventory, snapshot hashing, offline Anvil inspection and local resumable reception verified, plus durable reconciliation triggers verified locally | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
 | M10 Maintenance/failback | M9 | Planned | Persisted preparation, isolation and handoff fault tests |
 | M11 Optimization | M8, M10 | Planned | Conservative eligibility, retention/undo and measured benefit |
@@ -31,12 +31,16 @@ M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for sig
 
 M6 performance evidence includes phase-separated connected transactions over loopback and controlled delay. See [benchmarks](BENCHMARKS.md) for the cold measurements and the remaining workload qualification.
 
-Branch CI allows an active fault matrix to finish while a newer commit is queued. See the [CI test strategy](TESTING.md) for the queue limit and command coverage.
+Integration-branch CI allows an active fault matrix to finish while a newer commit is queued. Feature branches run the same checks through their pull requests. See the [CI test strategy](TESTING.md) for trigger scope and command coverage.
 
 Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.
 
 The [simulation health store](DATABASE_OWNERSHIP.md#separate-simulation-liveness) supplies independent heartbeat ages to the experimental Velocity watchdog. The [connected fixture](DISTRIBUTED_PAPER_FIXTURE.md) exercises tick-thread and whole-process stalls before release.
 
 The [backend partition fixture](DISTRIBUTED_PAPER_FIXTURE.md) holds one authorized release through each one-way cut and rejects frontend traffic on its reserved backend health channel.
+
+The [database-loss fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies that an expired lease cannot bypass signed frontend closure, even when both Paper processes can still read MariaDB.
+
+The [successor closure store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies the exact old owner, current boot and committed head. The [connected restart fixture](DISTRIBUTED_PAPER_FIXTURE.md) proves read-only recovery after the serving proxy dies while its primary is alive with a held release.
 
 The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The [connected restart suite](DISTRIBUTED_PAPER_FIXTURE.md) exercises local custody, competitor refusal, fresh checkpoint readiness and refusal when staged advancement or player data has changed.
