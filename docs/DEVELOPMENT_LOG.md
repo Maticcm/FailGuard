@@ -7,6 +7,7 @@
 
 - AGENT-02 added Paper 26.3 player-layout classification for `players/data`, with regression coverage for data, advancements and statistics in the same snapshot policy. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
 - AGENT-02 added canonical v1 deployment manifests, direct lineage and durable-file publication through a local catalog. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified distinct deployment lineage, retained tombstones, exact-byte approval, corruption and same-ID concurrent publication. Two worker JVMs were forcibly killed on opposite sides of atomic publication, and load or retry followed the expected boundary. The five-sample 128 MiB hashing probe observed an 88.55 MiB/s median. [Synchronization evidence](SYNCHRONIZATION.md#local-deployment-manifests)
+- AGENT-02 covered directory/file layout transitions in HASH-02. A retained descendant tombstone no longer blocks a live ancestor. A two-way successor regression passed with `./gradlew --no-daemon :failguard-storage:test --warning-mode fail`.
 
 ## 2026-12-09
 

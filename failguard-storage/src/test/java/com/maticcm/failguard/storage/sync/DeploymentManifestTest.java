@@ -26,6 +26,27 @@ class DeploymentManifestTest {
     @TempDir Path temp;
 
     @Test
+    void allowsLiveFilesToReplaceDirectoriesWithOnlyRetiredDescendants() throws IOException {
+        var path = new ArtifactPath("plugins/Example/data");
+        var child = new ArtifactPath("plugins/Example/data/old.bin");
+        var artifact = new DeploymentManifest.Artifact(InventoryPolicy.Category.PLUGIN_DATA, "1".repeat(64), 100);
+        var source = new UUID(0, 4);
+        var deployment = new UUID(0, 5);
+        var original = DeploymentManifest.create(source, deployment, 1, Map.of(child, artifact), null);
+        var replacement = DeploymentManifest.create(source, deployment, 2, Map.of(path, artifact), original);
+        var decoded = DeploymentManifest.decode(replacement.encode());
+        decoded.requireSuccessorOf(original);
+        assertEquals(artifact, decoded.entries().get(path).artifact());
+        assertTrue(decoded.entries().get(child).deleted());
+        assertThrows(IllegalArgumentException.class, () -> DeploymentManifest.create(source, deployment,
+                2, Map.of(path, artifact, child, artifact), original));
+        var restored = DeploymentManifest.create(source, deployment, 3, Map.of(child, artifact), decoded);
+        restored.requireSuccessorOf(decoded);
+        assertTrue(restored.entries().get(path).deleted());
+        assertEquals(artifact, restored.entries().get(child).artifact());
+    }
+
+    @Test
     void roundTripsCanonicalBytesRegardlessOfInputOrder() throws IOException {
         var a = new ArtifactPath("plugins/A.jar");
         var b = new ArtifactPath("plugins/B.jar");
