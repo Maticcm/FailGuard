@@ -9,3 +9,5 @@ Read-only accounting reports catalog payload bytes and existing blobs with no re
 ## Verification
 
 On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified concurrent same-content reuse, duplicate membership, retained identity conflicts, corrupt references, missing and corrupt blobs, byte and count limits and exclusive local custody. Two actual child JVMs were forcibly killed after publishing a blob and after publishing its retained reference. The reopen oracle verified the bytes and exactly the expected reference state.
+
+The full storage suite also verified that a duplicate open in one JVM leaves custody held against an independent child JVM. This uses the shared lock-path reservation from PR #19.

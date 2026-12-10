@@ -1,5 +1,6 @@
 package com.maticcm.failguard.storage.content;
 
+import com.maticcm.failguard.storage.fs.LocalCustody;
 import com.maticcm.failguard.storage.MutationCodec;
 import java.io.IOException;
 import java.io.InputStream;
@@ -7,8 +8,6 @@ import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -59,18 +58,16 @@ public final class ContentCatalog implements AutoCloseable {
     private final int maxObjects;
     private final long maxBlobBytes;
     private final long maxPayloadBytes;
-    private final FileChannel lockChannel;
-    private final FileLock lock;
+    private final LocalCustody custody;
 
-    private ContentCatalog(Path root, int maxObjects, long maxBlobBytes, long maxPayloadBytes, FileChannel channel, FileLock lock)
+    private ContentCatalog(Path root, int maxObjects, long maxBlobBytes, long maxPayloadBytes, LocalCustody custody)
             throws IOException {
         this.objects = requireChildDirectory(root, "blobs");
         this.references = requireChildDirectory(root, "refs");
         this.maxObjects = maxObjects;
         this.maxBlobBytes = maxBlobBytes;
         this.maxPayloadBytes = maxPayloadBytes;
-        this.lockChannel = channel;
-        this.lock = lock;
+        this.custody = custody;
     }
 
     public static ContentCatalog open(Path directory, int maxObjects, long maxBlobBytes, long maxPayloadBytes)
@@ -80,23 +77,15 @@ public final class ContentCatalog implements AutoCloseable {
         }
         Path root = directory.toAbsolutePath().normalize();
         requireDirectory(root);
-        Path path = root.resolve("catalog.lock");
-        if (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && regularSize(path) != 0) {
-            throw new IOException("Invalid content catalog lock");
-        }
-        FileChannel channel = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
-                LinkOption.NOFOLLOW_LINKS);
+        var custody = LocalCustody.acquire(root.resolve("catalog.lock"));
         try {
-            FileLock lock = channel.tryLock();
-            if (lock == null) {
-                throw new IOException("Content catalog already has a local owner");
+            return new ContentCatalog(root, maxObjects, maxBlobBytes, maxPayloadBytes, custody);
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                custody.close();
+            } catch (IOException closeFailure) {
+                failure.addSuppressed(closeFailure);
             }
-            return new ContentCatalog(root, maxObjects, maxBlobBytes, maxPayloadBytes, channel, lock);
-        } catch (OverlappingFileLockException conflict) {
-            channel.close();
-            throw new IOException("Content catalog already has a local owner");
-        } catch (IOException | RuntimeException failure) {
-            channel.close();
             throw failure;
         }
     }
@@ -218,13 +207,7 @@ public final class ContentCatalog implements AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
-        try {
-            if (lock.isValid()) {
-                lock.release();
-            }
-        } finally {
-            lockChannel.close();
-        }
+        custody.close();
     }
 
     private void verify(Blob blob) throws IOException {
@@ -312,7 +295,7 @@ public final class ContentCatalog implements AutoCloseable {
     }
 
     private void requireOpen() throws IOException {
-        if (!lock.isValid()) {
+        if (!custody.isValid()) {
             throw new IOException("Content catalog is closed");
         }
         checkInterrupted();

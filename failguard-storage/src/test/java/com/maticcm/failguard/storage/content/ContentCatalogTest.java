@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.maticcm.failguard.storage.MutationCodec;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import com.maticcm.failguard.storage.fs.LockProbe;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -20,6 +21,23 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ContentCatalogTest {
     @TempDir Path temp;
+
+    @Test
+    void rejectedSameJvmOpenPreservesCustodyAgainstAnIndependentProcess() throws Exception {
+        try (var owner = open()) {
+            assertThrows(IOException.class, () -> open());
+            var probe = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", location(LockProbe.class), LockProbe.class.getName(),
+                    temp.resolve("catalog.lock").toString()).redirectErrorStream(true).start();
+            try {
+                assertTrue(probe.waitFor(10, TimeUnit.SECONDS));
+                assertEquals(0, probe.exitValue());
+                assertEquals("HELD", probe.inputReader().readLine());
+            } finally {
+                probe.destroyForcibly();
+            }
+        }
+    }
 
     @Test
     void reusesOnePhysicalObjectAcrossTwoRetainedGenerations() throws Exception {

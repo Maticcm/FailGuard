@@ -1,0 +1,15 @@
+# Local resumable chunk reception
+
+`ChunkTransfer` is a synchronous storage primitive for a worker on the receiving node. It takes an expected file digest, length, chunk size and ordered BLAKE3 chunk digests. The caller must obtain this plan from a verified deployment or recovery decision. The experimental local identifier binds these fields and isolates conflicting plans in different private directories. There is no wire format or authority selection in this primitive.
+
+A plan supports up to 16,384 chunks of up to 4 MiB each, further bounded by an explicit local maximum file size. The last chunk can be shorter. Exclusive local file-lock custody serializes writers for a plan. The receiver accepts valid chunks in arbitrary order, verifies length and digest and forces an isolated temporary file before same-directory atomic publication. It validates existing content before accepting an identical duplicate. On restart, verified chunk progress can be reconstructed by reading the published chunk objects and comparing them to the plan.
+
+Final assembly reads the chunks in order, validates each digest again, verifies the full reconstructed digest and forces its own temporary file before publication. Source chunks remain available for retry. A previously staged artifact is verified again before reuse. An abandoned temporary file never appears in progress and can be replaced while holding custody. Worker I/O checks interruption at operation boundaries and while streaming. The caller controls the private staging namespace throughout.
+
+Successful local publication verifies and stages bytes. Directory-entry persistence under power loss and cross-platform filesystem qualification are still open. Connected deadlines, retry and bandwidth quotas, staging-space budgets, corruption quarantine, authority lineage, transfer planning and activation are separate integration gates. Peak logical bytes for one plan can approach twice the target size while chunks and the assembled file coexist. There is no deletion of active or recovery content.
+
+## Verification
+
+On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed the storage suite. The receiver tests rejected malformed sizes, out-of-range indices, poisoned persisted chunks, same-length digest mismatches, the wrong whole-artifact digest and concurrent custody. They verified out-of-order reception, duplicates, interruption and an empty artifact. The supervisor forcibly terminated four child JVMs before and after each chunk and whole-file publication barrier. Each reopened catalog reported exactly the already-published chunks and reconstructed the expected bytes after only the missing chunks were sent.
+
+A rejected duplicate open previously allowed a child JVM to obtain the OS lock on Linux. Storage now reserves the canonical lock path within the JVM before opening the lock-file channel and holds that reservation until channel closure. The independent child probe confirmed that the lock remains held after the rejected duplicate and becomes available when the owner closes. The lock file requires a private directory and a stable pathname.
