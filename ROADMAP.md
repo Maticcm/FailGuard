@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **9** partial · **10** experimental · **2** blocked · **48** not implemented
+**14/83** verified requirements · **11** partial · **10** experimental · **2** blocked · **46** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -37,9 +37,9 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
+| World pruning and storage management | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
 | Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Setup wizard and administrative commands | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
@@ -195,7 +195,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | BAND-01 | [ ] | Negotiated compression | Benchmark Zstandard and qualify platform fallback, limits and corruption handling. |
-| BAND-02 | [ ] | Deduplication and stream credit | Qualify content-addressing, fair bandwidth limits and priority reservation for mandatory traffic. |
+| BAND-02 | 🟡 | Deduplication and stream credit | Local BLAKE3 content reuse and retained references passed Linux tests. Authenticated stream credit, mandatory bandwidth reservation and performance qualification remain open. [Content catalog](docs/CONTENT_CATALOG.md) |
 
 ## Intelligent chunk prioritization and predictive caching
 
@@ -210,7 +210,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | PRUNE-01 | [ ] | Conservative equivalence and operator preview | Check exact game build, seed, generator, datapacks, changes, assets and schedule. Retain uncertain chunks. |
 | PRUNE-02 | [ ] | Coordinated prune, undo and retention | Provide scan, preview, execute, status, protect, unprotect, stats, schedule and undo with audit, tombstones and recovery limits. |
-| PRUNE-03 | [ ] | Disk headroom and failure cleanup | Preserve referenced generations and reserve capacity for recovery; quarantine abandoned staging. |
+| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Read-only catalog accounting preserves and checks recorded references after restart. Recovery headroom, staging cleanup and coordinated retention remain open. [Content catalog](docs/CONTENT_CATALOG.md) |
 
 ## Performance and adaptive resource management
 
