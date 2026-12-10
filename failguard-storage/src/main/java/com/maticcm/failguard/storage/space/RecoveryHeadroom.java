@@ -35,6 +35,7 @@ public final class RecoveryHeadroom {
     public final class Reservation implements AutoCloseable {
         private final Work work;
         private final long bytes;
+        private long allocated;
         private boolean open = true;
 
         private Reservation(Work work, long bytes) {
@@ -46,6 +47,23 @@ public final class RecoveryHeadroom {
             return bytes;
         }
 
+        /**
+         * Report cumulative physical allocation already charged to this filesystem's usable space.
+         * Report only this reservation's writes, after their allocation is visible to the space probe.
+         */
+        public void recordAllocated(long totalBytes) {
+            synchronized (RecoveryHeadroom.this) {
+                if (!open) {
+                    throw new IllegalStateException("Storage reservation is closed");
+                }
+                if (totalBytes < allocated || totalBytes > bytes) {
+                    throw new IllegalArgumentException("Invalid cumulative storage allocation");
+                }
+                release(totalBytes - allocated);
+                allocated = totalBytes;
+            }
+        }
+
         @Override
         public void close() {
             synchronized (RecoveryHeadroom.this) {
@@ -54,11 +72,15 @@ public final class RecoveryHeadroom {
                 }
                 open = false;
                 active--;
-                if (work == Work.BACKGROUND) {
-                    background -= bytes;
-                } else {
-                    required -= bytes;
-                }
+                release(bytes - allocated);
+            }
+        }
+
+        private void release(long remaining) {
+            if (work == Work.BACKGROUND) {
+                background -= remaining;
+            } else {
+                required -= remaining;
             }
         }
     }

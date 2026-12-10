@@ -210,7 +210,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | PRUNE-01 | [ ] | Conservative equivalence and operator preview | Check exact game build, seed, generator, datapacks, changes, assets and schedule. Retain uncertain chunks. |
 | PRUNE-02 | [ ] | Coordinated prune, undo and retention | Provide scan, preview, execute, status, protect, unprotect, stats, schedule and undo with audit, tombstones and recovery limits. |
-| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Standalone local reservations preserve a recovery reserve and minimum free space. Retained generations, staging cleanup and actual disk exhaustion remain open. [Recovery headroom](docs/RECOVERY_HEADROOM.md) |
+| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local reservations preserve recovery capacity while real Linux filesystem allocations consume background reservations. Unified staging, retained-generation accounting and Windows qualification remain open. [Recovery headroom](docs/RECOVERY_HEADROOM.md) |
 
 ## Performance and adaptive resource management
 
