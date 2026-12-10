@@ -9,3 +9,5 @@ Runtime data collection, native indexing, dependencies, authoritative checkpoint
 ## Verification
 
 On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified queries crossing region boundaries, negative and extreme coordinates, dimension separation, update and removal, rebinding refusal, query limits and corruption recovery. Two actual child JVMs were killed before and after region-index replacement. Restart independently selected the complete expected observation in each case.
+
+The full storage suite also verified that a duplicate open in one JVM leaves custody held against an independent child JVM. This uses the shared lock-path reservation from PR #19.

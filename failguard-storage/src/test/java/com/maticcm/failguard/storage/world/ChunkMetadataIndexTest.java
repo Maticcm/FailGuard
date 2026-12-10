@@ -2,6 +2,7 @@ package com.maticcm.failguard.storage.world;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.maticcm.failguard.storage.fs.LockProbe;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +19,23 @@ class ChunkMetadataIndexTest {
     private static final UUID WORLD = new UUID(0, 3);
     private static final String DIMENSION = "minecraft:overworld";
     @TempDir Path temp;
+
+    @Test
+    void rejectedSameJvmOpenPreservesCustodyAgainstAnIndependentProcess() throws Exception {
+        try (var owner = ChunkMetadataIndex.open(temp)) {
+            assertThrows(IOException.class, () -> ChunkMetadataIndex.open(temp));
+            var probe = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", location(LockProbe.class), LockProbe.class.getName(),
+                    temp.resolve("index.lock").toString()).redirectErrorStream(true).start();
+            try {
+                assertTrue(probe.waitFor(10, TimeUnit.SECONDS));
+                assertEquals(0, probe.exitValue());
+                assertEquals("HELD", probe.inputReader().readLine());
+            } finally {
+                probe.destroyForcibly();
+            }
+        }
+    }
 
     @Test
     void persistsUpdatesAndCrossRegionSpatialQueriesIncludingNegativeCoordinates() throws IOException {

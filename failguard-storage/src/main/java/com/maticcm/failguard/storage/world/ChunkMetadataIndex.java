@@ -1,12 +1,11 @@
 package com.maticcm.failguard.storage.world;
 
+import com.maticcm.failguard.storage.fs.LocalCustody;
 import com.maticcm.failguard.storage.MutationCodec;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -74,13 +73,11 @@ public final class ChunkMetadataIndex implements AutoCloseable {
     }
 
     private final Path directory;
-    private final FileChannel custody;
-    private final FileLock lock;
+    private final LocalCustody custody;
 
-    private ChunkMetadataIndex(Path directory, FileChannel custody, FileLock lock) {
+    private ChunkMetadataIndex(Path directory, LocalCustody custody) {
         this.directory = directory;
         this.custody = custody;
-        this.lock = lock;
     }
 
     public static ChunkMetadataIndex open(Path directory) throws IOException {
@@ -88,26 +85,7 @@ public final class ChunkMetadataIndex implements AutoCloseable {
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !root.equals(root.toRealPath())) {
             throw new IOException("Chunk index must use a real private directory");
         }
-        Path lockPath = root.resolve("index.lock");
-        if (Files.exists(lockPath, LinkOption.NOFOLLOW_LINKS)
-                && (!Files.isRegularFile(lockPath, LinkOption.NOFOLLOW_LINKS) || Files.size(lockPath) != 0)) {
-            throw new IOException("Invalid chunk index lock entry");
-        }
-        FileChannel channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
-                LinkOption.NOFOLLOW_LINKS);
-        try {
-            FileLock lock = channel.tryLock();
-            if (lock == null) {
-                throw new IOException("Chunk index already has a writer");
-            }
-            return new ChunkMetadataIndex(root, channel, lock);
-        } catch (OverlappingFileLockException conflict) {
-            channel.close();
-            throw new IOException("Chunk index already has a writer");
-        } catch (IOException | RuntimeException failure) {
-            channel.close();
-            throw failure;
-        }
+        return new ChunkMetadataIndex(root, LocalCustody.acquire(root.resolve("index.lock")));
     }
 
     /** Rebuilds the derived index for a region from a fresh complete observation set. */
@@ -284,7 +262,7 @@ public final class ChunkMetadataIndex implements AutoCloseable {
     }
 
     private void requireOpen() throws IOException {
-        if (!lock.isValid()) {
+        if (!custody.isValid()) {
             throw new IOException("Chunk index is closed");
         }
         if (Thread.currentThread().isInterrupted()) {
@@ -297,12 +275,6 @@ public final class ChunkMetadataIndex implements AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
-        try {
-            if (lock.isValid()) {
-                lock.release();
-            }
-        } finally {
-            custody.close();
-        }
+        custody.close();
     }
 }

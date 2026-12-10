@@ -28,11 +28,13 @@ public final class RouteReleaseStore {
             """;
 
     private final OwnershipStore ownership;
+    private final ProxyBootStore boots;
     private final UUID proxySession;
     private final PublicKey proxyKey;
 
     public RouteReleaseStore(DataSource source, UUID proxySession, PublicKey proxyKey) {
         ownership = new OwnershipStore(Objects.requireNonNull(source));
+        boots = new ProxyBootStore(source, proxyKey);
         this.proxySession = Objects.requireNonNull(proxySession);
         this.proxyKey = Objects.requireNonNull(proxyKey);
     }
@@ -84,11 +86,26 @@ public final class RouteReleaseStore {
         });
     }
 
-    private static boolean eligible(Connection connection, Fence owner) throws SQLException {
+    private boolean eligible(Connection connection, Fence owner) throws SQLException {
         byte[] stream = OwnershipStore.id(owner.stream());
-        return OwnershipStore.lockEpoch(connection, stream) == owner.epoch()
-                && OwnershipStore.currentLocked(connection, owner.stream(), stream).filter(owner::equals).isPresent()
-                && !RouteClosureStore.hasStoredClosure(connection, owner.stream(), owner.epoch());
+        if (OwnershipStore.lockEpoch(connection, stream) != owner.epoch()
+                || OwnershipStore.currentLocked(connection, owner.stream(), stream).filter(owner::equals).isEmpty()
+                || RouteClosureStore.hasStoredClosure(connection, owner.stream(), owner.epoch())) {
+            return false;
+        }
+        var boot = boots.readVerified(connection, owner.stream());
+        // A successor boot can serve its verified recovered checkpoint in this profile.
+        return (boot == null || (boot.generation() == 1 && boot.session().equals(proxySession)))
+                && !RouteSuccessorStore.hasStoredClosure(connection, owner);
+    }
+
+    /** Verifies the predecessor's recorded permit for an exact head without granting current authority. */
+    boolean hasSignedHead(Connection connection, Fence owner, CommitStore.Head head) throws SQLException {
+        if (head.epoch() != owner.epoch()) {
+            return false;
+        }
+        byte[] signature = find(connection, owner.stream(), head.operation());
+        return signature != null && verifies(message(owner, head.operation(), head.tick(), head.digest()), signature);
     }
 
     private byte[] find(Connection connection, UUID stream, UUID operation) throws SQLException {
