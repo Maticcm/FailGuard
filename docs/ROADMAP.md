@@ -30,3 +30,5 @@ M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for sig
 M6 performance evidence includes phase-separated connected transactions over loopback and controlled delay. See [benchmarks](BENCHMARKS.md) for the cold measurements and the remaining workload qualification.
 
 Branch CI allows an active fault matrix to finish while a newer commit is queued. See the [CI test strategy](TESTING.md) for the queue limit and command coverage.
+
+Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.

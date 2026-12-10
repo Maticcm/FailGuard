@@ -15,14 +15,14 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **9** partial · **9** experimental · **2** blocked · **49** not implemented
+**14/83** verified requirements · **9** partial · **10** experimental · **2** blocked · **48** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Core architecture and project foundation | 2/5 | 40.0% | 1 | 0 | 0 | 2 |
 | Paper and Velocity integration | 2/4 | 50.0% | 0 | 1 | 0 | 1 |
 | Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 3 | 0 | 1 |
-| Tick-accurate replication | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
+| Tick-accurate replication | 1/3 | 33.3% | 0 | 1 | 1 | 0 |
 | Durable transaction journals | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
 | Distributed commit protocol | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
@@ -54,7 +54,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48516179352) passed build, MariaDB, Velocity recovery and fetch. The Paper lane hit the bounded output hold during the receipt-loss case. The new input boundary passed direct and proxied local recovery tests. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) passed all four jobs, including the Paper receipt-loss regression, MariaDB, stock Velocity crash recovery and the shipped fetch command. [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: JVM-stall and partition detection, recovery after proxy restart, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -81,9 +81,9 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| NATIVE-01 | 🧪 | Bounded chest transfer after-images | Stock Paper restored both quick-move directions with a synthetic player. A connected client now verifies both directions on one Paper server. Cross-server client restore, activation and side-effect closure remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
-| NATIVE-02 | 🧪 | Authoritative packet tracing and gating | Embedded gating held slot updates. A connected client observed inventory, advancement and recipe effects on an ordinary server connection. Live gating remains open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
-| NATIVE-03 | 🧪 | Native advancement and recipe state closure | Codec-based persistent progression restored twice on detached Paper players. Connected capture observes native changes. Live packet gating, reconnect and side-effect closure remain open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| NATIVE-01 | 🧪 | Bounded chest transfer after-images | Both directions recover the correct slots, item components and progression across two stock Paper processes. A connected client verifies the read-only result. Broader state coverage and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NATIVE-02 | 🧪 | Authoritative packet tracing and gating | The bounded fixture arms its hold before dispatch, verifies signed release and independently checks inventory, advancement and recipe order through Velocity. Other gameplay and multi-client effect boundaries remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NATIVE-03 | 🧪 | Native advancement and recipe state closure | The pinned fixture restores the captured persistent advancement and recipe subtrees on another Paper JVM and observes the client projection. Arbitrary plugin and datapack rewards remain unqualified. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-04 | [ ] | Restore-before-simulation activation | Build a safe restore barrier for candidate state, native schedulers, transient state and outbound serialization. |
 
 ## Tick-accurate replication
@@ -92,7 +92,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | TICK-01 | [x] | Immutable tick identity and bounded deterministic codec | Standalone tests verify deterministic bytes and record immutability. [Journal](docs/JOURNAL.md) |
 | TICK-02 | 🔴 | Pipelined native tick capture and after-image propagation | Requires proven mutation coverage, ordering and complete effect gating. |
-| TICK-03 | [ ] | Checkpoint-bound replay and protected degraded mode | Recover the exact committed prefix while fencing speculative operations and stopping protected admission without redundancy. |
+| TICK-03 | 🧪 | Checkpoint-bound replay and protected degraded mode | The bounded fixture restores the verified committed prefix and rejects stale or unsupported client inputs. Continued protected gameplay, general simulation boundaries and production degraded-mode policy remain open. [Consistency model](docs/CONSISTENCY_MODEL.md) |
 
 ## Durable transaction journals
 
