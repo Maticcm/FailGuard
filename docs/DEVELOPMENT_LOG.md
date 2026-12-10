@@ -2,6 +2,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 measured bounded zlib and an optional Java Zstandard probe on four stopped Paper 26.3 artifacts. Every decoded chunk matched its input. The output sizes and CPU samples differed across region, gzip NBT, YAML and fixture JAR. The Zstandard candidate remains outside the product build. [Codec measurements](CHUNK_COMPRESSION.md#offline-stock-paper-measurement)
+
 - AGENT-02 added bounded portable inventory and conservative classification under FILES-01. The Zorin OS baseline `./gradlew --no-daemon test` passed at `efa636b`. `./gradlew --no-daemon :failguard-storage:test` passed after adding category, exclusion, world datapack, portable name, collision, symlink and scan limit tests. Exact-byte approval and deployment integration remain open. [Synchronization foundations](SYNCHRONIZATION.md)
 - Added standalone streaming BLAKE3 observation for private snapshots. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked known vectors, buffer boundaries, limits and interruption. A real same-size rewrite between reads, with the original modification time restored, was rejected. Bounded worker integration and manifests remain open.
 

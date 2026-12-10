@@ -194,7 +194,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| BAND-01 | 🧪 | Negotiated compression | Bounded JDK zlib and raw fallback passed standalone tests and synthetic timings. Zstandard qualification, representative workloads and transport negotiation remain open. [Compression experiment](docs/CHUNK_COMPRESSION.md) |
+| BAND-01 | 🧪 | Negotiated compression | Bounded JDK zlib and raw fallback passed tests. Stock Paper samples measured zlib and a development-only Java Zstandard probe. Runtime Zstandard qualification, transport negotiation and live CPU budgets remain open. [Compression experiment](docs/CHUNK_COMPRESSION.md) |
 | BAND-02 | [ ] | Deduplication and stream credit | Qualify content-addressing, fair bandwidth limits and priority reservation for mandatory traffic. |
 
 ## Intelligent chunk prioritization and predictive caching
