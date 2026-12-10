@@ -158,6 +158,9 @@ final class DistributedTransferFixture implements Listener {
                 gate = new LiveOutputHold(plugin.getLogger());
                 channel.pipeline().addLast("failguard-fixture-hold", gate);
             }
+            var packetHandler = Objects.requireNonNull(channel.pipeline().context(player.connection.connection));
+            channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-input",
+                    new LiveTransferInput(plugin.getLogger(), gate));
             if (!standby) {
                 var block = (CraftBlock) event.getPlayer().getLocation().add(1, 0, 0).getBlock();
                 block.setType(Material.CHEST, false);
@@ -212,6 +215,12 @@ final class DistributedTransferFixture implements Listener {
     }
 
     private void signalInputReady(ServerPlayer player) {
+        Channel channel = player.connection.connection.channel;
+        var input = Objects.requireNonNull(channel.pipeline().get(LiveTransferInput.class));
+        int menu = player.containerMenu.containerId;
+        int state = player.containerMenu.getStateId();
+        int slot = deposit ? 27 : 0;
+        channel.eventLoop().execute(() -> input.offerClick(menu, state, slot));
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal("FAILGUARD_INPUT_READY"));
     }
 
@@ -240,7 +249,6 @@ final class DistributedTransferFixture implements Listener {
         long inputNanos = System.nanoTime();
         var player = ((CraftPlayer) event.getWhoClicked()).getHandle();
         Channel channel = player.connection.connection.channel;
-        channel.eventLoop().execute(gate::arm);
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             try {
                 DistributedTransferState.verifyCounts(player, chest, deposit);

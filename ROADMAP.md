@@ -54,7 +54,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48381476799) passed all four jobs, including autonomous closure after backend socket loss and refusal after a fresh proxy boot. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48516179352) passed build, MariaDB, Velocity recovery and fetch. The Paper lane hit the bounded output hold during the receipt-loss case. The new input boundary passed direct and proxied local recovery tests. [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: JVM-stall and partition detection, recovery after proxy restart, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -122,7 +122,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| INV-01 | 🧪 | Player and single-chest inventory state | Native codecs preserved item components, cursor and selection in synthetic snapshots. Live dual-server continuity is open. [Experiment](docs/NATIVE_TRANSFER_EXPERIMENT.md) |
+| INV-01 | 🧪 | Player and single-chest inventory state | Stock-server recovery verifies both transfer directions, exact item components and an empty cursor. The fixture accepts one authorized quick-move and refuses stale revisions and new gameplay input after read-only recovery. Writable continuity and active-cursor behavior remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | INV-02 | [ ] | Player session and gameplay state | Cover dimension, position, movement, health, absorption, hunger, effects, damage timers, experience, progression, sleeping, vehicles and spawn. |
 | INV-03 | [ ] | Entity state and relation graphs | Cover identity, equipment, inventories, AI, motion, ownership, passengers and entity lifecycle. |
 

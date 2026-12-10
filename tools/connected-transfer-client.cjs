@@ -36,6 +36,7 @@ let recipeUpdates = 0
 let advancementUpdates = 0
 let items
 let initialMenu
+let currentMenuState
 let initialInventoryVerified = false
 let rejectionSeen = false
 const wireOrder = []
@@ -134,6 +135,7 @@ client.on('window_items', packet => {
     initialInventoryVerified = true
   }
   if (windowId === undefined || packet.windowId !== windowId) return
+  currentMenuState = packet.stateId
   items = packet.items
   if (recovering) {
     sourceItem = v8.deserialize(fs.readFileSync(itemPath))
@@ -164,17 +166,20 @@ function sendClick () {
   sourceItem = items[input]
   clicked = true
   if (primaryFixture) fs.writeFileSync(itemPath, v8.serialize(sourceItem))
-  client.write('window_click', {
+  const action = {
     windowId, stateId: initialMenu.stateId, slot: input, mouseButton: 0, mode: 1,
     changedSlots: [], cursorItem: undefined
-  })
+  }
+  if (primaryFixture) client.write('window_click', { ...action, stateId: (action.stateId + 1) % 32768 })
+  client.write('window_click', action)
 }
 client.on('set_slot', packet => {
   if (gated()) {
     fail(new Error('Primary leaked a menu slot update'))
     return
   }
-  if (clicked && packet.windowId === windowId && items) {
+  if ((clicked || recovering) && packet.windowId === windowId && items) {
+    currentMenuState = packet.stateId
     items[packet.slot] = packet.item
     check()
   }
@@ -198,10 +203,32 @@ function check () {
       fail(new Error('Withdrawal produced no recipe or advancement updates'))
       return
     }
-    passed = true
-    clearTimeout(deadline)
-    if (mode === 'drain') console.log('Committed packet order: ' + wireOrder.join(', '))
-    console.log(`Connected ${direction} verified: recipeUpdates=${recipeUpdates} advancementUpdates=${advancementUpdates}`)
-    if (mode !== 'drain') client.end()
+    if (recovering) {
+      const slot = items.findIndex(item => item?.itemCount === 7)
+      client.write('window_click', {
+        windowId, stateId: currentMenuState, slot, mouseButton: 0, mode: 1,
+        changedSlots: [], cursorItem: undefined
+      })
+      setTimeout(() => {
+        if (count(items.slice(0, 27)) !== (expectedDeposit ? 7 : 0)
+            || count(items.slice(27)) !== (expectedDeposit ? 0 : 7)) {
+          fail(new Error('Read-only recovery admitted a gameplay input'))
+          return
+        }
+        assert.deepEqual(items[slot], sourceItem)
+        complete()
+      }, 300)
+    } else {
+      complete()
+    }
   }, 300)
+}
+
+function complete () {
+  if (failed) return
+  passed = true
+  clearTimeout(deadline)
+  if (mode === 'drain') console.log('Committed packet order: ' + wireOrder.join(', '))
+  console.log(`Connected ${direction} verified: recipeUpdates=${recipeUpdates} advancementUpdates=${advancementUpdates}`)
+  if (mode !== 'drain') client.end()
 }

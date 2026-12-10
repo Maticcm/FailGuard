@@ -322,6 +322,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 stdout=output, stderr=subprocess.STDOUT) as primary_client:
             try:
                 wait_for_start(primary, primary_log, "M6_COMMITTED")
+                wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered")
                 wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
                 if drain:
                     if mode == "prefix":
@@ -367,6 +368,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         wait_for_log(proxy, proxy_log, "M6_PROXY_STANDBY_ROUTE")
         run(client_command(client, port, direction, "recover", item), case, 35, case / "standby-client.log")
         wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
+        wait_for_start(standby, standby_log, "M6_CLIENT_CLICK_REJECTED scope=closed")
         if not drain and primary.poll() is not None:
             raise RuntimeError("The old Paper process must stay alive through the proxy-fenced reconnect")
         phase = {"hold": "route revocation", "drain": "post-drain crash", "prefix": "mid-drain crash"}[mode]
@@ -447,6 +449,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                     client_command(client, primary_port, direction, "hold", item),
                     stdout=output, stderr=subprocess.STDOUT) as primary_client:
                 try:
+                    wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered")
                     if boundary in ("before-durability", "interrupted-prepare", "before-receipt", "receipt-return-partition"):
                         wait_for_start(standby, standby_log, marker)
                     else:
@@ -483,6 +486,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
             run(client_command(client, standby_port, direction, mode, item),
                 case, 35, case / "standby-client.log")
             wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
+            wait_for_start(standby, standby_log, "M6_CLIENT_CLICK_REJECTED scope=closed")
         print(f"{direction} {boundary}: independently checked in {time.monotonic() - crashed:.2f}s after kill",
               flush=True)
 
