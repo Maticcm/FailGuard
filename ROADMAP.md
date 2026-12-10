@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **9** partial · **10** experimental · **2** blocked · **48** not implemented
+**14/83** verified requirements · **9** partial · **11** experimental · **2** blocked · **47** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -39,7 +39,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
+| World pruning and storage management | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
 | Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Setup wizard and administrative commands | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
@@ -208,7 +208,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| PRUNE-01 | [ ] | Conservative equivalence and operator preview | Check exact game build, seed, generator, datapacks, changes, assets and schedule. Retain uncertain chunks. |
+| PRUNE-01 | 🧪 | Conservative equivalence and operator preview | The read-only evaluator retains candidates with unknown status or missing equivalence evidence in synthetic tests. Native evidence collection and operator integration remain open. [Pruning preview](docs/PRUNE_PREVIEW.md) |
 | PRUNE-02 | [ ] | Coordinated prune, undo and retention | Provide scan, preview, execute, status, protect, unprotect, stats, schedule and undo with audit, tombstones and recovery limits. |
 | PRUNE-03 | [ ] | Disk headroom and failure cleanup | Preserve referenced generations and reserve capacity for recovery; quarantine abandoned staging. |
 
