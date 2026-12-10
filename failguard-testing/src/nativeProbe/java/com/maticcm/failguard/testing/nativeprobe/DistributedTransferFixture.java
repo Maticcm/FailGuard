@@ -97,7 +97,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean linkPartitionFixture = "proxy-link-partition".equals(boundary);
     private final boolean databaseOutageFixture = "proxy-database-outage".equals(boundary);
     private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary);
-    private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary);
+    private final boolean prefixRestartFixture = "proxy-prefix-restart".equals(boundary);
+    private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary) || prefixRestartFixture;
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
@@ -447,7 +448,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     switch (boundary) {
                         case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
                              "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
-                             "proxy-active-restart" ->
+                             "proxy-active-restart", "proxy-prefix-restart" ->
                                 requestDrain(database, owners, fence, mutation, channel);
                         default -> { }
                     }
@@ -488,25 +489,16 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
         plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
         if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture || linkPartitionFixture
-                || databaseOutageFixture || sharedOutageFixture || activeRestartFixture) {
+                || databaseOutageFixture || sharedOutageFixture || (activeRestartFixture && !prefixRestartFixture)) {
             // Pause at the check/use boundary with the real release permit already verified.
             plugin.getLogger().info("M6_PRIMARY_HELD_AFTER_AUTHORIZATION");
             if (stallFixture) {
                 plugin.getServer().getScheduler().runTask(plugin, this::stallSimulation);
             }
-            try {
-                awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
-            } finally {
-                resumeSimulation.countDown();
-            }
-            var current = owners.current(stream).orElseThrow();
-            if (current.epoch() <= fence.epoch() || permits.allows(fence, mutation)) {
-                throw new IllegalStateException("Former owner was not fenced from the revoked route");
-            }
-            channel.eventLoop().execute(() -> verifyRevokedDrain(channel, fence.epoch(), current.epoch()));
+            awaitStaleDrain(owners, permits, fence, mutation, channel);
             return;
         }
-        boolean prefix = "proxy-prefix".equals(boundary);
+        boolean prefix = "proxy-prefix".equals(boundary) || prefixRestartFixture;
         channel.eventLoop().execute(() -> {
             try {
                 int drained = gate.drain(Objects.requireNonNull(channel.pipeline().context(gate)), prefix);
@@ -517,6 +509,23 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 channel.close();
             }
         });
+        if (prefixRestartFixture) {
+            awaitStaleDrain(owners, permits, fence, mutation, channel);
+        }
+    }
+
+    private void awaitStaleDrain(OwnershipStore owners, RouteReleaseStore permits, OwnershipStore.Fence fence,
+                                 TickMutation mutation, Channel channel) throws Exception {
+        try {
+            awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
+        } finally {
+            resumeSimulation.countDown();
+        }
+        var current = owners.current(stream).orElseThrow();
+        if (current.epoch() <= fence.epoch() || permits.allows(fence, mutation)) {
+            throw new IllegalStateException("Former owner was not fenced from the revoked route");
+        }
+        channel.eventLoop().execute(() -> verifyRevokedDrain(channel, fence.epoch(), current.epoch()));
     }
 
     private void stallSimulation() {
