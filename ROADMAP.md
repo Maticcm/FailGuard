@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **9** partial · **10** experimental · **2** blocked · **48** not implemented
+**14/83** verified requirements · **9** partial · **11** experimental · **2** blocked · **47** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -36,7 +36,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
-| Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
@@ -188,7 +188,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | DELTA-01 | [ ] | Bounded resumable chunk and file transfer | Resume from verified offsets, reject conflicts, quarantine bad data and preserve revision tombstones. |
-| DELTA-02 | [ ] | Binary delta evaluation and fallback | Benchmark logical records, fixed chunks and delta schemes. Preserve full-extent fallback. |
+| DELTA-02 | 🧪 | Binary delta evaluation and fallback | Fixed-block prototype measured aligned, shifted and gzip workloads with whole-extent fallback. Rolling, content-defined and native-record comparisons remain open. [Fixed-block experiment](docs/FIXED_BLOCK_DELTAS.md) |
 
 ## Compression, deduplication and bandwidth optimization
 
