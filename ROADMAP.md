@@ -224,7 +224,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | NET-01 | [ ] | Reconnect, retry and durable transfer resume | Distinguish late/duplicate acknowledgements, preserve credit and recover only from trusted replicas. |
-| NET-02 | 🧪 | Fault-aware healing and degraded operation | The connected fixture withholds effects and refuses undecided recovery after interrupted prepare or a one-way loss of the signed receipt. Production healing and full network, database and storage fault coverage remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NET-02 | 🧪 | Fault-aware healing and degraded operation | The connected fixture withholds effects after interrupted prepare or one-way receipt loss. It fails closed if the bounded output hold fills. The receipt-deadline control uses isolated terrain for reproducibility. Production healing and full fault coverage remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 
 ## Setup wizard and administrative commands
 

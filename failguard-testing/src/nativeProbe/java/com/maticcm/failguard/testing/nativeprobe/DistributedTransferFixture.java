@@ -303,7 +303,8 @@ final class DistributedTransferFixture implements Listener {
                             || !Files.exists(directory.resolve("receipt-lane-cut"))) {
                         throw timeout;
                     }
-                    plugin.getLogger().info("M6_RECEIPT_RETURN_TIMED_OUT");
+                    channel.eventLoop().execute(() -> plugin.getLogger().info("M6_RECEIPT_RETURN_TIMED_OUT held="
+                            + gate.size() + " packets=" + gate.packetMix()));
                     return;
                 }
                 if (!baseline) {

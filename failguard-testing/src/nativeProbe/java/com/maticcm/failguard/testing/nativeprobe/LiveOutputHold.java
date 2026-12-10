@@ -6,6 +6,7 @@ import io.netty.channel.ChannelPromise;
 import io.netty.util.ReferenceCountUtil;
 import java.nio.channels.ClosedChannelException;
 import java.util.ArrayDeque;
+import java.util.TreeMap;
 import java.util.logging.Logger;
 
 /** Bounded, event-loop-confined hold for the connected transfer fixture. */
@@ -16,6 +17,7 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
     private final ArrayDeque<Held> held = new ArrayDeque<>();
     private final Logger logger;
     private boolean armed;
+    private boolean overflowed;
 
     LiveOutputHold(Logger logger) {
         this.logger = logger;
@@ -27,6 +29,14 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
 
     int size() {
         return held.size();
+    }
+
+    String packetMix() {
+        var counts = new TreeMap<String, Integer>();
+        for (Held packet : held) {
+            counts.merge(packet.message().getClass().getSimpleName(), 1, Integer::sum);
+        }
+        return counts.toString();
     }
 
     int drain(ChannelHandlerContext context, boolean prefix) {
@@ -59,7 +69,10 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
             held.add(new Held(message, promise));
         } else {
             ReferenceCountUtil.release(message);
-            logger.severe("M6_FIXTURE_FAILED output hold exhausted at " + held.size() + " packets");
+            if (!overflowed) {
+                overflowed = true;
+                logger.severe("M6_FIXTURE_FAILED output hold exhausted at " + held.size() + " packets " + packetMix());
+            }
             promise.tryFailure(new IllegalStateException("Output hold exhausted"));
             context.close();
         }

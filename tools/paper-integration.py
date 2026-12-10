@@ -93,7 +93,7 @@ def free_port():
 
 @contextmanager
 def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, benchmark=False, properties=(),
-                 forwarding_secret=None):
+                 forwarding_secret=None, quiet_terrain=False):
     work = root / (direction if mode == "connected" else f"{direction}-{mode}")
     plugins = work / "plugins"
     plugins.mkdir(parents=True)
@@ -105,9 +105,16 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
         shutil.copyfile(jar, plugins / jar.name)
     port = free_port()
     (work / "eula.txt").write_text("eula=true\n", encoding="ascii")
+    generator = ""
+    if quiet_terrain:
+        # A solid floor in a biome with no natural mob spawns isolates the receipt timeout.
+        generator = "generator-settings=" + json.dumps({
+            "biome": "minecraft:the_void", "features": False, "lakes": False,
+            "layers": [{"block": "minecraft:bedrock", "height": 1}, {"block": "minecraft:stone", "height": 3}],
+        }, separators=(",", ":")) + "\n"
     (work / "server.properties").write_text(
         f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\n"
-        "white-list=true\nview-distance=3\nsimulation-distance=3\nlevel-type=minecraft:flat\nlevel-seed=9150\n",
+        "white-list=true\nview-distance=3\nsimulation-distance=3\nlevel-type=minecraft:flat\nlevel-seed=9150\n" + generator,
         encoding="ascii")
     operator = {"uuid": "c71e422e-8688-3b05-a59b-6ca59170a5e9", "name": "FailGuardProbe"}
     whitelist = [operator]
@@ -429,12 +436,12 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
     response_cut = case / "receipt-lane-cut" if boundary == "receipt-return-partition" else None
     with delayed_transport(transport_port, delay_ms, response_cut) as primary_transport, launch_paper(
             case, java, paper, runtime, direction, "distributed-standby",
-            forwarding_secret=forwarding_secret,
+            forwarding_secret=forwarding_secret, quiet_terrain=response_cut is not None,
             properties=properties + (f"-Dfailguard.fixture.transportPort={transport_port}",)) as (
             standby, standby_log, standby_port):
         wait_for_start(standby, standby_log, "M6_STANDBY_READY")
         with launch_paper(case, java, paper, runtime, direction, "distributed-primary",
-                          forwarding_secret=forwarding_secret,
+                          forwarding_secret=forwarding_secret, quiet_terrain=response_cut is not None,
                           properties=properties + (f"-Dfailguard.fixture.transportPort={primary_transport}",)) as (
                 primary, primary_log, primary_port):
             wait_for_start(primary, primary_log, "M6_PRIMARY_READY")
@@ -503,9 +510,9 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
     parser.add_argument("--distributed", action="store_true", help="run separated Paper crash and recovery cases")
-    boundaries = ("after-commit", "ambiguous-commit", "after-prepare", "before-receipt", "before-prepare",
-                  "stale-owner", "baseline-rollback", "before-durability", "interrupted-prepare",
-                  "receipt-return-partition")
+    boundaries = ("receipt-return-partition", "after-commit", "ambiguous-commit", "after-prepare",
+                  "before-receipt", "before-prepare", "stale-owner", "baseline-rollback",
+                  "before-durability", "interrupted-prepare")
     parser.add_argument("--boundary", action="append", choices=boundaries)
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")

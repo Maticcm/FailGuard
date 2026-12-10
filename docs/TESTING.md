@@ -22,6 +22,8 @@ The portable connected fixture requires Python 3.12+, Java 25, Node.js, npm and 
 
 The distributed crash fixture uses python tools/paper-integration.py --accept-minecraft-eula --distributed with the MariaDB fixture environment. The Linux workflow supplies a disposable database for this run. See DISTRIBUTED_PAPER_FIXTURE.md for the protected envelope and remaining gates.
 
+The receipt-return partition is the first default Paper crash case. It uses a flat biome without natural mob spawns to exercise the receipt deadline and the 1,024-object output bound predictably. The runner preserves the outbound packet counts at the deadline in the primary log.
+
 ## Fetch diagnostics
 
 Run `python tools/paper-integration.py --accept-minecraft-eula --fetch` with the same prerequisites. Use `--paper-jar` and `--velocity-jar` to point to checksum-verified local runtimes. The runner loads the two shipped plugin JARs. It checks ordered startup logs and fetch output in both consoles. An independent Paper client checks the permission denial, tab completion, alias and live online-player count. The Gradle build also checks layout, branding, uptime, completion and that both JARs carry the same SVG without bundling Adventure.
