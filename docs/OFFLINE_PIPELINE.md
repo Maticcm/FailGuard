@@ -1,0 +1,17 @@
+# Offline deployment synchronization
+
+`DeploymentPipeline` takes disposable, operator-controlled snapshot, staging and transfer roots. Run its synchronous calls on an I/O worker. The deployment controller supplies previous and selected manifest identities and the direct lineage. These identities cover deployment artifacts. Authoritative gameplay checkpoint selection and live activation stay on the serving path.
+
+A durable reconciliation claim drives inventory and classification. Each included path needs an explicit digest approval and passes the stable snapshot reader. Missing or excluded approved content fails the claim without creating a tombstone. Removing a previously live member requires an explicit retirement and verified absence. Repository manifests are saved before reconciliation acknowledges work. Repeating a scan with the same membership reuses the previous manifest ID.
+
+The receiver checks selected lineage and download budget before creating a staged generation. Existing sources are rehashed. The planner can reuse verified previous bytes and results of earlier preparation operations. Downloads use 64 KiB chunk identities and an exact whole-artifact digest, and reuse published chunks after interruption. The current source adapter reads directly from a local private snapshot. It validates the whole approved artifact before passing its first chunk to the receiver. Provider calls and filesystem publication are synchronous. Authenticated network transfer and working-set limits across concurrent deployments remain open.
+
+Staging verifies each input and the complete published tree. New generations omit retired members and retain predecessor trees. The result carries exact deployment identity, verified file count and bytes. It does not update a serving pointer or touch a live server directory.
+
+## Integrated verification
+
+On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon clean test --warning-mode fail` passed 55 tests with zero failures, errors or skips. This included 47 storage tests.
+
+The integrated scenarios reconcile real private trees, exclude host and world files, verify exact approved content, reject a same-size transfer-source replacement, preserve a received out-of-order chunk, plan a zero-download revision with a rename and duplicate, require explicit retirement, and reject rollback to a stale installed head. Independent assertions compare files, lineage, retained predecessors and final bytes.
+
+A child JVM ran the pipeline and was forcibly killed after its first chunk publication. No completed generation was visible. The test read the verified chunk set after the kill, resumed via a fresh pipeline instance and independently compared the published bytes. The forced tests establish process-crash behavior. Power-loss validation and connected-cluster qualification remain open.

@@ -19,3 +19,10 @@ A detached checkout at `8240a85` overlaid changed production and test files unde
 3. `2718f46` prune preview, `c988293` content catalog, `d8a6f26` fixed-block delta, `33c006c` prefetch and `7e93be0` chunk metadata.
 
 `./gradlew --no-daemon clean test --warning-mode fail` passed 79 tests with zero failures, errors or skips. This included 71 storage tests. The combined run reused the ordinary test entry points. Connected Paper/Velocity and MariaDB qualification remain separate.
+
+## Current verification and review
+
+- Linux lock custody was reproduced and corrected in #19. The same guard and child-JVM proof are on #7, #13 and #16.
+- #20 provides a hosted Linux symlink and Windows junction qualification matrix. The local Linux filesystem tests pass. Check native jobs after #3 integrates before closing FILES-01.
+- The offline pipeline branch combines prerequisites #3, #7, #8, #12 and #19. Linux clean tests passed 55 tests including the complete pipeline process-kill control.
+- Next check hosted platform/native results and merge status. Narrow this stacked branch when prerequisite source commits integrate. Check the lead-owned immutable head type before adding storage pins or receipts.
