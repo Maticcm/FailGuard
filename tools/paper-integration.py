@@ -400,7 +400,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                         stalled = time.monotonic()
                         authority_cut.touch(exist_ok=False)
                         verify_closed_during_database_loss(case, authority_cut, proxy, proxy_log, port,
-                                                           standby_log, primary_client, client, direction)
+                                                           standby_runtime, primary_client, client, direction)
                     elif link_cut is not None:
                         wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_HEARTBEAT_VERIFIED", "M6_PROXY_CLIENT_HEARTBEAT_REJECTED")
                         stalled = time.monotonic()
@@ -486,13 +486,16 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 raise RuntimeError("Both backends must stay alive throughout the proxy restart")
 
 
-def verify_closed_during_database_loss(case, cut, proxy, proxy_log, port, standby_log, primary_client, client,
+def verify_closed_during_database_loss(case, cut, proxy, proxy_log, port, standby_runtime, primary_client, client,
                                        direction):
+    standby, standby_log, _ = standby_runtime
     wait_for_log(proxy, proxy_log, "M6_PROXY_DATABASE_AUTHORITY_UNAVAILABLE")
     if not cut.with_suffix(".observed").exists() or primary_client.wait(timeout=10) != 0:
         raise RuntimeError(f"Expected database isolation and frontend closure with held effects. See {proxy_log}")
     run(client_command(client, port, direction, "denied-readiness"), case, 10, case / "database-outage-client.log")
     wait_for_log(proxy, proxy_log, "M6_PROXY_READINESS_DENIED")
+    wait_for_start(standby, standby_log, "M6_EXPIRED_LEASE_STILL_FENCED")
+    run(client_command(client, port, direction, "denied-readiness"), case, 10, case / "expired-unfenced-client.log")
     if ("M6_PROXY_ROUTE_REVOKED" in proxy_log.read_text(encoding="utf-8", errors="replace")
             or "M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace")):
         raise RuntimeError(f"A route was promoted without confirmed database authority. See {proxy_log}")

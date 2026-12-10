@@ -558,7 +558,17 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             var target = new StandbyPrepare(journal, key);
             plugin.getLogger().info("M6_STANDBY_READY");
             String recoveryTrigger = "stale-owner".equals(boundary) ? "promote-live-primary" : "primary-killed";
+            var standbyOwnership = new OwnershipStore(database);
+            boolean expiredLeaseChallenged = false;
             while (!canBeginRecovery(closures, journal, recoveryTrigger)) {
+                if (databaseOutageFixture && !expiredLeaseChallenged && journal.pending().isPresent()
+                        && Files.exists(directory.resolve("proxy-database-cut")) && standbyOwnership.current(stream).isEmpty()) {
+                    if (Objects.requireNonNull(closures).tryAcquireAfterClose(stream, UUID.randomUUID(), 1, LEASE).isPresent()) {
+                        throw new IllegalStateException("Expired lease bypassed signed route closure");
+                    }
+                    expiredLeaseChallenged = true;
+                    plugin.getLogger().info("M6_EXPIRED_LEASE_STILL_FENCED");
+                }
                 try (var socket = (SSLSocket) listener.accept()) {
                     PrepareProtocol.serve(socket, mutation -> {
                         if (rollbackFixture && mutation.parent() == 1) {

@@ -101,3 +101,5 @@ The Windows one-way backend link tests verified the read-only view 14.40 s after
 The connected frontend also sends one fabricated probe on the reserved backend channel before the valid gameplay click. The runner requires Velocity to reject that message and the independent client fails if it receives an internal backend probe. Both one-way fault cases still recovered their committed state.
 
 Both proxy database-loss controls passed on Windows. The read-only view verified in 13.98 s and 14.13 s from the cut. In each trial a protocol client was refused while the database path was cut, then reconnected after the same proxy persisted its closure and verified standby readiness.
+
+The extended controls kept the cut in place until the standby observed authoritative lease expiry. A guarded acquisition remained blocked without signed closure. A second independent login was refused before the cut was cleared. Withdrawal and deposit verified read-only recovery in 15.47 s and 15.48 s from the cut.

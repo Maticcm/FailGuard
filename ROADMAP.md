@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after backend loss, stalls, one-way backend cuts and loss of its database path. Signed readiness gates read-only reconnect, including after same-host restart during staging. Whole-database outages, broader partitions, persisted recovery transitions and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after backend loss, stalls, one-way backend cuts and loss of its database path. An expired lease alone cannot promote the surviving backend while database connectivity is lost at the proxy. Signed readiness gates read-only reconnect. Whole-database outages, broader partitions, persisted recovery and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 
