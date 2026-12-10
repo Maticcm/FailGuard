@@ -2,6 +2,8 @@
 
 See the [public roadmap](../ROADMAP.md) for product requirements, evidence and generated progress.
 
+AGENT-02 owns M8 implementation and the synchronization and storage work in M11. The lead owns the authoritative path. See [coordination](COORDINATION.md) for interfaces and pull request review.
+
 | Milestone | Depends on | Status | Exit gate |
 | --- | --- | --- | --- |
 | M0 Planning | — | Recorded | Plan, feasibility, risks and execution gates exist before code |

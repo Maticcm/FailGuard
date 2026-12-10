@@ -12,6 +12,8 @@ FailGuard is building active-passive Minecraft clustering for two stock Paper se
 
 The denominator counts individually tracked requirements. Only `[x]` contributes to completion. Verified foundation work does not establish production readiness. Add, reopen or remove an item when its actual scope changes. The [technical roadmap](docs/ROADMAP.md) tracks engineering dependencies and exit gates.
 
+The [development coordination guide](docs/COORDINATION.md) records ownership of the authoritative gameplay and synchronization workstreams.
+
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 

@@ -10,6 +10,7 @@ Add regression tests for consistency fixes. Use independent state and protocol o
 
 Keep changes focused. Use descriptive imperative commit messages and separate planning from code. Update the roadmap and development log. Coordinate shared protocol/schema changes, version incompatibilities and test migration/resumption. Avoid production secrets, public release artifacts and unsupported guarantees. Do not copy upstream code or grant an open-source license to original FailGuard code.
 
+Follow [workstream ownership and review](docs/COORDINATION.md). Coordinate shared checkpoint, protocol, schema and activation changes through the linked GitHub issue. Keep synchronization work on `agent02/*` and reserve `docs/agents/AGENT-02.md` for AGENT-02.
 
 ## Roadmap maintenance
 
