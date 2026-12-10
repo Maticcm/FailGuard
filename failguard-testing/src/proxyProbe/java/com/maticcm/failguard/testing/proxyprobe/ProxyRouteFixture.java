@@ -6,7 +6,9 @@ import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
+import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
+import com.maticcm.failguard.database.SqlFailures;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
@@ -57,8 +59,9 @@ public final class ProxyRouteFixture {
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean watchHealth = "proxy-stall".equals(boundary) || "proxy-process-stall".equals(boundary);
     private final boolean watchLink = "proxy-link-partition".equals(boundary);
-    private final boolean watchAuthority = "proxy-database-outage".equals(boundary);
-    private final boolean restartRecovery = "proxy-restart".equals(boundary);
+    private final boolean watchAuthority = "proxy-database-outage".equals(boundary) || "shared-database-outage".equals(boundary);
+    private final boolean activeRestart = "proxy-active-restart".equals(boundary) || "proxy-prefix-restart".equals(boundary);
+    private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary);
     private OwnershipStore ownership;
     private RouteClosureStore closures;
     private RouteReadinessStore readiness;
@@ -77,6 +80,8 @@ public final class ProxyRouteFixture {
     private boolean releaseGranted;
     private OwnershipStore.Fence authorizedOwner;
     private RouteClosureStore.Proof pendingClosure;
+    private RouteSuccessorStore restartClosure;
+    private OwnershipStore.Fence restartOwner;
     private volatile boolean primaryTransportLost;
 
     @Inject
@@ -124,6 +129,11 @@ public final class ProxyRouteFixture {
             synchronized (this) {
                 if (recordedOwner.isEmpty() && (boot == null || boot.generation() == 1)) {
                     route = "primary";
+                } else if (activeRestart && boot != null && boot.generation() == 2
+                        && recordedOwner.filter(owner -> owner.epoch() == 1).isPresent()) {
+                    restartClosure = new RouteSuccessorStore(database, boot.predecessor(), boot.session(), proxyKey);
+                    restartOwner = recordedOwner.orElseThrow();
+                    logger.info("M6_PROXY_BOOT_SUCCESSOR");
                 } else if (boot != null && boot.generation() == 2 && recordedOwner.filter(owner -> owner.epoch() == 2).isPresent()) {
                     // This boot has no prior frontend. The normal readiness check still governs admission.
                     revoked = true;
@@ -294,7 +304,7 @@ public final class ProxyRouteFixture {
             return;
         }
         try {
-            if (failed || !retryPendingClosure()) {
+            if (failed || !retryPendingClosure() || !publishRestartClosure()) {
                 return;
             }
             if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))
@@ -334,6 +344,29 @@ public final class ProxyRouteFixture {
         } finally {
             polling.set(false);
         }
+    }
+
+    private boolean publishRestartClosure() throws SQLException {
+        if (restartOwner == null) {
+            return true;
+        }
+        if (custody == null || !custody.isValid()) {
+            throw new SQLException("Successor lost its exclusive proxy custody");
+        }
+        if (!Files.exists(directory.resolve("verify-active-restart-closure"))) {
+            return false;
+        }
+        try {
+            restartClosure.publish(restartOwner, closureKey);
+        } catch (SQLException failure) {
+            if (!restartClosure.hasPublished(restartOwner)) {
+                throw failure;
+            }
+        }
+        restartOwner = null;
+        revoked = true;
+        logger.info("M6_PROXY_SUCCESSOR_ROUTE_CLOSED");
+        return true;
     }
 
     private synchronized boolean backendLinkTimedOut() {
@@ -403,7 +436,7 @@ public final class ProxyRouteFixture {
                 revoke();
             }
         } catch (SQLException failure) {
-            if (!connectionFailure(failure)) {
+            if (!SqlFailures.connectionUnavailable(failure)) {
                 throw failure;
             }
             withdrawDuringDatabaseOutage();
@@ -442,15 +475,11 @@ public final class ProxyRouteFixture {
             pendingClosure = null;
             return true;
         } catch (SQLException failure) {
-            if (!connectionFailure(failure)) {
+            if (!SqlFailures.connectionUnavailable(failure)) {
                 throw failure;
             }
             return false;
         }
-    }
-
-    private static boolean connectionFailure(SQLException failure) {
-        return failure.getSQLState() != null && failure.getSQLState().startsWith("08");
     }
 
     private void failClosed(SQLException failure) {
