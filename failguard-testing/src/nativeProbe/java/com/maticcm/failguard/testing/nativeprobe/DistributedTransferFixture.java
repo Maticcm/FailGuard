@@ -9,6 +9,7 @@ import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
+import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
@@ -95,6 +96,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean processStallFixture = "proxy-process-stall".equals(boundary);
     private final boolean linkPartitionFixture = "proxy-link-partition".equals(boundary);
     private final boolean databaseOutageFixture = "proxy-database-outage".equals(boundary);
+    private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary);
     private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
@@ -112,12 +114,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final AtomicLong completedTicks = new AtomicLong();
     private final CountDownLatch resumeSimulation = new CountDownLatch(1);
     private long heartbeatSequence;
+    private boolean healthDatabaseUnavailable;
 
     DistributedTransferFixture(JavaPlugin plugin, ExecutorService io, boolean standby) {
         this.plugin = plugin;
         this.io = io;
         this.standby = standby;
-        healthWorker = !standby && (stallFixture || processStallFixture)
+        healthWorker = !standby && (stallFixture || processStallFixture || sharedOutageFixture)
                 ? Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("failguard-fixture-health").factory())
                 : null;
         var server = ((org.bukkit.craftbukkit.CraftServer) plugin.getServer()).getServer();
@@ -165,8 +168,16 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
         try {
             health.publish(current, ++heartbeatSequence, tick);
+            healthDatabaseUnavailable = false;
         } catch (java.sql.SQLException failure) {
-            fail(failure);
+            if (sharedOutageFixture && SqlFailures.connectionUnavailable(failure)) {
+                if (!healthDatabaseUnavailable) {
+                    healthDatabaseUnavailable = true;
+                    plugin.getLogger().info("M6_PRIMARY_DATABASE_UNAVAILABLE");
+                }
+            } else {
+                fail(failure);
+            }
         }
     }
 
@@ -435,7 +446,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             + TimeUnit.NANOSECONDS.toMillis(committed - inputNanos));
                     switch (boundary) {
                         case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
-                             "proxy-link-partition", "proxy-database-outage", "proxy-active-restart" ->
+                             "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
+                             "proxy-active-restart" ->
                                 requestDrain(database, owners, fence, mutation, channel);
                         default -> { }
                     }
@@ -476,7 +488,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
         plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
         if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture || linkPartitionFixture
-                || databaseOutageFixture || activeRestartFixture) {
+                || databaseOutageFixture || sharedOutageFixture || activeRestartFixture) {
             // Pause at the check/use boundary with the real release permit already verified.
             plugin.getLogger().info("M6_PRIMARY_HELD_AFTER_AUTHORIZATION");
             if (stallFixture) {
@@ -564,6 +576,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             String recoveryTrigger = "stale-owner".equals(boundary) ? "promote-live-primary" : "primary-killed";
             var standbyOwnership = new OwnershipStore(database);
             boolean expiredLeaseChallenged = false;
+            boolean standbyDatabaseUnavailable = false;
             RouteSuccessorStore successorClosure = null;
             UUID servingProxy = proxyIdentity;
             while (true) {
@@ -580,8 +593,27 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             }
                         }
                     }
-                } else if (canBeginRecovery(closures, journal, recoveryTrigger)) {
-                    break;
+                } else {
+                    try {
+                        boolean recover = canBeginRecovery(closures, journal, recoveryTrigger);
+                        if (standbyDatabaseUnavailable) {
+                            plugin.getLogger().info("M6_STANDBY_DATABASE_RESTORED");
+                            standbyDatabaseUnavailable = false;
+                        }
+                        if (recover) {
+                            break;
+                        }
+                    } catch (java.sql.SQLException failure) {
+                        if (!sharedOutageFixture || !SqlFailures.connectionUnavailable(failure)) {
+                            throw failure;
+                        }
+                        if (!standbyDatabaseUnavailable) {
+                            standbyDatabaseUnavailable = true;
+                            plugin.getLogger().info("M6_STANDBY_DATABASE_UNAVAILABLE");
+                        }
+                        Thread.sleep(200);
+                        continue;
+                    }
                 }
                 if (databaseOutageFixture && !expiredLeaseChallenged && journal.pending().isPresent()
                         && Files.exists(directory.resolve("proxy-database-cut")) && standbyOwnership.current(stream).isEmpty()) {

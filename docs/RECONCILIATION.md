@@ -11,3 +11,5 @@ A dirty marker is forced before work begins and cleared after completion. The pr
 ## Verification
 
 On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified actual Linux WatchService file creation, new directories, atomic replacement and deletion, as well as periodic recovery with coverage limits. Queue controls exercise coalescing, a request during an in-flight scan, retry, stale-claim refusal and a forcibly terminated child JVM with an unfinished claim.
+
+The full storage suite also verified that a duplicate open in one JVM leaves custody held against an independent child JVM. This uses the shared lock-path reservation from PR #19.

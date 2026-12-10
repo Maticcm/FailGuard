@@ -3,6 +3,7 @@ package com.maticcm.failguard.storage.reconcile;
 import static com.maticcm.failguard.storage.reconcile.DirtyReconciliation.Reason.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.maticcm.failguard.storage.fs.LockProbe;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,6 +16,23 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ReconciliationTest {
     @TempDir Path temp;
+
+    @Test
+    void rejectedSameJvmOpenPreservesCustodyAgainstAnIndependentProcess() throws Exception {
+        try (var owner = DirtyReconciliation.open(temp)) {
+            assertThrows(IOException.class, () -> DirtyReconciliation.open(temp));
+            var probe = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", location(LockProbe.class), LockProbe.class.getName(),
+                    temp.resolve("reconcile.lock").toString()).redirectErrorStream(true).start();
+            try {
+                assertTrue(probe.waitFor(10, TimeUnit.SECONDS));
+                assertEquals(0, probe.exitValue());
+                assertEquals("HELD", probe.inputReader().readLine());
+            } finally {
+                probe.destroyForcibly();
+            }
+        }
+    }
 
     @Test
     void aCompletedScanCannotClearNewWorkAndFailedScansRetry() throws IOException {

@@ -1,9 +1,8 @@
 package com.maticcm.failguard.storage.reconcile;
 
+import com.maticcm.failguard.storage.fs.LocalCustody;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -25,15 +24,13 @@ public final class DirtyReconciliation implements AutoCloseable {
     }
 
     private final Path marker;
-    private final FileChannel lockChannel;
-    private final FileLock lock;
+    private final LocalCustody custody;
     private final EnumSet<Reason> pending = EnumSet.noneOf(Reason.class);
     private Work current;
 
-    private DirtyReconciliation(Path root, FileChannel lockChannel, FileLock lock) {
+    private DirtyReconciliation(Path root, LocalCustody custody) {
         this.marker = root.resolve("reconcile.dirty");
-        this.lockChannel = lockChannel;
-        this.lock = lock;
+        this.custody = custody;
     }
 
     public static DirtyReconciliation open(Path stateDirectory) throws IOException {
@@ -41,28 +38,20 @@ public final class DirtyReconciliation implements AutoCloseable {
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !root.equals(root.toRealPath())) {
             throw new IOException("Reconciliation state directory is invalid");
         }
-        Path lockPath = root.resolve("reconcile.lock");
-        if (Files.exists(lockPath, LinkOption.NOFOLLOW_LINKS)) {
-            requireEmptyFile(lockPath);
-        }
-        FileChannel channel = FileChannel.open(lockPath, StandardOpenOption.CREATE,
-                StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+        var custody = LocalCustody.acquire(root.resolve("reconcile.lock"));
         try {
-            FileLock lock = channel.tryLock();
-            if (lock == null) {
-                throw new IOException("Reconciliation already has a local owner");
-            }
-            var queue = new DirtyReconciliation(root, channel, lock);
+            var queue = new DirtyReconciliation(root, custody);
             if (Files.exists(queue.marker, LinkOption.NOFOLLOW_LINKS)) {
                 queue.request(Reason.RESTART_PENDING);
             }
             queue.request(Reason.STARTUP);
             return queue;
-        } catch (OverlappingFileLockException conflict) {
-            channel.close();
-            throw new IOException("Reconciliation already has a local owner");
-        } catch (IOException | RuntimeException failure) {
-            channel.close();
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                custody.close();
+            } catch (IOException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
             throw failure;
         }
     }
@@ -109,13 +98,7 @@ public final class DirtyReconciliation implements AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
-        try {
-            if (lock.isValid()) {
-                lock.release();
-            }
-        } finally {
-            lockChannel.close();
-        }
+        custody.close();
     }
 
     Path stateDirectory() {
@@ -123,7 +106,7 @@ public final class DirtyReconciliation implements AutoCloseable {
     }
 
     private void requireOpen() throws IOException {
-        if (!lock.isValid()) {
+        if (!custody.isValid()) {
             throw new IOException("Reconciliation is closed");
         }
     }

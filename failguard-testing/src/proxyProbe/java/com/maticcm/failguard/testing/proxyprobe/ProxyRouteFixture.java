@@ -8,6 +8,7 @@ import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
+import com.maticcm.failguard.database.SqlFailures;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
@@ -58,7 +59,7 @@ public final class ProxyRouteFixture {
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean watchHealth = "proxy-stall".equals(boundary) || "proxy-process-stall".equals(boundary);
     private final boolean watchLink = "proxy-link-partition".equals(boundary);
-    private final boolean watchAuthority = "proxy-database-outage".equals(boundary);
+    private final boolean watchAuthority = "proxy-database-outage".equals(boundary) || "shared-database-outage".equals(boundary);
     private final boolean activeRestart = "proxy-active-restart".equals(boundary);
     private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary);
     private OwnershipStore ownership;
@@ -435,7 +436,7 @@ public final class ProxyRouteFixture {
                 revoke();
             }
         } catch (SQLException failure) {
-            if (!connectionFailure(failure)) {
+            if (!SqlFailures.connectionUnavailable(failure)) {
                 throw failure;
             }
             withdrawDuringDatabaseOutage();
@@ -474,15 +475,11 @@ public final class ProxyRouteFixture {
             pendingClosure = null;
             return true;
         } catch (SQLException failure) {
-            if (!connectionFailure(failure)) {
+            if (!SqlFailures.connectionUnavailable(failure)) {
                 throw failure;
             }
             return false;
         }
-    }
-
-    private static boolean connectionFailure(SQLException failure) {
-        return failure.getSQLState() != null && failure.getSQLState().startsWith("08");
     }
 
     private void failClosed(SQLException failure) {
