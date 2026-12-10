@@ -10,8 +10,10 @@ Staging verifies each input and the complete published tree. New generations omi
 
 ## Integrated verification
 
-On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon clean test --warning-mode fail` passed 55 tests with zero failures, errors or skips. This included 47 storage tests.
+On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon clean test --warning-mode fail` passed 57 tests with zero failures, errors or skips. This included 49 storage tests.
 
 The integrated scenarios reconcile real private trees, exclude host and world files, verify exact approved content, reject a same-size transfer-source replacement, preserve a received out-of-order chunk, plan a zero-download revision with a rename and duplicate, require explicit retirement, and reject rollback to a stale installed head. Independent assertions compare files, lineage, retained predecessors and final bytes.
 
 A child JVM ran the pipeline and was forcibly killed after its first chunk publication. No completed generation was visible. The test read the verified chunk set after the kill, resumed via a fresh pipeline instance and independently compared the published bytes. The forced tests establish process-crash behavior. Power-loss validation and connected-cluster qualification remain open.
+
+Review follow-up fixtures also drive reconciliation through an actual WatchService change and exercise directory-to-file and file-to-directory replacement while retaining older immutable trees. Both use the complete pipeline.

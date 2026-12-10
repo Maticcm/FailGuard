@@ -50,31 +50,43 @@ public final class StableFileHash {
     }
 
     static Path resolve(Path snapshotRoot, ArtifactPath path) throws IOException {
-        return resolve(snapshotRoot, path, false);
-    }
-
-    static boolean absent(Path root, ArtifactPath path) throws IOException {
-        return Files.notExists(resolve(root, path, true), LinkOption.NOFOLLOW_LINKS);
-    }
-
-    private static Path resolve(Path snapshotRoot, ArtifactPath path, boolean allowMissingParent) throws IOException {
-        Path root = snapshotRoot.toAbsolutePath().normalize();
-        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !root.equals(root.toRealPath())) {
-            throw new IOException("Snapshot root must be a real directory");
-        }
-        Path file = root;
+        Path file = requireRoot(snapshotRoot);
         String[] parts = path.value().split("/");
         for (int i = 0; i < parts.length - 1; i++) {
             file = file.resolve(parts[i]);
-            if (allowMissingParent && Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
-                return root.resolve(path.value());
-            }
             if (!Files.isDirectory(file, LinkOption.NOFOLLOW_LINKS) || !file.equals(file.toRealPath())) {
                 throw new IOException("Snapshot path traverses an invalid directory");
             }
         }
-        file = file.resolve(parts[parts.length - 1]);
-        return file;
+        return file.resolve(parts[parts.length - 1]);
+    }
+
+    static boolean lacksRegularFile(Path snapshotRoot, ArtifactPath path) throws IOException {
+        Path current = requireRoot(snapshotRoot);
+        String[] parts = path.value().split("/");
+        for (int i = 0; i < parts.length; i++) {
+            current = current.resolve(parts[i]);
+            if (Files.notExists(current, LinkOption.NOFOLLOW_LINKS)) {
+                return true;
+            }
+            var attributes = attributes(current);
+            if ((!attributes.isDirectory() && !attributes.isRegularFile()) || !current.equals(current.toRealPath())) {
+                throw new IOException("Snapshot retirement path is redirected or unsupported");
+            }
+            boolean last = i == parts.length - 1;
+            if (attributes.isRegularFile() || last) {
+                return attributes.isDirectory() || !last;
+            }
+        }
+        throw new IllegalStateException("Artifact path has no components");
+    }
+
+    private static Path requireRoot(Path snapshotRoot) throws IOException {
+        Path root = snapshotRoot.toAbsolutePath().normalize();
+        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !root.equals(root.toRealPath())) {
+            throw new IOException("Snapshot root must be a real directory");
+        }
+        return root;
     }
 
     static String readTwice(SeekableByteChannel channel, long expectedBytes) throws IOException {

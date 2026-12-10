@@ -3,6 +3,7 @@ package com.maticcm.failguard.storage.sync;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.maticcm.failguard.storage.MutationCodec;
+import com.maticcm.failguard.storage.reconcile.DirectoryWatchHints;
 import com.maticcm.failguard.storage.reconcile.DirtyReconciliation;
 import com.maticcm.failguard.storage.transfer.ChunkTransfer;
 import java.io.IOException;
@@ -106,6 +107,78 @@ class DeploymentPipelineTest {
         assertTrue(Files.exists(a.directory().resolve(OLD.value())));
         assertThrows(IllegalArgumentException.class,
                 () -> pipeline.stage(first.id(), second.id(), List.of(first.id()), source, 999_999));
+    }
+
+    @Test
+    void stagesDirectoryToFileAndFileToDirectoryChangesWithoutDeletingRetainedBytes() throws Exception {
+        Path source = Files.createDirectory(temp.resolve("source"));
+        Path catalog = Files.createDirectory(temp.resolve("catalog"));
+        Path transfer = Files.createDirectory(temp.resolve("transfer"));
+        Path staged = Files.createDirectory(temp.resolve("staged"));
+        Path state = Files.createDirectory(temp.resolve("state"));
+        byte[] content = {7, 9};
+        // Both candidate names are in a plugin-owned subtree and can carry approved data.
+        var directoryMember = new ArtifactPath("plugins/Example/Old/data.db");
+        var rootMember = new ArtifactPath("plugins/Example/Old");
+        var policy = new InventoryPolicy(Set.of(), Set.of(directoryMember, rootMember), Set.of());
+        write(source, directoryMember, content);
+        var pipeline = pipeline(policy, catalog, staged, transfer);
+        try (var queue = DirtyReconciliation.open(state)) {
+            var first = pipeline.reconcile(queue, source, NODE, DEPLOYMENT, 1, null,
+                    Map.of(directoryMember, digest(content)), Set.of()).orElseThrow();
+            var a = pipeline.stage(first.id(), null, List.of(first.id()), source, content.length);
+            Files.delete(source.resolve(directoryMember.value()));
+            Files.delete(source.resolve(rootMember.value()));
+            write(source, rootMember, content);
+            queue.request(DirtyReconciliation.Reason.PERIODIC);
+            var second = pipeline.reconcile(queue, source, NODE, DEPLOYMENT, 2, first.id(),
+                    Map.of(rootMember, digest(content)), Set.of(directoryMember)).orElseThrow();
+            var b = pipeline.stage(second.id(), first.id(), List.of(second.id()), source, 0);
+            assertArrayEquals(content, Files.readAllBytes(b.directory().resolve(rootMember.value())));
+            assertTrue(Files.isRegularFile(a.directory().resolve(directoryMember.value())));
+            Files.delete(source.resolve(rootMember.value()));
+            write(source, directoryMember, content);
+            queue.request(DirtyReconciliation.Reason.PERIODIC);
+            var third = pipeline.reconcile(queue, source, NODE, DEPLOYMENT, 3, second.id(),
+                    Map.of(directoryMember, digest(content)), Set.of(rootMember)).orElseThrow();
+            var c = pipeline.stage(third.id(), second.id(), List.of(third.id()), source, 0);
+            assertArrayEquals(content, Files.readAllBytes(c.directory().resolve(directoryMember.value())));
+            assertTrue(Files.isRegularFile(b.directory().resolve(rootMember.value())));
+        }
+    }
+
+    @Test
+    void filesystemWatchRequestsReconciliationAndPublishesTheExactNewBytes() throws Exception {
+        Path source = Files.createDirectory(temp.resolve("source"));
+        Path catalog = Files.createDirectory(temp.resolve("catalog"));
+        Path transfer = Files.createDirectory(temp.resolve("transfer"));
+        Path staged = Files.createDirectory(temp.resolve("staged"));
+        Path state = Files.createDirectory(temp.resolve("state"));
+        byte[] before = {1, 2, 3};
+        byte[] after = {4, 5, 6};
+        write(source, PLUGIN, before);
+        var pipeline = pipeline(singlePluginPolicy(), catalog, staged, transfer);
+        try (var queue = DirtyReconciliation.open(state);
+                var hints = new DirectoryWatchHints(source, 8, 32, 128, Duration.ofMinutes(5), queue)) {
+            var first = pipeline.reconcile(queue, source, NODE, DEPLOYMENT, 1, null,
+                    Map.of(PLUGIN, digest(before)), Set.of()).orElseThrow();
+            pipeline.stage(first.id(), null, List.of(first.id()), source, before.length);
+            write(source, PLUGIN, after);
+            var revised = assertTimeoutPreemptively(Duration.ofSeconds(8), () -> {
+                while (true) {
+                    hints.poll(32, 100);
+                    var candidate = pipeline.reconcile(queue, source, NODE, DEPLOYMENT, 2, first.id(),
+                            Map.of(PLUGIN, digest(after)), Set.of());
+                    if (candidate.isPresent()) {
+                        return candidate.orElseThrow();
+                    }
+                    Thread.sleep(10);
+                }
+            });
+            assertEquals(first.id(), revised.parent());
+            var target = pipeline.stage(revised.id(), first.id(), List.of(revised.id()), source, after.length);
+            assertArrayEquals(after, Files.readAllBytes(target.directory().resolve(PLUGIN.value())));
+        }
     }
 
     @Test

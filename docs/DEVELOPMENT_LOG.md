@@ -152,3 +152,5 @@
 - Integrated [AGENT-02 PR #5](https://github.com/Maticcm/FailGuard/pull/5) after all seven jobs passed in [run 48622699020](https://github.com/Maticcm/FailGuard/actions/runs/48622699020). Re-ran its storage crash tests on Windows and verified the merged-tree build and roadmap. Kept local staging receipt guarantees separate from network authority and platform power-loss qualification.
 
 - AGENT-02 connected offline discovery, exact-byte approval, reconciliation, lineage planning, resumable transfer and verified staging. `./gradlew --no-daemon clean test --warning-mode fail` passed 55 tests, 47 in storage. The integrated child receiver was forcibly killed after one chunk, and a fresh pipeline published the exact staged bytes. [Offline pipeline evidence](OFFLINE_PIPELINE.md)
+
+- AGENT-02 added end-to-end WatchService-triggered publication and both directions of approved directory/file replacement in FILES-02 and FILES-03. The Linux clean aggregate passed 57 tests, including 49 storage cases.

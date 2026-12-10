@@ -94,7 +94,7 @@ public final class DeploymentPipeline {
         for (var path : retirements) {
             var old = previous == null ? null : previous.entries().get(path);
             if (old == null || old.deleted() || approvals.containsKey(path)
-                    || !StableFileHash.absent(root, path)) {
+                    || !StableFileHash.lacksRegularFile(root, path)) {
                 throw new IOException("Invalid deployment retirement or source path still present");
             }
         }
