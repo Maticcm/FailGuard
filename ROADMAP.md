@@ -147,7 +147,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after abrupt backend loss and requires signed readiness before read-only reconnect. MariaDB tests verify distinct process and simulation ages. The connected stall watchdog, persisted recovery transitions and playable readiness are pending. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Health](docs/DATABASE_OWNERSHIP.md#separate-simulation-liveness) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after abrupt backend loss or a stale simulation with a fresh process heartbeat. Signed readiness gates read-only reconnect. Whole-process stalls, partitions, persisted recovery transitions and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

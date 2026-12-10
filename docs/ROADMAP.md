@@ -10,7 +10,7 @@ See the [public roadmap](../ROADMAP.md) for product requirements, evidence and g
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, socket-loss closure and pre-release crash decisions through Velocity | Qualify the full input and effect envelope, JVM stalls, proxy partitions and restart recovery, and the actual production JARs |
+| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, socket loss, main-thread stall and pre-release commit decisions | Qualify the full input and effect envelope, whole-process stalls, proxy partitions and restart recovery, and the actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
 | M8 Files/world baseline | M6 | Planned | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
@@ -33,4 +33,4 @@ Branch CI allows an active fault matrix to finish while a newer commit is queued
 
 Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.
 
-The [simulation health store](DATABASE_OWNERSHIP.md#separate-simulation-liveness) verifies independent heartbeat ages. M6 next connects this evidence to the Velocity watchdog while preserving the existing closure and readiness path.
+The [simulation health store](DATABASE_OWNERSHIP.md#separate-simulation-liveness) supplies independent heartbeat ages to the experimental Velocity watchdog. The [connected fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies main-thread-stall recovery.

@@ -26,6 +26,8 @@ The fixture binds the established primary backend channel to the exact admitted 
 
 The proxy decision controls crash before packet release. In the first case, a starting checkpoint has already committed. The connected client submits a later transfer and the primary is killed after verifying the standby's durable receipt, before a new database decision. The standby replays the starting checkpoint. In the second case, MariaDB commits the transfer and the fixture parks the JDBC reply. The primary is killed while the reply is unavailable. The standby reads the authoritative SQL decision and replays the transfer. Velocity detects the lost backend, closes the old route and requires signed readiness for both recoveries. The independent client verifies the expected checkpoint through the same still-running proxy.
 
+The simulation-stall control parks the Paper tick thread after Paper verifies its release permit and before packet drain. Completed ticks stop increasing. A separate bounded heartbeat task keeps publishing a new process sequence against the live epoch. Velocity requires an active primary backend channel, a process sample at most one second old and a simulation sample at least two seconds old. It then uses the same signed frontend-close path. The old primary resumes after replacement readiness and rejects its stale release. The runner verifies the old process remained alive and specifically requires a simulation-stall signal before recovery.
+
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
 ```text
@@ -34,6 +36,7 @@ python tools/paper-integration.py --accept-minecraft-eula --distributed --bounda
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-drain
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions --proxy-stall
 ```
 
 On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`, plus `.local/velocity.jar` when run with `-ProxyFence`. The portable runner can download both pinned JARs. CI retains diagnostic logs and excludes TLS key stores, forwarding secrets and staged player files.
@@ -71,3 +74,5 @@ The decoded input boundary passed both direct commit cases and the six Velocity 
 The receipt fixture held 92 outbound objects for withdrawal and 77 for deposit in the isolated terrain. Before isolating the terrain, the corresponding diagnostic samples held 522 and 146 objects. Entity position and movement updates were frequent in the earlier runs and absent from the isolated samples. Both isolated trials reached the TLS timeout with the client alive and verified refusal after abrupt kill in 5.99 s and 6.04 s.
 
 All four proxy decision controls passed on Windows. The rollback checkpoint verified in 13.93 s for withdrawal and 14.20 s for deposit. The ambiguous SQL decision verified in 14.22 s for withdrawal and 14.14 s for deposit. The independent client received no premature gameplay effects and verified the expected read-only state after reconnect.
+
+Both standalone simulation-stall trials passed. Velocity observed process ages of 32 ms and 170 ms while the corresponding simulation ages were 2.089 s and 2.008 s. Independent recovery took 14.33 s and 14.14 s from the runner's observed stall marker. A subsequent combined recovery suite passed withdrawal at both commit decision boundaries and during a main-thread stall. These cases isolate the tick thread and verify read-only recovery. Whole-process freezes and other fault combinations still need separate tests.

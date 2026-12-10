@@ -95,7 +95,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [paper, proxy]
+        include:
+          - suite: paper-withdrawal
+            direction: withdrawal
+          - suite: paper-deposit
+            direction: deposit
+          - suite: proxy
+          - suite: proxy-recovery
     services:
       mariadb:
         image: mariadb:11.8.6
@@ -128,21 +134,26 @@ jobs:
         if: matrix.suite == 'proxy'
         run: python3 tools/paper-integration.py --accept-minecraft-eula --progression
       - name: Run distributed Paper crash fixtures
-        if: matrix.suite == 'paper'
+        if: startsWith(matrix.suite, 'paper-')
         env:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
-        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed
-      - name: Run stock Velocity routing and commit boundary fixtures
+        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --direction "${{ matrix.direction }}"
+      - name: Run stock Velocity route and packet drain fixtures
         if: matrix.suite == 'proxy'
         env:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
-        run: |
-          python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-drain
-          python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions
+        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-drain
+      - name: Run stock Velocity decision and simulation-stall fixtures
+        if: matrix.suite == 'proxy-recovery'
+        env:
+          FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
+          FAILGUARD_TEST_MARIADB_USER: failguard_fixture
+          FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
+        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions --proxy-stall
       - name: Verify the shipped fetch command and boot logs
         if: matrix.suite == 'proxy'
         run: python3 tools/paper-integration.py --accept-minecraft-eula --fetch

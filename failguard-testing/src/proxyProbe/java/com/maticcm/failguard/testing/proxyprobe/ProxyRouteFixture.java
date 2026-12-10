@@ -5,6 +5,7 @@ import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
+import com.maticcm.failguard.database.SimulationHealthStore;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
@@ -33,16 +34,20 @@ import org.slf4j.Logger;
 /** Loopback-only test harness for one player, one route and a forced reconnect. */
 @Plugin(id = "failguard-proxy-probe", name = "FailGuard Proxy Probe", version = "0.1.0-SNAPSHOT")
 public final class ProxyRouteFixture {
+    private static final Duration FRESH_PROCESS_AGE = Duration.ofSeconds(1);
+    private static final Duration STALLED_SIMULATION_AGE = Duration.ofSeconds(2);
     private final ProxyServer proxy;
     private final Logger logger;
     private final Path directory = Path.of(System.getProperty("failguard.fixture.directory"));
     private final UUID stream = UUID.fromString(System.getProperty("failguard.fixture.stream"));
     private final UUID proxySession = UUID.fromString(System.getProperty("failguard.fixture.proxySession"));
     private final boolean acceptsClosedFrontend = Boolean.getBoolean("failguard.fixture.crashAfterDrain");
+    private final boolean watchSimulation = "proxy-stall".equals(System.getProperty("failguard.fixture.boundary"));
     private OwnershipStore ownership;
     private RouteClosureStore closures;
     private RouteReadinessStore readiness;
     private RouteReleaseStore permits;
+    private SimulationHealthStore health;
     private PrivateKey closureKey;
     private String route;
     private Channel admitted;
@@ -72,6 +77,9 @@ public final class ProxyRouteFixture {
             }
             closureKey = (PrivateKey) credentials.getKey("local", password);
             ownership = new OwnershipStore(database);
+            if (watchSimulation) {
+                health = new SimulationHealthStore(database);
+            }
             closures = new RouteClosureStore(database, proxySession, credentials.getCertificate("local").getPublicKey());
             permits = new RouteReleaseStore(database, proxySession, credentials.getCertificate("local").getPublicKey());
             var standbyTrust = KeyStore.getInstance("PKCS12");
@@ -173,7 +181,7 @@ public final class ProxyRouteFixture {
             return;
         }
         try {
-            if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))) {
+            if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route")) || simulationStalled()) {
                 revoke();
             }
             if (!revoked || failed) {
@@ -203,6 +211,33 @@ public final class ProxyRouteFixture {
         } finally {
             polling.set(false);
         }
+    }
+
+    private boolean simulationStalled() throws SQLException {
+        synchronized (this) {
+            if (!watchSimulation || !"primary".equals(route) || admitted == null || !admitted.isActive()
+                    || watchedPrimary == null || !watchedPrimary.getChannel().isActive()) {
+                return false;
+            }
+        }
+        var current = ownership.current(stream);
+        if (current.isEmpty()) {
+            return false;
+        }
+        var observation = health.observe(current.orElseThrow()).orElse(null);
+        if (observation == null) {
+            return false;
+        }
+        if (observation.processAge().isNegative() || observation.simulationAge().isNegative()) {
+            throw new SQLException("Database time precedes the active health observation");
+        }
+        if (observation.processAge().compareTo(FRESH_PROCESS_AGE) > 0
+                || observation.simulationAge().compareTo(STALLED_SIMULATION_AGE) < 0) {
+            return false;
+        }
+        logger.info("M6_PROXY_PRIMARY_SIMULATION_STALLED processAgeMs={} simulationAgeMs={} tick={}",
+                observation.processAge().toMillis(), observation.simulationAge().toMillis(), observation.completedTick());
+        return true;
     }
 
     private void authorizeRelease() throws SQLException {

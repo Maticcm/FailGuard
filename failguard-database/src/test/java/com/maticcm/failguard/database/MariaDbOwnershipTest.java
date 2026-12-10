@@ -98,6 +98,8 @@ class MariaDbOwnershipTest {
         assertTrue(progressing.simulationAge().compareTo(Duration.ofSeconds(10)) < 0);
 
         expire();
+        assertFalse(health.publish(primary, 4, 27));
+        assertTrue(health.observe(primary).isPresent());
         var successor = store.tryAcquire(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
         assertFalse(health.publish(primary, 4, 27));
         assertTrue(health.observe(primary).isEmpty());

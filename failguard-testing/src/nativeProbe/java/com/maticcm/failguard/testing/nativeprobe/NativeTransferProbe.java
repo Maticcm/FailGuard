@@ -28,6 +28,7 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
 
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final MenuPacketGate gate = new MenuPacketGate();
+    private DistributedTransferFixture distributed;
     private NativeTransferState state;
     private CompletableFuture<Receipt> write;
     private CompletableFuture<CompoundTag> read;
@@ -57,8 +58,8 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
             if (!getServer().getIp().equals("127.0.0.1") || getServer().getOnlineMode()) {
                 throw new IllegalStateException("Distributed trace requires the disposable loopback fixture");
             }
-            getServer().getPluginManager().registerEvents(
-                    new DistributedTransferFixture(this, io, mode.equals("distributed-standby")), this);
+            distributed = new DistributedTransferFixture(this, io, mode.equals("distributed-standby"));
+            getServer().getPluginManager().registerEvents(distributed, this);
             return;
         }
         if (mode.equals("connected")) {
@@ -316,6 +317,9 @@ public final class NativeTransferProbe extends JavaPlugin implements Listener {
 
     @Override
     public void onDisable() {
+        if (distributed != null) {
+            distributed.close();
+        }
         io.shutdownNow();
         if (state != null) {
             state.close();

@@ -6,6 +6,7 @@ import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
+import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
@@ -29,8 +30,12 @@ import java.security.PublicKey;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -65,7 +70,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.mariadb.jdbc.MariaDbDataSource;
 
 /** Distributed integration fixture with primary gameplay output held through termination. */
-final class DistributedTransferFixture implements Listener {
+final class DistributedTransferFixture implements Listener, AutoCloseable {
     private static final String CLIENT = "FailGuardProbe";
     private static final Duration LEASE = Duration.ofSeconds(10);
     private static final Duration STALE_TEST_LEASE = Duration.ofMillis(1500);
@@ -84,6 +89,7 @@ final class DistributedTransferFixture implements Listener {
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean rollbackFixture = "baseline-rollback".equals(boundary) || "proxy-rollback".equals(boundary);
     private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary) || "proxy-ambiguous".equals(boundary);
+    private final boolean stallFixture = "proxy-stall".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
@@ -96,11 +102,18 @@ final class DistributedTransferFixture implements Listener {
     private LiveOutputHold gate;
     private SSLContext primaryTls;
     private PublicKey standbyProofKey;
+    private final ScheduledExecutorService healthWorker;
+    private final AtomicLong completedTicks = new AtomicLong();
+    private final CountDownLatch resumeSimulation = new CountDownLatch(1);
+    private long heartbeatSequence;
 
     DistributedTransferFixture(JavaPlugin plugin, ExecutorService io, boolean standby) {
         this.plugin = plugin;
         this.io = io;
         this.standby = standby;
+        healthWorker = !standby && stallFixture
+                ? Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("failguard-fixture-health").factory())
+                : null;
         var server = ((org.bukkit.craftbukkit.CraftServer) plugin.getServer()).getServer();
         playerData = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
         playerAdvancements = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
@@ -113,7 +126,7 @@ final class DistributedTransferFixture implements Listener {
             try (var connection = database.getConnection(); var statement = connection.createStatement()) {
                 for (String migration : new String[] {
                         "V001__ownership.sql", "V002__committed_ticks.sql", "V003__route_closures.sql",
-                        "V004__route_readiness.sql", "V005__release_permits.sql"}) {
+                        "V004__route_readiness.sql", "V005__release_permits.sql", "V006__simulation_health.sql"}) {
                     try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream("/db/" + migration))) {
                         statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
                     }
@@ -126,10 +139,35 @@ final class DistributedTransferFixture implements Listener {
             }
             primaryTls = identity("primary");
             standbyProofKey = keys("standby-cert").getCertificate("peer").getPublicKey();
+            if (healthWorker != null) {
+                var health = new SimulationHealthStore(database);
+                healthWorker.scheduleWithFixedDelay(() -> publishHealth(health), 0, 200, TimeUnit.MILLISECONDS);
+            }
             ready = true;
             plugin.getLogger().info("M6_PRIMARY_READY");
         } catch (Exception failure) {
             fail(failure);
+        }
+    }
+
+    private void publishHealth(SimulationHealthStore health) {
+        var current = owner;
+        long tick = completedTicks.get();
+        if (current == null || tick == 0) {
+            return;
+        }
+        try {
+            health.publish(current, ++heartbeatSequence, tick);
+        } catch (java.sql.SQLException failure) {
+            fail(failure);
+        }
+    }
+
+    @Override
+    public void close() {
+        resumeSimulation.countDown();
+        if (healthWorker != null) {
+            healthWorker.shutdownNow();
         }
     }
 
@@ -286,6 +324,9 @@ final class DistributedTransferFixture implements Listener {
 
     @EventHandler
     public void captureTickEnded(ServerTickEndEvent event) {
+        if (healthWorker != null) {
+            completedTicks.incrementAndGet();
+        }
         if (capturedDuringTick) {
             capturedDuringTick = false;
             plugin.getLogger().info("M6_CAPTURE_TICK tick=" + event.getTickNumber() + " millis=" + event.getTickDuration());
@@ -382,7 +423,8 @@ final class DistributedTransferFixture implements Listener {
                     plugin.getLogger().info("M6_COMMITTED millis="
                             + TimeUnit.NANOSECONDS.toMillis(committed - inputNanos));
                     switch (boundary) {
-                        case "proxy-fence", "proxy-drain", "proxy-prefix" -> requestDrain(database, owners, fence, mutation, channel);
+                        case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall" ->
+                                requestDrain(database, owners, fence, mutation, channel);
                         default -> { }
                     }
                 }
@@ -421,10 +463,17 @@ final class DistributedTransferFixture implements Listener {
             Thread.sleep(25);
         }
         plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
-        if ("proxy-fence".equals(boundary)) {
+        if ("proxy-fence".equals(boundary) || stallFixture) {
             // Pause at the check/use boundary with the real release permit already verified.
             plugin.getLogger().info("M6_PRIMARY_HELD_AFTER_AUTHORIZATION");
-            awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
+            if (stallFixture) {
+                plugin.getServer().getScheduler().runTask(plugin, this::stallSimulation);
+            }
+            try {
+                awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
+            } finally {
+                resumeSimulation.countDown();
+            }
             var current = owners.current(stream).orElseThrow();
             if (current.epoch() <= fence.epoch() || permits.allows(fence, mutation)) {
                 throw new IllegalStateException("Former owner was not fenced from the revoked route");
@@ -443,6 +492,21 @@ final class DistributedTransferFixture implements Listener {
                 channel.close();
             }
         });
+    }
+
+    private void stallSimulation() {
+        // Deliberate fault injection on the disposable simulation thread. Health I/O keeps running.
+        plugin.getLogger().info("M6_PRIMARY_SIMULATION_STALLED");
+        try {
+            if (!resumeSimulation.await(25, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Stalled fixture was never resumed");
+            }
+            plugin.getLogger().info("M6_PRIMARY_SIMULATION_RESUMED");
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        } catch (IllegalStateException failure) {
+            fail(failure);
+        }
     }
 
     private void verifyRevokedDrain(Channel channel, long oldEpoch, long currentEpoch) {
