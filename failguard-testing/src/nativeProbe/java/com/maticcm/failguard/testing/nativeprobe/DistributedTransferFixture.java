@@ -131,7 +131,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 for (String migration : new String[] {
                         "V001__ownership.sql", "V002__committed_ticks.sql", "V003__route_closures.sql",
                         "V004__route_readiness.sql", "V005__release_permits.sql", "V006__simulation_health.sql",
-                        "V007__proxy_boot.sql"}) {
+                        "V007__proxy_boot.sql", "V008__proxy_successor_closures.sql"}) {
                     try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream("/db/" + migration))) {
                         statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
                     }

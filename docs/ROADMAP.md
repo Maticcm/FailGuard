@@ -41,4 +41,6 @@ The [backend partition fixture](DISTRIBUTED_PAPER_FIXTURE.md) holds one authoriz
 
 The [database-loss fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies that an expired lease cannot bypass signed frontend closure, even when both Paper processes can still read MariaDB.
 
+The [successor closure store](DATABASE_OWNERSHIP.md#proxy-boot-succession) has real MariaDB verification for the exact old owner, current boot and committed head. Active-route restart remains to be verified with a connected client.
+
 The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The [connected restart suite](DISTRIBUTED_PAPER_FIXTURE.md) exercises local custody, competitor refusal, fresh checkpoint readiness and refusal when staged advancement or player data has changed.

@@ -69,6 +69,10 @@ public final class CommitStore {
             if (known == Outcome.COMMITTED) {
                 return null;
             }
+            if (RouteClosureStore.hasStoredClosure(connection, owner.stream(), owner.epoch())
+                    || RouteSuccessorStore.hasStoredClosure(connection, owner)) {
+                throw new IllegalStateException("Commit attempted after its serving route was closed");
+            }
             if (latest(connection, stream) != mutation.parent()) {
                 throw new IllegalStateException("Mutation does not extend the committed head");
             }
