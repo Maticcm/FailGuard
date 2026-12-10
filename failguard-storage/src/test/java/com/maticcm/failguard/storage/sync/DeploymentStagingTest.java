@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 
 class DeploymentStagingTest {
@@ -131,6 +132,49 @@ class DeploymentStagingTest {
         assertEquals(1, staging.cleanAbandoned(20));
         assertFalse(Files.exists(orphan));
         assertTrue(Files.isDirectory(unrelated));
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FAILGUARD_TEST_STAGING_TMPFS", matches = ".+")
+    void realDiskExhaustionLeavesThePublishedGenerationRecoverable() throws IOException {
+        final long capacity = 2L * 1024 * 1024;
+        Path filesystem = Path.of(System.getenv("FAILGUARD_TEST_STAGING_TMPFS")).toRealPath();
+        var space = Files.getFileStore(filesystem);
+        assertEquals("tmpfs", space.type());
+        assertEquals(capacity, space.getTotalSpace());
+        try (var members = Files.list(filesystem)) {
+            assertEquals(0, members.count());
+        }
+        Path stagingRoot = Files.createDirectory(filesystem.resolve("staging"));
+        var staging = stager(stagingRoot);
+        var predecessor = manifest();
+        var ready = staging.stage(predecessor, (path, entry) -> new ByteArrayInputStream(new byte[] {1, 2, 3}));
+        byte[] replacement = {2, 4};
+        String digest = HexFormat.of().formatHex(MutationCodec.blake3(replacement));
+        var artifact = new DeploymentManifest.Artifact(InventoryPolicy.Category.PLUGIN_JAR, digest, replacement.length);
+        var target = DeploymentManifest.create(predecessor.source(), predecessor.deployment(), 456,
+                Map.of(FILE, artifact), predecessor);
+        Path pressure = Files.createFile(filesystem.resolve("test-pressure"));
+        try {
+            assertThrows(IOException.class, () -> {
+                try (var output = Files.newOutputStream(pressure)) {
+                    var block = new byte[64 * 1024];
+                    for (int i = 0; i < capacity / block.length; i++) {
+                        output.write(block);
+                    }
+                }
+            });
+            assertEquals(0, Files.getFileStore(filesystem).getUsableSpace());
+            assertThrows(IOException.class,
+                    () -> staging.stage(target, (path, entry) -> new ByteArrayInputStream(replacement)));
+            assertFalse(Files.exists(stagingRoot.resolve(target.id())));
+            assertEquals(ready.members(), staging.verify(predecessor).members());
+        } finally {
+            Files.delete(pressure);
+        }
+        var retried = staging.stage(target, (path, entry) -> new ByteArrayInputStream(replacement));
+        assertArrayEquals(replacement, Files.readAllBytes(retried.directory().resolve(FILE.value())));
+        assertArrayEquals(new byte[] {1, 2, 3}, Files.readAllBytes(ready.directory().resolve(FILE.value())));
     }
 
     private static DeploymentStaging stager(Path root) throws IOException {

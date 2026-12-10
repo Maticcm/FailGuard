@@ -210,7 +210,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | PRUNE-01 | [ ] | Conservative equivalence and operator preview | Check exact game build, seed, generator, datapacks, changes, assets and schedule. Retain uncertain chunks. |
 | PRUNE-02 | [ ] | Coordinated prune, undo and retention | Provide scan, preview, execute, status, protect, unprotect, stats, schedule and undo with audit, tombstones and recovery limits. |
-| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Bounded cleanup preserves published generations after actual worker death. Unified capacity accounting, referenced retention and real disk-exhaustion qualification remain open. [Staging cleanup](docs/SYNCHRONIZATION.md#abandoned-deployment-staging) |
+| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Published generations survived actual worker death and exhaustion of a private Linux filesystem. Unified capacity accounting, referenced retention and Windows cleanup qualification remain open. [Staging cleanup](docs/SYNCHRONIZATION.md#abandoned-deployment-staging) |
 
 ## Performance and adaptive resource management
 
