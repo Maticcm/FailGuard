@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **9** partial · **10** experimental · **2** blocked · **48** not implemented
+**14/83** verified requirements · **10** partial · **10** experimental · **2** blocked · **47** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -34,7 +34,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Automatic failover and failback | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
-| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
+| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
@@ -173,7 +173,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | FILES-01 | [ ] | File inventory and deployment policy | Classify world data, binaries, configuration, host overrides, sensitive files, generated assets, logs and unknown plugin data. |
 | FILES-02 | [ ] | Staged install, deletions and revision control | Validate destinations, allowlists, manifests, restarts, licensing and rollback. Prevent stale resurrection. |
-| FILES-03 | [ ] | Stable updates and reconciliation | Track revisions/watch signals and reconcile deletion, restart, exceptions and unsupported artifacts. |
+| FILES-03 | 🟡 | Stable updates and reconciliation | Bounded watcher hints, periodic reconciliation and a durable coalesced dirty marker passed Linux and process-restart tests. Inventory and revision integration remain open. [Reconciliation](docs/RECONCILIATION.md) |
 
 ## File hashing, Merkle trees and integrity verification
 
