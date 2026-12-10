@@ -66,7 +66,7 @@ class DeploymentStagingTest {
             }));
         }
         try (var objects = Files.list(temp)) {
-            assertEquals(0, objects.count());
+            assertEquals(0, objects.filter(path -> !path.getFileName().toString().equals("deployment-staging.lock")).count());
         }
     }
 
@@ -79,7 +79,7 @@ class DeploymentStagingTest {
                     (path, entry) -> new ByteArrayInputStream(bytes)));
             assertFalse(Files.exists(temp.resolve(manifest.id())));
             try (var objects = Files.list(temp)) {
-                assertEquals(0, objects.count());
+                assertEquals(0, objects.filter(path -> !path.getFileName().toString().equals("deployment-staging.lock")).count());
             }
         }
     }
@@ -98,6 +98,9 @@ class DeploymentStagingTest {
             try {
                 assertTimeoutPreemptively(Duration.ofSeconds(15), () ->
                         assertEquals("BARRIER", process.inputReader().readLine()));
+                if (phase.equals("before")) {
+                    assertThrows(IOException.class, () -> stager(root).cleanAbandoned(20));
+                }
             } finally {
                 process.destroyForcibly();
                 assertTrue(process.waitFor(10, TimeUnit.SECONDS));
@@ -105,11 +108,29 @@ class DeploymentStagingTest {
             var stager = stager(root);
             if (phase.equals("before")) {
                 assertThrows(IOException.class, () -> stager.verify(manifest));
+                assertThrows(IOException.class, () -> stager.cleanAbandoned(1));
+                assertEquals(1, stager.cleanAbandoned(20));
                 stager.stage(manifest, (path, entry) -> new ByteArrayInputStream(new byte[] {1, 2, 3}));
             }
+            assertEquals(0, stager.cleanAbandoned(20));
             Path file = stager.verify(manifest).directory().resolve(FILE.value());
             assertArrayEquals(new byte[] {1, 2, 3}, Files.readAllBytes(file));
         }
+    }
+
+    @Test
+    void unexpectedCandidateStopsCleanupAndLeavesOtherEntriesIntact() throws IOException {
+        var staging = stager(temp);
+        Path orphan = Files.createDirectory(temp.resolve(".deployment-00000000-0000-0000-0000-000000000001"));
+        Path member = Files.writeString(orphan.resolve("member.jar"), "incomplete");
+        Path invalid = Files.createFile(temp.resolve(".deployment-00000000-0000-0000-0000-000000000002"));
+        Path unrelated = Files.createDirectory(temp.resolve(".deployment-manual"));
+        assertThrows(IOException.class, () -> staging.cleanAbandoned(20));
+        assertEquals("incomplete", Files.readString(member));
+        Files.delete(invalid);
+        assertEquals(1, staging.cleanAbandoned(20));
+        assertFalse(Files.exists(orphan));
+        assertTrue(Files.isDirectory(unrelated));
     }
 
     private static DeploymentStaging stager(Path root) throws IOException {
