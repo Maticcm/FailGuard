@@ -91,6 +91,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean rollbackFixture = "baseline-rollback".equals(boundary) || "proxy-rollback".equals(boundary);
     private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary) || "proxy-ambiguous".equals(boundary);
     private final boolean stallFixture = "proxy-stall".equals(boundary);
+    private final boolean processStallFixture = "proxy-process-stall".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
@@ -112,7 +113,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         this.plugin = plugin;
         this.io = io;
         this.standby = standby;
-        healthWorker = !standby && stallFixture
+        healthWorker = !standby && (stallFixture || processStallFixture)
                 ? Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("failguard-fixture-health").factory())
                 : null;
         var server = ((org.bukkit.craftbukkit.CraftServer) plugin.getServer()).getServer();
@@ -425,7 +426,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     plugin.getLogger().info("M6_COMMITTED millis="
                             + TimeUnit.NANOSECONDS.toMillis(committed - inputNanos));
                     switch (boundary) {
-                        case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall" ->
+                        case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall" ->
                                 requestDrain(database, owners, fence, mutation, channel);
                         default -> { }
                     }
@@ -465,7 +466,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             Thread.sleep(25);
         }
         plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
-        if ("proxy-fence".equals(boundary) || stallFixture) {
+        if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture) {
             // Pause at the check/use boundary with the real release permit already verified.
             plugin.getLogger().info("M6_PRIMARY_HELD_AFTER_AUTHORIZATION");
             if (stallFixture) {

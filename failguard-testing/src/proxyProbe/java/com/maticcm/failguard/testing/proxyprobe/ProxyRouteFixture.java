@@ -43,6 +43,7 @@ import org.slf4j.Logger;
 @Plugin(id = "failguard-proxy-probe", name = "FailGuard Proxy Probe", version = "0.1.0-SNAPSHOT")
 public final class ProxyRouteFixture {
     private static final Duration FRESH_PROCESS_AGE = Duration.ofSeconds(1);
+    private static final Duration STALLED_PROCESS_AGE = Duration.ofSeconds(2);
     private static final Duration STALLED_SIMULATION_AGE = Duration.ofSeconds(2);
     private final ProxyServer proxy;
     private final Logger logger;
@@ -50,8 +51,9 @@ public final class ProxyRouteFixture {
     private final UUID stream = UUID.fromString(System.getProperty("failguard.fixture.stream"));
     private final UUID proxySession = UUID.fromString(System.getProperty("failguard.fixture.proxySession"));
     private final boolean acceptsClosedFrontend = Boolean.getBoolean("failguard.fixture.crashAfterDrain");
-    private final boolean watchSimulation = "proxy-stall".equals(System.getProperty("failguard.fixture.boundary"));
-    private final boolean restartRecovery = "proxy-restart".equals(System.getProperty("failguard.fixture.boundary"));
+    private final String boundary = System.getProperty("failguard.fixture.boundary");
+    private final boolean watchHealth = "proxy-stall".equals(boundary) || "proxy-process-stall".equals(boundary);
+    private final boolean restartRecovery = "proxy-restart".equals(boundary);
     private OwnershipStore ownership;
     private RouteClosureStore closures;
     private RouteReadinessStore readiness;
@@ -96,7 +98,7 @@ public final class ProxyRouteFixture {
                 boot = claimBoot(database, proxyKey);
             }
             ownership = new OwnershipStore(database);
-            if (watchSimulation) {
+            if (watchHealth) {
                 health = new SimulationHealthStore(database);
             }
             closures = new RouteClosureStore(database, proxySession, proxyKey);
@@ -261,7 +263,7 @@ public final class ProxyRouteFixture {
             return;
         }
         try {
-            if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route")) || simulationStalled()) {
+            if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route")) || backendStalled()) {
                 revoke();
             }
             if (!revoked || failed) {
@@ -296,9 +298,9 @@ public final class ProxyRouteFixture {
         }
     }
 
-    private boolean simulationStalled() throws SQLException {
+    private boolean backendStalled() throws SQLException {
         synchronized (this) {
-            if (!watchSimulation || !"primary".equals(route) || admitted == null || !admitted.isActive()
+            if (health == null || !"primary".equals(route) || admitted == null || !admitted.isActive()
                     || watchedPrimary == null || !watchedPrimary.getChannel().isActive()) {
                 return false;
             }
@@ -314,13 +316,20 @@ public final class ProxyRouteFixture {
         if (observation.processAge().isNegative() || observation.simulationAge().isNegative()) {
             throw new SQLException("Database time precedes the active health observation");
         }
-        if (observation.processAge().compareTo(FRESH_PROCESS_AGE) > 0
-                || observation.simulationAge().compareTo(STALLED_SIMULATION_AGE) < 0) {
+        if (observation.simulationAge().compareTo(STALLED_SIMULATION_AGE) < 0) {
             return false;
         }
-        logger.info("M6_PROXY_PRIMARY_SIMULATION_STALLED processAgeMs={} simulationAgeMs={} tick={}",
-                observation.processAge().toMillis(), observation.simulationAge().toMillis(), observation.completedTick());
-        return true;
+        if (observation.processAge().compareTo(STALLED_PROCESS_AGE) >= 0) {
+            logger.info("M6_PROXY_PRIMARY_PROCESS_STALLED processAgeMs={} simulationAgeMs={} tick={}",
+                    observation.processAge().toMillis(), observation.simulationAge().toMillis(), observation.completedTick());
+            return true;
+        }
+        if (observation.processAge().compareTo(FRESH_PROCESS_AGE) <= 0) {
+            logger.info("M6_PROXY_PRIMARY_SIMULATION_STALLED processAgeMs={} simulationAgeMs={} tick={}",
+                    observation.processAge().toMillis(), observation.simulationAge().toMillis(), observation.completedTick());
+            return true;
+        }
+        return false;
     }
 
     private void authorizeRelease() throws SQLException {

@@ -15,8 +15,9 @@ import tempfile
 import time
 import threading
 import uuid
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
+from fixture_process import suspend_fixture
 from gradle_ci import build
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -319,11 +320,13 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                        boundary, properties, tampered_restart):
     primary, primary_log, primary_port = primary_runtime
     standby, standby_log, standby_port = standby_runtime
-    mode = {"proxy-fence": "hold", "proxy-stall": "hold", "proxy-drain": "drain", "proxy-prefix": "prefix",
+    mode = {"proxy-fence": "hold", "proxy-stall": "hold", "proxy-process-stall": "hold",
+            "proxy-drain": "drain", "proxy-prefix": "prefix",
             "proxy-rollback": "proxy-held", "proxy-ambiguous": "proxy-held", "proxy-restart": "proxy-held"}[boundary]
     live_revocation = boundary == "proxy-fence"
     simulation_stall = boundary == "proxy-stall"
-    live_primary = live_revocation or simulation_stall
+    process_stall = boundary == "proxy-process-stall"
+    live_primary = live_revocation or simulation_stall or process_stall
     rollback = boundary == "proxy-rollback"
     restart_recovery = boundary == "proxy-restart"
     before_release = mode == "proxy-held"
@@ -336,7 +339,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
 
     with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret,
                          not live_primary, properties) as (
-            proxy, proxy_log, port):
+            proxy, proxy_log, port), ExitStack() as paused:
         item = case / "wire-item.dat"
         client_log = case / "primary-client.log"
         with client_log.open("wb") as output, subprocess.Popen(
@@ -379,12 +382,17 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     wait_for_start(primary, primary_log, "M6_PRIMARY_HELD_AFTER_AUTHORIZATION")
                     if primary_client.poll() is not None:
                         raise RuntimeError(f"Client disconnected before an already authorized drain was held. See {client_log}")
-                    if simulation_stall:
-                        wait_for_start(primary, primary_log, "M6_PRIMARY_SIMULATION_STALLED")
+                    if simulation_stall or process_stall:
+                        if process_stall:
+                            paused.enter_context(suspend_fixture(primary))
+                            signal = "M6_PROXY_PRIMARY_PROCESS_STALLED"
+                        else:
+                            wait_for_start(primary, primary_log, "M6_PRIMARY_SIMULATION_STALLED")
+                            signal = "M6_PROXY_PRIMARY_SIMULATION_STALLED"
                         stalled = time.monotonic()
-                        wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_SIMULATION_STALLED")
+                        wait_for_log(proxy, proxy_log, signal)
                         if "M6_PROXY_PRIMARY_TRANSPORT_LOST" in proxy_log.read_text(encoding="utf-8", errors="replace"):
-                            raise RuntimeError(f"Socket loss triggered recovery during the simulation stall. See {proxy_log}")
+                            raise RuntimeError(f"Socket loss triggered recovery during the stall. See {proxy_log}")
                     else:
                         (case / "revoke-proxy-route").touch(exist_ok=False)
                 wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_REVOKED")
@@ -409,6 +417,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
         if live_primary:
             (case / "retry-stale-drain").touch(exist_ok=False)
+            paused.close()
             wait_for_start(primary, primary_log, "M6_REVOKED_DRAIN_REJECTED oldEpoch=1 currentEpoch=2")
         if simulation_stall:
             wait_for_start(primary, primary_log, "M6_PRIMARY_SIMULATION_RESUMED")
@@ -421,8 +430,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             raise RuntimeError("The old Paper process must stay alive through the proxy-fenced reconnect")
         phase = {"hold": "route revocation", "drain": "post-drain crash", "prefix": "mid-drain crash",
                  "proxy-held": "crash before packet release"}[mode]
-        if simulation_stall:
-            phase = "observed simulation stall"
+        if simulation_stall or process_stall:
+            phase = "suspending the primary JVM" if process_stall else "observed simulation stall"
             elapsed = time.monotonic() - stalled
         else:
             elapsed = time.monotonic() - (revoked if live_revocation else killed)
@@ -533,6 +542,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "proxy-rollback": "M6_RECEIPT_VERIFIED",
         "proxy-ambiguous": "M6_SQL_REPLY_HELD",
         "proxy-stall": "M6_COMMITTED",
+        "proxy-process-stall": "M6_COMMITTED",
         "proxy-restart": "M6_COMMITTED",
     }[boundary]
     response_cut = case / "receipt-lane-cut" if boundary == "receipt-return-partition" else None
@@ -610,6 +620,7 @@ def main():
     parser.add_argument("--proxy-drain", action="store_true", help="also crash during and after client-verified delivery")
     parser.add_argument("--proxy-decisions", action="store_true", help="run crashes before commit and after an ambiguous commit")
     parser.add_argument("--proxy-stall", action="store_true", help="run recovery after a main-thread stall")
+    parser.add_argument("--proxy-process-stall", action="store_true", help="run recovery after suspending the entire JVM")
     parser.add_argument("--proxy-restart", action="store_true", help="run recovery across a proxy JVM restart")
     parser.add_argument("--proxy-restart-tampered", action="store_true",
                         help="restart the proxy and verify refusal of tampered staged player state")
@@ -630,8 +641,8 @@ def main():
         parser.error("--proxy-drain requires --proxy-fence")
     if args.proxy_decisions and (not args.proxy_fence or args.proxy_drain):
         parser.error("--proxy-decisions requires --proxy-fence and selects its own case")
-    if args.proxy_stall and (not args.proxy_fence or args.proxy_drain):
-        parser.error("--proxy-stall requires --proxy-fence")
+    if (args.proxy_stall or args.proxy_process_stall) and (not args.proxy_fence or args.proxy_drain):
+        parser.error("Proxy stall fixtures require --proxy-fence and select their own cases")
     if (args.proxy_restart or args.proxy_restart_tampered) and (not args.proxy_fence or args.proxy_drain):
         parser.error("Proxy restart fixtures require --proxy-fence and select their own cases")
     if not 0 <= args.transport_delay_ms <= 200:
@@ -680,6 +691,8 @@ def main():
                 recovery_cases = ("proxy-rollback", "proxy-ambiguous")
             if args.proxy_stall:
                 recovery_cases += ("proxy-stall",)
+            if args.proxy_process_stall:
+                recovery_cases += ("proxy-process-stall",)
             if args.proxy_restart:
                 recovery_cases += ("proxy-restart",)
             drain_cases = ("proxy-fence", "proxy-drain", "proxy-prefix") if args.proxy_drain else ("proxy-fence",)
