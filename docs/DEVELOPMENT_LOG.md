@@ -2,6 +2,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 connected retained local content to offline transfer planning and detached staging. `./gradlew --no-daemon clean test --warning-mode fail` passed 65 tests. The integrated case refused a corrupt retained object, then staged two duplicate artifacts with zero download budget and preserved the durable reference. [Retained content](OFFLINE_PIPELINE.md#retained-content-reuse)
+
 - AGENT-02 added independent hosted Linux and Windows jobs for the existing offline pipeline integration suite. Each platform passed all four cases with zero failures or skips in hosted run `48632721739`. [Offline pipeline](OFFLINE_PIPELINE.md)
 
 - AGENT-02 verified the detached pipeline’s exact-member integrity receipt and distinct publication and recheck durability outcomes. `./gradlew --no-daemon clean test --warning-mode fail` passed 57 tests including 49 storage tests. [Offline pipeline](OFFLINE_PIPELINE.md)
