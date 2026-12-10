@@ -201,7 +201,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| CACHE-01 | 🟡 | Explainable chunk scoring | Standalone class, reason and aged-budget tests passed. Required work bypasses background scores. Persistent observations and runtime integration remain open. [Chunk priority](docs/CHUNK_PRIORITY.md) |
+| CACHE-01 | 🟡 | Explainable chunk scoring | Standalone tier, numeric weight, reason and aged-budget tests passed. Required work bypasses background scores. Persistent observations and runtime integration remain open. [Chunk priority](docs/CHUNK_PRIORITY.md) |
 | CACHE-02 | [ ] | Bounded candidate prefetch | Predict movement and known destinations while preserving checkpoint priority and resource limits. |
 
 ## World pruning and storage management

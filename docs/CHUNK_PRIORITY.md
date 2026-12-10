@@ -9,3 +9,5 @@ The scorer does not infer a committed dependency. The caller must supply the req
 ## Verification
 
 On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed the chunk priority suite. Tests cover brief visits, reason codes, required order and blocking, bounded aged capacity, exclusion of duplicate optional identities and deterministic scheduling under seeded input shuffles.
+
+Review regression controls fix numeric dwell, repetition, recency and proximity weights as independent expected values. The one-slot check verifies that tier and weight outrank waiting time when aged allocation is disabled. `./gradlew --no-daemon :failguard-storage:test --tests '*ChunkPriorityTest' --warning-mode fail` passed.
