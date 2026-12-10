@@ -148,13 +148,13 @@ jobs:
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
         run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-drain
-      - name: Run stock Velocity decision, primary-stall and backend partition fixtures
+      - name: Run stock Velocity decision, stall and connectivity fixtures
         if: matrix.suite == 'proxy-recovery'
         env:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
-        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions --proxy-stall --proxy-process-stall --proxy-link-partition
+        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions --proxy-stall --proxy-process-stall --proxy-link-partition --proxy-database-outage
       - name: Verify stock Velocity restart with intact and altered staged checkpoints
         if: matrix.suite == 'proxy-restart'
         env:

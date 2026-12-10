@@ -93,6 +93,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean stallFixture = "proxy-stall".equals(boundary);
     private final boolean processStallFixture = "proxy-process-stall".equals(boundary);
     private final boolean linkPartitionFixture = "proxy-link-partition".equals(boundary);
+    private final boolean databaseOutageFixture = "proxy-database-outage".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
@@ -432,7 +433,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             + TimeUnit.NANOSECONDS.toMillis(committed - inputNanos));
                     switch (boundary) {
                         case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
-                             "proxy-link-partition" ->
+                             "proxy-link-partition", "proxy-database-outage" ->
                                 requestDrain(database, owners, fence, mutation, channel);
                         default -> { }
                     }
@@ -472,7 +473,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             Thread.sleep(25);
         }
         plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
-        if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture || linkPartitionFixture) {
+        if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture || linkPartitionFixture
+                || databaseOutageFixture) {
             // Pause at the check/use boundary with the real release permit already verified.
             plugin.getLogger().info("M6_PRIMARY_HELD_AFTER_AUTHORIZATION");
             if (stallFixture) {
