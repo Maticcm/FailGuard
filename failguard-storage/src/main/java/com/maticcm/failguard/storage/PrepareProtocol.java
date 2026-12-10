@@ -1,5 +1,6 @@
 package com.maticcm.failguard.storage;
 
+import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
@@ -48,7 +49,7 @@ public final class PrepareProtocol {
             throw new IOException("Invalid mutation encoding", error);
         }
         DurabilityReceipt receipt = handler.prepare(mutation);
-        var output = new DataOutputStream(socket.getOutputStream());
+        var output = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         output.writeInt(RECEIPT_V1);
         output.write(receipt.digest());
         output.write(receipt.signature());
@@ -64,7 +65,8 @@ public final class PrepareProtocol {
         }
         handshake(socket);
         byte[] encoded = MutationCodec.encode(mutation);
-        var output = new DataOutputStream(socket.getOutputStream());
+        // Flush the complete small frame together instead of emitting each field as a TLS write.
+        var output = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
         output.writeInt(REQUEST_V1);
         output.writeInt(encoded.length);
         output.write(encoded);

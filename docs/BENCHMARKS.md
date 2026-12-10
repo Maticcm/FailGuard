@@ -37,3 +37,15 @@ The primary loads its TLS identity and standby receipt verification key before i
 | Primary kill to verified read-only reconnect | 13.87 s | 13.56 s |
 
 These are repeat cold trials of the same connected withdrawal and recovery scenario. They verify the removal of per-transaction key loading and provide individual observed end-to-end times. Native capture in the same trials took 27.50 ms and 20.79 ms and allocated about 2.4 MB on the tick thread. The measurements still leave steady-state performance and live workload qualification open.
+
+## TLS frame buffering
+
+The bounded prepare protocol now buffers its request and signed receipt fields before flushing. The v1 layout, authentication and durability checks apply to both runs. The tests used pinned stock Velocity 4.3.1 build 45, the two Paper processes and the 40 ms per-direction relay. Both sets used preloaded credentials.
+
+| Inventory event to SQL commit | Individual writes | Buffered frames |
+| --- | ---: | ---: |
+| Live route revocation | 482 ms | 436 ms |
+| Full drain before crash | 475 ms | 489 ms |
+| Partial drain before crash | 474 ms | 462 ms |
+
+These six observations overlap and establish no repeatable end-to-end speedup. With buffered frames, the client saw the first effect 28 ms after verified authorization for the full drain and 1 ms after verification for the partial drain. The two abrupt crash recoveries verified in 13.38 s and 13.80 s. The separate receipt-loss and truncated-request controls verified safe refusal.
