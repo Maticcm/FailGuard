@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,6 +32,11 @@ class DeploymentPipelineTest {
     private static final ArtifactPath RENAMED = new ArtifactPath("plugins/New/data.db");
     private static final ArtifactPath COPY = new ArtifactPath("plugins/two.jar");
     private static final int CHUNK = 64 * 1024;
+
+    @BeforeEach
+    void usePhysicalFixtureDirectory() throws IOException {
+        temp = temp.toRealPath();
+    }
 
     @Test
     void reconcilesTransfersResumesReusesAndStagesVerifiedGenerations() throws Exception {

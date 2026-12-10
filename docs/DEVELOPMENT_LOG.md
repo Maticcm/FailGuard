@@ -2,6 +2,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added independent hosted Linux and Windows jobs for the existing offline pipeline integration suite. The four targeted cases passed locally on Linux before submission. [Offline pipeline](OFFLINE_PIPELINE.md)
+
 - AGENT-02 verified the detached pipeline’s exact-member integrity receipt and distinct publication and recheck durability outcomes. `./gradlew --no-daemon clean test --warning-mode fail` passed 57 tests including 49 storage tests. [Offline pipeline](OFFLINE_PIPELINE.md)
 
 - AGENT-02 added bounded portable inventory and conservative classification under FILES-01. The Zorin OS baseline `./gradlew --no-daemon test` passed at `efa636b`. `./gradlew --no-daemon :failguard-storage:test` passed after adding category, exclusion, world datapack, portable name, collision, symlink and scan limit tests. Exact-byte approval and deployment integration remain open. [Synchronization foundations](SYNCHRONIZATION.md)

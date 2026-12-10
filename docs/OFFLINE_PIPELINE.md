@@ -17,3 +17,5 @@ The integrated scenarios reconcile real private trees, exclude host and world fi
 A child JVM ran the pipeline and was forcibly killed after its first chunk publication. No completed generation was visible. The test read the verified chunk set after the kill, resumed via a fresh pipeline instance and independently compared the published bytes. The forced tests establish process-crash behavior. Power-loss validation and connected-cluster qualification remain open.
 
 Review follow-up fixtures also drive reconciliation through an actual WatchService change and exercise directory-to-file and file-to-directory replacement while retaining older immutable trees. Both use the complete pipeline.
+
+The native pipeline workflow runs `./gradlew --no-daemon :failguard-storage:test --tests '*DeploymentPipelineTest' --warning-mode fail` with JDK 25 on Linux and Windows. The fixtures use a physical temporary root before generating their private directories. The local Linux run passed all four cases. Hosted native results are pending.
