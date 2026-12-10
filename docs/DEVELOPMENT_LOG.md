@@ -7,6 +7,7 @@
 
 - AGENT-02 added Paper 26.3 player-layout classification for `players/data`, with regression coverage for data, advancements and statistics in the same snapshot policy. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
 - AGENT-02 added explainable chunk scoring and bounded batch selection for CACHE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified dwell thresholds, reasons, required-order refusal, surplus capacity for aged jobs, duplicate handling and deterministic shuffled inputs. [Chunk priority evidence](CHUNK_PRIORITY.md)
+- AGENT-02 strengthened CACHE-01 review coverage with fixed weights, caps and an independent one-slot selection oracle. The targeted ChunkPriorityTest suite passed.
 
 ## 2026-12-09
 
@@ -151,5 +152,4 @@
 
 - Integrated [AGENT-02 PR #5](https://github.com/Maticcm/FailGuard/pull/5) after all seven jobs passed in [run 48622699020](https://github.com/Maticcm/FailGuard/actions/runs/48622699020). Re-ran its storage crash tests on Windows and verified the merged-tree build and roadmap. Kept local staging receipt guarantees separate from network authority and platform power-loss qualification.
 - The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -SharedDatabaseOutage` passed both directions. Three separate routes to MariaDB were cut using one trigger, and the proxy and both Paper logs confirmed connection failure. The original client disconnected with its effects held. A second client could not enter while the links were down. After restoration, read-only recovery verified in 14.33 s and 14.18 s. The database process stayed running. Added a dedicated hosted database connectivity lane for these tests and the prior proxy-only cuts.
-
-- AGENT-02 strengthened CACHE-01 review coverage with fixed weights, caps and an independent one-slot selection oracle. The targeted ChunkPriorityTest suite passed.
+- The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyPrefixRestart` passed both directions. Each client observed one committed slot update after release authorization. Abrupt termination of Velocity left 58 withdrawal or 31 deposit packets held. The original Paper process rejected its stale drain and the independent client verified the read-only checkpoint after 14.21 s and 14.04 s. Rechecked proxy-only database loss in withdrawal with the shared relay changes; the verified recovery observation was 16.78 s.
