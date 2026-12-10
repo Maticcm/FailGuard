@@ -12,7 +12,7 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, socket loss, tick-thread and whole-process stalls at a held release, pre-release commit decisions and staged proxy restart | Qualify the full input and effect envelope, proxy partitions, restart during active service, and the actual production JARs |
+| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, socket loss, thread and process stalls, one-way backend cuts, commit decisions and staged proxy restart | Qualify the full input and effect envelope, database outages and wider network partitions, restart during active service, and the actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
 | M8 Files/world baseline | M6 for activation | Standalone inventory, deployment classification and snapshot hashing verified on Linux | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |

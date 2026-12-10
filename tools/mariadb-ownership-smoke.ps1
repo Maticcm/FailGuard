@@ -8,6 +8,7 @@ param(
     [switch]$ProxyDecisions,
     [switch]$ProxyStall,
     [switch]$ProxyProcessStall,
+    [switch]$ProxyLinkPartition,
     [switch]$ProxyRestart,
     [switch]$ProxyRestartTampered,
     [string[]]$Boundary,
@@ -68,6 +69,7 @@ try {
         if ($ProxyDecisions) { $options += '--proxy-decisions' }
         if ($ProxyStall) { $options += '--proxy-stall' }
         if ($ProxyProcessStall) { $options += '--proxy-process-stall' }
+        if ($ProxyLinkPartition) { $options += '--proxy-link-partition' }
         if ($ProxyRestart) { $options += '--proxy-restart' }
         if ($ProxyRestartTampered) { $options += '--proxy-restart-tampered' }
         foreach ($transfer in $Direction) { $options += @('--direction', $transfer) }

@@ -92,6 +92,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary) || "proxy-ambiguous".equals(boundary);
     private final boolean stallFixture = "proxy-stall".equals(boundary);
     private final boolean processStallFixture = "proxy-process-stall".equals(boundary);
+    private final boolean linkPartitionFixture = "proxy-link-partition".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
@@ -208,6 +209,10 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 channel.pipeline().addLast("failguard-fixture-hold", gate);
             }
             var packetHandler = Objects.requireNonNull(channel.pipeline().context(player.connection.connection));
+            if (!standby && linkPartitionFixture) {
+                channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-route-heartbeat",
+                        new RouteHeartbeatResponder());
+            }
             channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-input",
                     new LiveTransferInput(plugin.getLogger(), gate));
             if (!standby) {
@@ -426,7 +431,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     plugin.getLogger().info("M6_COMMITTED millis="
                             + TimeUnit.NANOSECONDS.toMillis(committed - inputNanos));
                     switch (boundary) {
-                        case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall" ->
+                        case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
+                             "proxy-link-partition" ->
                                 requestDrain(database, owners, fence, mutation, channel);
                         default -> { }
                     }
@@ -466,7 +472,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             Thread.sleep(25);
         }
         plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
-        if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture) {
+        if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture || linkPartitionFixture) {
             // Pause at the check/use boundary with the real release permit already verified.
             plugin.getLogger().info("M6_PRIMARY_HELD_AFTER_AUTHORIZATION");
             if (stallFixture) {
@@ -513,10 +519,22 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     }
 
     private void verifyRevokedDrain(Channel channel, long oldEpoch, long currentEpoch) {
+        String marker = "M6_REVOKED_DRAIN_REJECTED oldEpoch=" + oldEpoch + " currentEpoch=" + currentEpoch;
         if (channel.isActive()) {
-            fail(new IllegalStateException("The revoked Velocity backend connection is still open"));
+            if (!linkPartitionFixture) {
+                fail(new IllegalStateException("The revoked Velocity backend connection is still open"));
+                return;
+            }
+            // A one-way cut may hide the proxy's close from this process. Discard the held output locally.
+            channel.close().addListener(result -> {
+                if (!result.isSuccess() || channel.isOpen()) {
+                    fail(new IllegalStateException("Could not close the locally fenced backend route", result.cause()));
+                    return;
+                }
+                plugin.getLogger().info(marker + " closedLocalBackend=true");
+            });
         } else {
-            plugin.getLogger().info("M6_REVOKED_DRAIN_REJECTED oldEpoch=" + oldEpoch + " currentEpoch=" + currentEpoch);
+            plugin.getLogger().info(marker);
         }
     }
 
