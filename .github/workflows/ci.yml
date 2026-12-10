@@ -2,7 +2,9 @@ name: Build and test
 
 on:
   pull_request:
+    branches: [failguard/foundation]
   push:
+    branches: [failguard/foundation]
   workflow_dispatch:
 
 permissions:
