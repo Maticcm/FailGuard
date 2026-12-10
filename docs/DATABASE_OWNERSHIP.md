@@ -26,3 +26,8 @@ For isolated Windows testing use a verified portable MariaDB archive and run `po
 
 
 The MariaDB 11.8.6 fixture sent a bounded prepare over TLS 1.3 with separate pinned fixture peers, first testing a connection interrupted during its request header. The standby forced its journal before signing the receipt. The source rejected a changed payload, committed the exact marker, and resolved an injected lost SQL response by reading the authoritative store. Reopening the journal reconciled and replayed the committed record once. The sockets used one test JVM, plus a separate MariaDB process. No game packets were released in this fixture.
+## Separate simulation liveness
+
+`V006__simulation_health.sql` stores a process sequence and completed simulation tick against the exact stream, owner session and epoch. Publishing requires the live fenced owner and uses database time. A higher process sequence refreshes process liveness. A higher completed tick on a fresh process sequence refreshes simulation liveness. Replayed samples refresh neither. Observations join the currently recorded ownership identity.
+
+Health publication leaves the lease and commit head alone. Staleness can trigger a revocation workflow, which still needs independent route closure and recovery proof. The MariaDB test verifies replay, a live process with frozen simulation progress, restored progress and an expired or superseded owner.

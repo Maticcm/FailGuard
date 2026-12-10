@@ -32,3 +32,5 @@ M6 performance evidence includes phase-separated connected transactions over loo
 Branch CI allows an active fault matrix to finish while a newer commit is queued. See the [CI test strategy](TESTING.md) for the queue limit and command coverage.
 
 Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.
+
+The [simulation health store](DATABASE_OWNERSHIP.md#separate-simulation-liveness) verifies independent heartbeat ages. M6 next connects this evidence to the Velocity watchdog while preserving the existing closure and readiness path.

@@ -55,11 +55,55 @@ class MariaDbOwnershipTest {
             try (var permits = getClass().getResourceAsStream("/db/V005__release_permits.sql")) {
                 sql.execute(new String(Objects.requireNonNull(permits).readAllBytes(), StandardCharsets.UTF_8));
             }
+            try (var health = getClass().getResourceAsStream("/db/V006__simulation_health.sql")) {
+                sql.execute(new String(Objects.requireNonNull(health).readAllBytes(), StandardCharsets.UTF_8));
+            }
             try (var provision = conn.prepareStatement("INSERT INTO failguard_ownership_v1 (stream_id) VALUES (?)")) {
                 provision.setBytes(1, streamBytes());
                 assertEquals(1, provision.executeUpdate());
             }
         }
+    }
+
+    @Test
+    void processHeartbeatDoesNotConcealAStalledSimulationOrAFormerOwner() throws Exception {
+        var health = new SimulationHealthStore(source);
+        var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        assertTrue(health.observe(primary).isEmpty());
+        assertTrue(health.publish(primary, 1, 25));
+        try (var connection = source.getConnection(); var statement = connection.prepareStatement("""
+                UPDATE failguard_simulation_health_v1
+                SET process_seen_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 30 SECOND),
+                    simulation_seen_at = DATE_SUB(UTC_TIMESTAMP(6), INTERVAL 30 SECOND)
+                WHERE stream_id = ?
+                """)) {
+            statement.setBytes(1, streamBytes());
+            assertEquals(1, statement.executeUpdate());
+        }
+        assertTrue(health.publish(primary, 1, 26));
+        var duplicate = health.observe(primary).orElseThrow();
+        assertEquals(25, duplicate.completedTick());
+        assertTrue(duplicate.processAge().compareTo(Duration.ofSeconds(29)) >= 0);
+        assertTrue(duplicate.simulationAge().compareTo(Duration.ofSeconds(29)) >= 0);
+
+        assertTrue(health.publish(primary, 2, 25));
+        var stalled = health.observe(primary).orElseThrow();
+        assertEquals(2, stalled.sequence());
+        assertTrue(stalled.processAge().compareTo(Duration.ofSeconds(10)) < 0);
+        assertTrue(stalled.simulationAge().compareTo(Duration.ofSeconds(29)) >= 0);
+
+        assertTrue(health.publish(primary, 3, 26));
+        var progressing = health.observe(primary).orElseThrow();
+        assertEquals(26, progressing.completedTick());
+        assertTrue(progressing.simulationAge().compareTo(Duration.ofSeconds(10)) < 0);
+
+        expire();
+        var successor = store.tryAcquire(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
+        assertFalse(health.publish(primary, 4, 27));
+        assertTrue(health.observe(primary).isEmpty());
+        assertTrue(health.observe(successor).isEmpty());
+        assertTrue(health.publish(successor, 1, 10));
+        assertEquals(10, health.observe(successor).orElseThrow().completedTick());
     }
 
     @Test
