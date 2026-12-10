@@ -181,7 +181,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
 | HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned local deployment manifests validate direct lineage, exact-byte artifact approvals and deletion tombstones. Abrupt-process publication tests passed. Authoritative checkpoint binding and activation remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) |
-| HASH-03 | 🧪 | Merkle indexes | In-memory Merkle comparison outperformed a linear baseline on nested 100,000-file manifests and regressed on flat manifests. Persistence and workload selection remain open. [Benchmark](docs/SYNCHRONIZATION.md#merkle-comparison) |
+| HASH-03 | 🧪 | Merkle indexes | In-memory Merkle comparison outperformed a linear baseline on nested 100,000-file manifests and regressed on flat manifests. A persistent rebuildable cache shortened large nested reloads. Representative workload selection remains open. [Benchmark](docs/SYNCHRONIZATION.md#merkle-comparison) |
 
 ## Incremental synchronization and binary deltas
 

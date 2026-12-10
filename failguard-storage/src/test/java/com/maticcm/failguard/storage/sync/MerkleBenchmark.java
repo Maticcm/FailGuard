@@ -1,5 +1,7 @@
 package com.maticcm.failguard.storage.sync;
 
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -16,13 +18,14 @@ public final class MerkleBenchmark {
     }
 
     public static void main(String[] args) {
+        var cache = args.length == 0 ? null : new LocalMerkleCache(Path.of(args[0]));
         for (int count : new int[] {1_000, 10_000, 100_000}) {
-            run(count, false);
-            run(count, true);
+            run(count, false, cache);
+            run(count, true, cache);
         }
     }
 
-    private static void run(int count, boolean flat) {
+    private static void run(int count, boolean flat, LocalMerkleCache cache) {
         var membership = new TreeMap<ArtifactPath, DeploymentManifest.Artifact>();
         var original = ManifestMerkleIndexTest.artifact("0");
         var replacement = ManifestMerkleIndexTest.artifact("1");
@@ -55,6 +58,22 @@ public final class MerkleBenchmark {
         System.out.printf(Locale.ROOT,
                 "%d %s build_us=%.2f update_us=%.2f compare_us=%.2f linear_us=%.2f%n",
                 count, flat ? "flat" : "nested", build, update, compare, linear);
+        if (cache != null) {
+            var restored = open(cache, first);
+            if (!left.rootDigest().equals(restored.rootDigest())) {
+                throw new IllegalStateException("Cached Merkle root differs from clean build");
+            }
+            double reload = micros(() -> open(cache, first), 1);
+            System.out.printf(Locale.ROOT, "%d %s cached_open_us=%.2f%n", count, flat ? "flat" : "nested", reload);
+        }
+    }
+
+    private static ManifestMerkleIndex open(LocalMerkleCache cache, DeploymentManifest manifest) {
+        try {
+            return cache.open(manifest);
+        } catch (java.io.IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     private static double micros(Supplier<?> work, int repetitions) {
