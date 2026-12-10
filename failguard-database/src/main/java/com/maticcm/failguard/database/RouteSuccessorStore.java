@@ -1,0 +1,201 @@
+package com.maticcm.failguard.database;
+
+import com.maticcm.failguard.database.OwnershipStore.Fence;
+import com.maticcm.failguard.storage.DurabilityReceipt;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
+import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import javax.sql.DataSource;
+
+/** Records the closure of a predecessor's frontend after an exclusively held same-host proxy restart. */
+public final class RouteSuccessorStore {
+    private static final byte[] DOMAIN = "FailGuard successor route close v1\0".getBytes(StandardCharsets.US_ASCII);
+    private static final String FIND = """
+            SELECT owner_session, predecessor_session, successor_session, boot_generation,
+                   operation_id, committed_tick, commit_digest, signature
+            FROM failguard_proxy_successor_closure_v1 WHERE stream_id = ? AND ownership_epoch = ?
+            """;
+    private static final String INSERT = """
+            INSERT INTO failguard_proxy_successor_closure_v1
+                (stream_id, ownership_epoch, owner_session, predecessor_session, successor_session,
+                 boot_generation, operation_id, committed_tick, commit_digest, signature)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """;
+
+    private record Closure(Fence owner, UUID predecessor, UUID successor, long generation,
+                           CommitStore.Head head, byte[] signature) {
+    }
+
+    private final OwnershipStore ownership;
+    private final ProxyBootStore boots;
+    private final RouteReleaseStore predecessorPermits;
+    private final UUID predecessor;
+    private final UUID successor;
+    private final PublicKey proxyKey;
+
+    public RouteSuccessorStore(DataSource source, UUID predecessor, UUID successor, PublicKey proxyKey) {
+        ownership = new OwnershipStore(source);
+        this.predecessor = Objects.requireNonNull(predecessor);
+        this.successor = Objects.requireNonNull(successor);
+        this.proxyKey = Objects.requireNonNull(proxyKey);
+        if (predecessor.equals(successor)) {
+            throw new IllegalArgumentException("Expected distinct proxy boots");
+        }
+        boots = new ProxyBootStore(source, proxyKey);
+        predecessorPermits = new RouteReleaseStore(source, predecessor, proxyKey);
+    }
+
+    /** The caller must hold exclusive custody and establish that the predecessor's frontend is closed. */
+    public void publish(Fence owner, PrivateKey key) throws SQLException {
+        ownership.inTransaction(connection -> {
+            if (OwnershipStore.lockEpoch(connection, OwnershipStore.id(owner.stream())) != owner.epoch()
+                    || !OwnershipStore.hasRecordedOwner(connection, owner)) {
+                throw new IllegalStateException("Successor closure does not match the recorded owner");
+            }
+            var boot = boots.readVerified(connection, owner.stream());
+            if (boot == null || !boot.predecessor().equals(predecessor) || !boot.session().equals(successor)) {
+                throw new IllegalStateException("Successor closure does not match the current signed boot");
+            }
+            var head = CommitStore.readHead(connection, owner.stream());
+            if (head == null || !predecessorPermits.hasSignedHead(connection, owner, head)) {
+                throw new IllegalStateException("Predecessor had no signed release for the committed head");
+            }
+            var existing = find(connection, owner.stream(), owner.epoch());
+            if (existing != null) {
+                if (!owner.equals(existing.owner()) || !matches(existing, boot, head)) {
+                    throw new IllegalStateException("Conflicting successor closure");
+                }
+                return null;
+            }
+            byte[] signed = sign(message(owner, predecessor, successor, boot.generation(), head), key);
+            var closure = new Closure(owner, predecessor, successor, boot.generation(), head, signed);
+            if (!verifies(closure)) {
+                throw new IllegalArgumentException("Successor closure key does not match the pinned identity");
+            }
+            insert(connection, closure);
+            return null;
+        });
+    }
+
+    /** Confirms the recorded proof when the transaction response was lost. */
+    public boolean hasPublished(Fence owner) throws SQLException {
+        return ownership.inTransaction(connection -> {
+            OwnershipStore.lockEpoch(connection, OwnershipStore.id(owner.stream()));
+            var closure = find(connection, owner.stream(), owner.epoch());
+            return closure != null && owner.equals(closure.owner()) && verifies(closure);
+        });
+    }
+
+    public boolean isClosed(UUID stream, long epoch) throws SQLException {
+        return ownership.inTransaction(connection -> OwnershipStore.lockEpoch(connection, OwnershipStore.id(stream)) == epoch
+                && hasVerifiedClosure(connection, stream, epoch));
+    }
+
+    public Optional<Fence> tryAcquireAfterClose(UUID stream, UUID session, long expectedEpoch, Duration ttl)
+            throws SQLException {
+        return ownership.tryAcquire(stream, session, expectedEpoch, ttl,
+                connection -> hasVerifiedClosure(connection, stream, expectedEpoch));
+    }
+
+    private boolean hasVerifiedClosure(Connection connection, UUID stream, long epoch) throws SQLException {
+        var closure = find(connection, stream, epoch);
+        return closure != null && OwnershipStore.hasRecordedOwner(connection, closure.owner())
+                && matches(closure, boots.readVerified(connection, stream), CommitStore.readHead(connection, stream));
+    }
+
+    private boolean matches(Closure closure, ProxyBootStore.Proof boot, CommitStore.Head head) throws SQLException {
+        return boot != null && head != null && boot.generation() == closure.generation()
+                && boot.predecessor().equals(predecessor) && boot.session().equals(successor)
+                && head.epoch() == closure.owner().epoch() && head.tick() == closure.head().tick()
+                && head.operation().equals(closure.head().operation())
+                && MessageDigest.isEqual(head.digest(), closure.head().digest()) && verifies(closure);
+    }
+
+    static boolean hasStoredClosure(Connection connection, Fence owner) throws SQLException {
+        return find(connection, owner.stream(), owner.epoch()) != null;
+    }
+
+    private static Closure find(Connection connection, UUID stream, long epoch) throws SQLException {
+        try (var query = OwnershipStore.statement(connection, FIND)) {
+            bindOwner(query, stream, epoch);
+            try (var row = query.executeQuery()) {
+                if (!row.next()) {
+                    return null;
+                }
+                var owner = new Fence(stream, readId(row.getBytes(1)), epoch);
+                var head = new CommitStore.Head(readId(row.getBytes(5)), row.getLong(6), epoch, row.getBytes(7));
+                return new Closure(owner, readId(row.getBytes(2)), readId(row.getBytes(3)), row.getLong(4),
+                        head, row.getBytes(8));
+            }
+        }
+    }
+
+    private static void insert(Connection connection, Closure closure) throws SQLException {
+        try (var insert = OwnershipStore.statement(connection, INSERT)) {
+            bindOwner(insert, closure.owner().stream(), closure.owner().epoch());
+            insert.setBytes(3, OwnershipStore.id(closure.owner().session()));
+            insert.setBytes(4, OwnershipStore.id(closure.predecessor()));
+            insert.setBytes(5, OwnershipStore.id(closure.successor()));
+            insert.setLong(6, closure.generation());
+            insert.setBytes(7, OwnershipStore.id(closure.head().operation()));
+            insert.setLong(8, closure.head().tick());
+            insert.setBytes(9, closure.head().digest());
+            insert.setBytes(10, closure.signature());
+            insert.executeUpdate();
+        }
+    }
+
+    private static void bindOwner(PreparedStatement request, UUID stream, long epoch) throws SQLException {
+        request.setBytes(1, OwnershipStore.id(stream));
+        request.setLong(2, epoch);
+    }
+
+    private static byte[] message(Fence owner, UUID predecessor, UUID successor, long generation, CommitStore.Head head) {
+        return ByteBuffer.allocate(DOMAIN.length + 5 * 16 + 3 * Long.BYTES + DurabilityReceipt.DIGEST_BYTES)
+                .put(DOMAIN).put(OwnershipStore.id(owner.stream())).putLong(owner.epoch())
+                .put(OwnershipStore.id(owner.session())).put(OwnershipStore.id(predecessor))
+                .put(OwnershipStore.id(successor)).putLong(generation).put(OwnershipStore.id(head.operation()))
+                .putLong(head.tick()).put(head.digest()).array();
+    }
+
+    private static byte[] sign(byte[] message, PrivateKey key) throws SQLException {
+        try {
+            var signer = Signature.getInstance("Ed25519");
+            signer.initSign(key);
+            signer.update(message);
+            return signer.sign();
+        } catch (GeneralSecurityException error) {
+            throw new SQLException("Could not sign successor closure", error);
+        }
+    }
+
+    private boolean verifies(Closure closure) throws SQLException {
+        if (!closure.predecessor().equals(predecessor) || !closure.successor().equals(successor)) {
+            return false;
+        }
+        try {
+            var verifier = Signature.getInstance("Ed25519");
+            verifier.initVerify(proxyKey);
+            verifier.update(message(closure.owner(), predecessor, successor, closure.generation(), closure.head()));
+            return verifier.verify(closure.signature());
+        } catch (GeneralSecurityException error) {
+            throw new SQLException("Could not verify successor closure", error);
+        }
+    }
+
+    private static UUID readId(byte[] bytes) {
+        var value = ByteBuffer.wrap(bytes);
+        return new UUID(value.getLong(), value.getLong());
+    }
+}
