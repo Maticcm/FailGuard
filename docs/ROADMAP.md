@@ -17,7 +17,7 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M8 Files/world baseline | M6 for activation | Standalone inventory, snapshot hashing, offline Anvil inspection and local resumable reception verified | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
 | M10 Maintenance/failback | M9 | Planned | Persisted preparation, isolation and handoff fault tests |
-| M11 Optimization | M8, M10 | Read-only pruning preview measured experimentally | Conservative eligibility, retention/undo and measured benefit |
+| M11 Optimization | M8, M10 | Read-only pruning preview and protected-area persistence verified with synthetic controls | Conservative eligibility, retention/undo and measured benefit |
 | M12 Admin/observability | M9–M11 | Local fetch and startup diagnostics implemented independently | Guided installation, cluster metrics and administration, permission and redaction suite |
 | M13 Hardening | M7–M12 | Planned | Repeated real-cluster chaos, compatibility, security, upgrades and measured claims |
 
