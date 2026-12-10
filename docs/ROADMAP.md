@@ -12,7 +12,7 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, socket loss, stalls, one-way backend cuts, proxy database loss, commit decisions and staged proxy restart | Qualify the full input and effect envelope, shared database outages and wider network partitions, restart during active service, and the actual production JARs |
+| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, stalls, backend cuts, proxy database loss, commit decisions and a same-host serving-proxy restart with a held release | Qualify the full input and effect envelope, shared database outages, combined network/restart faults, and the actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
 | M8 Files/world baseline | M6 | Planned | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
@@ -41,6 +41,6 @@ The [backend partition fixture](DISTRIBUTED_PAPER_FIXTURE.md) holds one authoriz
 
 The [database-loss fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies that an expired lease cannot bypass signed frontend closure, even when both Paper processes can still read MariaDB.
 
-The [successor closure store](DATABASE_OWNERSHIP.md#proxy-boot-succession) has real MariaDB verification for the exact old owner, current boot and committed head. Active-route restart remains to be verified with a connected client.
+The [successor closure store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies the exact old owner, current boot and committed head. The [connected restart fixture](DISTRIBUTED_PAPER_FIXTURE.md) proves read-only recovery after the serving proxy dies while its primary is alive with a held release.
 
 The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The [connected restart suite](DISTRIBUTED_PAPER_FIXTURE.md) exercises local custody, competitor refusal, fresh checkpoint readiness and refusal when staged advancement or player data has changed.

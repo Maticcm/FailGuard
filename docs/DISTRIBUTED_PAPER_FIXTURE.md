@@ -38,6 +38,8 @@ The proxy-restart case kills the primary after commit and before release. The or
 
 The restart negative controls replace the staged advancement JSON for withdrawal or the compressed player NBT for deposit with syntactically valid empty state. The independent client is refused after the standby detects the content mismatch. The standby leaves both its local admission flag and the signed successor readiness unset.
 
+The active-proxy restart case kills the serving Velocity JVM while its primary is alive with a verified release held. A replacement JVM acquires exclusive local custody and claims the signed successor boot. It refuses a client before publishing the V008 closure for the original route, exact owner and committed head. Paper verifies the proof, acquires the next epoch after lease expiry, restores the committed state and publishes readiness for the replacement's session. The old primary rejects the held release and the independent client verifies the recovered state. This case covers a same-host restart at an authorized hold before packet drain.
+
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
 ```text
@@ -52,13 +54,14 @@ python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-database-outage
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart-tampered
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-active-restart
 ```
 
 On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`, plus `.local/velocity.jar` when run with `-ProxyFence`. The portable runner can download both pinned JARs. CI retains diagnostic logs and excludes TLS key stores, forwarding secrets and staged player files.
 
 ## Remaining M6 safety gate
 
-The direct crash fixture holds the primary packet batch through process death. The supervisor's process-death confirmation fences that recovery. The stale-owner control exercises SQL rejection with a live primary and parked output. The live revocation control requests closure of a healthy primary route. The drain crash cases exercise closure prompted by the loss of an established backend connection. The restart case covers cooperating proxy processes using the same private lock path on one host. Arbitrary JVM-stall and partition timings, asymmetric faults on other links, cross-host proxy succession and restart during active gameplay need further qualification. Frontend closure before the successor takes ownership remains essential because Paper can pause between verifying a permit and flushing.
+The direct crash fixture holds the primary packet batch through process death. The supervisor's process-death confirmation fences that recovery. The stale-owner control exercises SQL rejection with a live primary and parked output. The live revocation control requests closure of a healthy primary route. The drain crash cases exercise closure prompted by the loss of an established backend connection. The restart cases cover cooperating proxy processes using the same private lock path on one host. Arbitrary stall and partition timings, asymmetric faults on other links, cross-host succession and proxy restart during packet drain need further qualification. Frontend closure before the successor takes ownership remains essential because Paper can pause between verifying a permit and flushing.
 
 The recovered fixture serves a read-only chest view because no replacement replication peer exists after the kill. General gameplay resumption, asymmetric loss of the proxy-to-backend route and the complete live fault matrix remain open. The primary's SQL ownership check can race with later writes. The standby needs signed closure from Velocity before it can take ownership and independently verified readiness before it can admit the client.
 
@@ -103,3 +106,5 @@ The connected frontend also sends one fabricated probe on the reserved backend c
 Both proxy database-loss controls passed on Windows. The read-only view verified in 13.98 s and 14.13 s from the cut. In each trial a protocol client was refused while the database path was cut, then reconnected after the same proxy persisted its closure and verified standby readiness.
 
 The extended controls kept the cut in place until the standby observed authoritative lease expiry. A guarded acquisition remained blocked without signed closure. A second independent login was refused before the cut was cleared. Withdrawal and deposit verified read-only recovery in 15.47 s and 15.48 s from the cut.
+
+The serving-proxy crash cases verified read-only recovery in 14.26 s for withdrawal and 14.83 s for deposit from abrupt Velocity termination. The original Paper process stayed alive through both reconnects. Both replacement proxies refused the independent client before claiming closure and both old primaries later rejected the held release.
