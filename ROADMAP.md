@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **9** partial · **10** experimental · **2** blocked · **48** not implemented
+**14/83** verified requirements · **11** partial · **10** experimental · **2** blocked · **46** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -34,8 +34,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Automatic failover and failback | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
-| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
-| File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
+| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
+| File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
@@ -171,7 +171,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FILES-01 | [ ] | File inventory and deployment policy | Classify world data, binaries, configuration, host overrides, sensitive files, generated assets, logs and unknown plugin data. |
+| FILES-01 | 🟡 | File inventory and deployment policy | Standalone bounded inventory and portable policy tests passed on Linux. Exact-byte approval, native Windows qualification and deployment integration remain open. [Synchronization](docs/SYNCHRONIZATION.md) |
 | FILES-02 | [ ] | Staged install, deletions and revision control | Validate destinations, allowlists, manifests, restarts, licensing and rollback. Prevent stale resurrection. |
 | FILES-03 | [ ] | Stable updates and reconciliation | Track revisions/watch signals and reconcile deletion, restart, exceptions and unsupported artifacts. |
 
@@ -180,7 +180,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
-| HASH-02 | [ ] | File and checkpoint manifests with integrity audit | Track stable content identities and verify candidate lineage and activation state. |
+| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Streaming BLAKE3 observation verifies two reads from private snapshot inputs and rejects changed bytes. Manifests, persistent indexing and candidate lineage remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) |
 | HASH-03 | [ ] | Merkle indexes | Qualify incremental comparisons against a baseline and implement when workloads justify them. |
 
 ## Incremental synchronization and binary deltas
