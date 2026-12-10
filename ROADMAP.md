@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **13** partial · **10** experimental · **2** blocked · **44** not implemented
+**14/83** verified requirements · **15** partial · **10** experimental · **2** blocked · **42** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -29,14 +29,14 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Distributed commit protocol | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Player inventory and entity synchronization | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
-| World, chunk and region synchronization | 0/4 | 0.0% | 0 | 0 | 0 | 4 |
+| World, chunk and region synchronization | 0/4 | 0.0% | 1 | 0 | 0 | 3 |
 | Anti-duplication and zero-loss consistency | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
 | Automatic failover and failback | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 2 | 0 | 0 | 1 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
-| Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | World pruning and storage management | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
@@ -56,8 +56,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48618295635) passed all seven jobs, including whole-JVM suspension. Local stock-server tests verified one-way backend cuts and recovery after disruption of the proxy's database path. [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: Shared database outages, broader network faults, restart during active service, broader state coverage and protected writes after reconnect remain open.
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48622606617) passed all seven jobs, including proxy database loss through lease expiry. Local stock-server tests verified read-only recovery after the serving proxy died with a held release. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: Database process and storage failures, broader network and restart faults, wider state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -76,7 +76,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. It refuses altered staged player data and rejects frontend traffic on the internal backend health channel. Active-service restart and broader coverage remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. It recovers after death of the serving proxy with a held release or one committed packet already delivered. Repeated restarts and cross-host custody remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration
@@ -134,7 +134,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | WORLD-01 | [ ] | Cross-chunk and cross-dimension consistency cuts | Coordinate chunks, containers, entities and player changes as groups. |
 | WORLD-02 | [ ] | Native world snapshots and safe staging | Preserve block properties, block entities, redstone, fluids, ticks, POI, structures, rules, time, weather and generator metadata. |
-| WORLD-03 | [ ] | Chunk-aware checkpoint and region handling | Qualify Anvil, entities, POI and sidecars. Stage offline or apply supported logical state without replacing live regions. |
+| WORLD-03 | 🟡 | Chunk-aware checkpoint and region handling | The offline parser passed synthetic region, entity, POI, sidecar and unpadded-sector checks. An independent header walk agreed on 1,610 occupied slots in 12 stock Paper terrain files. Native payload validation and checkpoint staging remain open. [Anvil layout](docs/ANVIL_LAYOUT.md) |
 | WORLD-04 | [ ] | Incremental world baseline and restore | Build verified checkpoints continuously. Benchmark activation at increasing world size. |
 
 ## Anti-duplication and zero-loss consistency
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after backend loss, stalls, one-way backend cuts and loss of its database path. Signed readiness gates read-only reconnect, including after same-host restart during staging. Whole-database outages, broader partitions, persisted recovery transitions and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. An expired lease alone cannot authorize recovery. The fixture verifies signed readiness after restoring database connectivity to every participant. Database process loss, persisted recovery and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 
@@ -187,7 +187,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| DELTA-01 | [ ] | Bounded resumable chunk and file transfer | Resume from verified offsets, reject conflicts, quarantine bad data and preserve revision tombstones. |
+| DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | Local chunk reception and whole-file reconstruction passed forced process-death tests. Authenticated transport, quotas, quarantining and revision integration remain open. [Chunk transfer](docs/CHUNK_TRANSFER.md) |
 | DELTA-02 | [ ] | Binary delta evaluation and fallback | Benchmark logical records, fixed chunks and delta schemes. Preserve full-extent fallback. |
 
 ## Compression, deduplication and bandwidth optimization
@@ -270,7 +270,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills, synthetic native round trips and connected chest-transfer crash fixtures run. The complete production crash matrix remains open. |
 | TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives interrupted prepare and receipt return, two-Paper crashes, stale-owner rejection, recovery after abrupt backend socket loss and proxy restart denial. Randomized chaos and broader fault combinations remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| TEST-04 | 🟡 | Scheduled qualification and release automation | Hosted MariaDB and stock-server jobs publish reports, logs and development JARs. Branch CI preserves active fault runs with one pending revision per ref. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
+| TEST-04 | 🟡 | Scheduled qualification and release automation | Hosted MariaDB and stock-server jobs publish reports, logs and development JARs. Integration pushes and pull requests trigger checks, with one pending revision per ref. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
 
 ## Documentation and deployment
 

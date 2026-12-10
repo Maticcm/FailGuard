@@ -7,7 +7,9 @@ import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
+import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
+import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
@@ -94,6 +96,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean processStallFixture = "proxy-process-stall".equals(boundary);
     private final boolean linkPartitionFixture = "proxy-link-partition".equals(boundary);
     private final boolean databaseOutageFixture = "proxy-database-outage".equals(boundary);
+    private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary);
+    private final boolean prefixRestartFixture = "proxy-prefix-restart".equals(boundary);
+    private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary) || prefixRestartFixture;
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
@@ -110,12 +115,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final AtomicLong completedTicks = new AtomicLong();
     private final CountDownLatch resumeSimulation = new CountDownLatch(1);
     private long heartbeatSequence;
+    private boolean healthDatabaseUnavailable;
 
     DistributedTransferFixture(JavaPlugin plugin, ExecutorService io, boolean standby) {
         this.plugin = plugin;
         this.io = io;
         this.standby = standby;
-        healthWorker = !standby && (stallFixture || processStallFixture)
+        healthWorker = !standby && (stallFixture || processStallFixture || sharedOutageFixture)
                 ? Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("failguard-fixture-health").factory())
                 : null;
         var server = ((org.bukkit.craftbukkit.CraftServer) plugin.getServer()).getServer();
@@ -131,7 +137,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 for (String migration : new String[] {
                         "V001__ownership.sql", "V002__committed_ticks.sql", "V003__route_closures.sql",
                         "V004__route_readiness.sql", "V005__release_permits.sql", "V006__simulation_health.sql",
-                        "V007__proxy_boot.sql"}) {
+                        "V007__proxy_boot.sql", "V008__proxy_successor_closures.sql"}) {
                     try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream("/db/" + migration))) {
                         statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
                     }
@@ -163,8 +169,16 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
         try {
             health.publish(current, ++heartbeatSequence, tick);
+            healthDatabaseUnavailable = false;
         } catch (java.sql.SQLException failure) {
-            fail(failure);
+            if (sharedOutageFixture && SqlFailures.connectionUnavailable(failure)) {
+                if (!healthDatabaseUnavailable) {
+                    healthDatabaseUnavailable = true;
+                    plugin.getLogger().info("M6_PRIMARY_DATABASE_UNAVAILABLE");
+                }
+            } else {
+                fail(failure);
+            }
         }
     }
 
@@ -433,7 +447,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             + TimeUnit.NANOSECONDS.toMillis(committed - inputNanos));
                     switch (boundary) {
                         case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
-                             "proxy-link-partition", "proxy-database-outage" ->
+                             "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
+                             "proxy-active-restart", "proxy-prefix-restart" ->
                                 requestDrain(database, owners, fence, mutation, channel);
                         default -> { }
                     }
@@ -474,25 +489,16 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
         plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
         if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture || linkPartitionFixture
-                || databaseOutageFixture) {
+                || databaseOutageFixture || sharedOutageFixture || (activeRestartFixture && !prefixRestartFixture)) {
             // Pause at the check/use boundary with the real release permit already verified.
             plugin.getLogger().info("M6_PRIMARY_HELD_AFTER_AUTHORIZATION");
             if (stallFixture) {
                 plugin.getServer().getScheduler().runTask(plugin, this::stallSimulation);
             }
-            try {
-                awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
-            } finally {
-                resumeSimulation.countDown();
-            }
-            var current = owners.current(stream).orElseThrow();
-            if (current.epoch() <= fence.epoch() || permits.allows(fence, mutation)) {
-                throw new IllegalStateException("Former owner was not fenced from the revoked route");
-            }
-            channel.eventLoop().execute(() -> verifyRevokedDrain(channel, fence.epoch(), current.epoch()));
+            awaitStaleDrain(owners, permits, fence, mutation, channel);
             return;
         }
-        boolean prefix = "proxy-prefix".equals(boundary);
+        boolean prefix = "proxy-prefix".equals(boundary) || prefixRestartFixture;
         channel.eventLoop().execute(() -> {
             try {
                 int drained = gate.drain(Objects.requireNonNull(channel.pipeline().context(gate)), prefix);
@@ -503,6 +509,23 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 channel.close();
             }
         });
+        if (prefixRestartFixture) {
+            awaitStaleDrain(owners, permits, fence, mutation, channel);
+        }
+    }
+
+    private void awaitStaleDrain(OwnershipStore owners, RouteReleaseStore permits, OwnershipStore.Fence fence,
+                                 TickMutation mutation, Channel channel) throws Exception {
+        try {
+            awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
+        } finally {
+            resumeSimulation.countDown();
+        }
+        var current = owners.current(stream).orElseThrow();
+        if (current.epoch() <= fence.epoch() || permits.allows(fence, mutation)) {
+            throw new IllegalStateException("Former owner was not fenced from the revoked route");
+        }
+        channel.eventLoop().execute(() -> verifyRevokedDrain(channel, fence.epoch(), current.epoch()));
     }
 
     private void stallSimulation() {
@@ -553,12 +576,62 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             var database = database();
             var commits = new CommitStore(database, proofKey);
             UUID proxyIdentity = proxySession == null ? null : UUID.fromString(proxySession);
+            PublicKey proxyKey = proxyIdentity == null ? null : keys("proxy-cert").getCertificate("peer").getPublicKey();
             var closures = proxyIdentity == null ? null : new RouteClosureStore(database, proxyIdentity,
-                    keys("proxy-cert").getCertificate("peer").getPublicKey());
+                    proxyKey);
+            var boots = proxyKey == null ? null : new ProxyBootStore(database, proxyKey);
             var target = new StandbyPrepare(journal, key);
             plugin.getLogger().info("M6_STANDBY_READY");
             String recoveryTrigger = "stale-owner".equals(boundary) ? "promote-live-primary" : "primary-killed";
-            while (!canBeginRecovery(closures, journal, recoveryTrigger)) {
+            var standbyOwnership = new OwnershipStore(database);
+            boolean expiredLeaseChallenged = false;
+            boolean standbyDatabaseUnavailable = false;
+            RouteSuccessorStore successorClosure = null;
+            UUID servingProxy = proxyIdentity;
+            while (true) {
+                if (activeRestartFixture) {
+                    if (journal.pending().isPresent()) {
+                        var boot = currentSuccessor(Objects.requireNonNull(boots), Objects.requireNonNull(proxyIdentity));
+                        if (boot != null) {
+                            var successor = new RouteSuccessorStore(database, proxyIdentity, boot.session(), proxyKey);
+                            if (successor.isClosed(stream, 1)) {
+                                successorClosure = successor;
+                                servingProxy = boot.session();
+                                plugin.getLogger().info("M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED");
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    try {
+                        boolean recover = canBeginRecovery(closures, journal, recoveryTrigger);
+                        if (standbyDatabaseUnavailable) {
+                            plugin.getLogger().info("M6_STANDBY_DATABASE_RESTORED");
+                            standbyDatabaseUnavailable = false;
+                        }
+                        if (recover) {
+                            break;
+                        }
+                    } catch (java.sql.SQLException failure) {
+                        if (!sharedOutageFixture || !SqlFailures.connectionUnavailable(failure)) {
+                            throw failure;
+                        }
+                        if (!standbyDatabaseUnavailable) {
+                            standbyDatabaseUnavailable = true;
+                            plugin.getLogger().info("M6_STANDBY_DATABASE_UNAVAILABLE");
+                        }
+                        Thread.sleep(200);
+                        continue;
+                    }
+                }
+                if (databaseOutageFixture && !expiredLeaseChallenged && journal.pending().isPresent()
+                        && Files.exists(directory.resolve("proxy-database-cut")) && standbyOwnership.current(stream).isEmpty()) {
+                    if (Objects.requireNonNull(closures).tryAcquireAfterClose(stream, UUID.randomUUID(), 1, LEASE).isPresent()) {
+                        throw new IllegalStateException("Expired lease bypassed signed route closure");
+                    }
+                    expiredLeaseChallenged = true;
+                    plugin.getLogger().info("M6_EXPIRED_LEASE_STILL_FENCED");
+                }
                 try (var socket = (SSLSocket) listener.accept()) {
                     PrepareProtocol.serve(socket, mutation -> {
                         if (rollbackFixture && mutation.parent() == 1) {
@@ -603,12 +676,18 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     }
                 }
             }
-            var owners = new OwnershipStore(database);
             var session = UUID.randomUUID();
             long expiry = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
             while (System.nanoTime() < expiry) {
-                var acquired = closures == null ? owners.tryAcquire(stream, session, 1, Duration.ofSeconds(30))
-                        : closures.tryAcquireAfterClose(stream, session, 1, Duration.ofSeconds(30));
+                var lifetime = Duration.ofSeconds(30);
+                java.util.Optional<OwnershipStore.Fence> acquired;
+                if (successorClosure != null) {
+                    acquired = successorClosure.tryAcquireAfterClose(stream, session, 1, lifetime);
+                } else if (closures != null) {
+                    acquired = closures.tryAcquireAfterClose(stream, session, 1, lifetime);
+                } else {
+                    acquired = standbyOwnership.tryAcquire(stream, session, 1, lifetime);
+                }
                 if (acquired.isPresent()) {
                     var replay = commits.recover(acquired.get(), journal);
                     if (replay.isEmpty()) {
@@ -630,10 +709,10 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     var stagedFiles = stagePlayerFiles(recovered);
                     stageChest();
                     owner = acquired.get();
-                    UUID servingProxy = proxyIdentity;
                     if ("proxy-restart".equals(boundary)) {
                         plugin.getLogger().info("M6_RESTART_RECOVERY_STAGED");
-                        servingProxy = awaitProxySuccessor(database, Objects.requireNonNull(proxyIdentity));
+                        servingProxy = awaitProxySuccessor(Objects.requireNonNull(boots),
+                                Objects.requireNonNull(proxyIdentity));
                         plugin.getLogger().info("M6_STANDBY_PROXY_BOOT_VERIFIED");
                         awaitMarker("verify-restart-readiness");
                         try {
@@ -674,20 +753,28 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
     }
 
-    private UUID awaitProxySuccessor(MariaDbDataSource database, UUID predecessor) throws Exception {
-        var bootStore = new ProxyBootStore(database, keys("proxy-cert").getCertificate("peer").getPublicKey());
+    private UUID awaitProxySuccessor(ProxyBootStore bootStore, UUID predecessor) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
         while (System.nanoTime() < deadline) {
-            var current = bootStore.current(stream).orElseThrow();
-            if (!current.session().equals(predecessor)) {
-                if (current.generation() != 2 || !current.predecessor().equals(predecessor)) {
-                    throw new IllegalStateException("Unexpected proxy boot succession");
-                }
+            var current = currentSuccessor(bootStore, predecessor);
+            if (current != null) {
                 return current.session();
             }
             Thread.sleep(100);
         }
         throw new IllegalStateException("Replacement proxy boot was never verified");
+    }
+
+    private ProxyBootStore.Proof currentSuccessor(ProxyBootStore boots, UUID predecessor)
+            throws java.sql.SQLException {
+        var current = boots.current(stream).orElseThrow();
+        if (current.session().equals(predecessor)) {
+            return null;
+        }
+        if (current.generation() != 2 || !current.predecessor().equals(predecessor)) {
+            throw new IllegalStateException("Unexpected proxy boot succession");
+        }
+        return current;
     }
 
     private boolean canBeginRecovery(RouteClosureStore closures, TickJournal journal, String trigger)
