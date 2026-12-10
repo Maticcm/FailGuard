@@ -26,6 +26,8 @@
 
 - M3: Added the bounded BLAKE3 tick journal and worker. Six storage tests passed, including three abruptly terminated child JVMs, every partial terminal-frame cut, seeded item conservation, idempotency, ordering, fencing and backpressure. Recorded the local codec and force benchmark in JOURNAL.md.
 
+- AGENT-02 added bounded local chunk reception and artifact reconstruction for DELTA-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed controls for duplicate and out-of-order chunks, invalid persisted data, wrong full digests, lock custody and interruption. Four forcibly terminated child JVMs verified restart before and after chunk and artifact publication. [Transfer evidence](CHUNK_TRANSFER.md)
+
 
 - M2: Ran the native transfer experiment on fresh stock Paper processes for both directions and verified two destination applications each. The embedded gate held two native slot messages through a forced file write. A negative fixture with the normal slot listener rejected ClientboundRecipeBookAddPacket before release. Recorded cold capture times, allocations and force timing in NATIVE_TRANSFER_EXPERIMENT.md. A live client and full operation closure are still open.
 
@@ -145,3 +147,5 @@
 - Added V008 successor closures and ran `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/mariadb-ownership-smoke.ps1 -MariaDbHome .local/mariadb/mariadb-11.8.6-winx64`. Fourteen MariaDB tests passed without skips, failures or errors. Controls cover wrong owners/signers, a changed head, stale boots, old release permission, lease expiry, rejected post-closure commits, lost SQL responses and twice-applied recovery. `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyRestart -Direction withdrawal` also passed the existing staged restart in 7.16 s from proxy death after applying V008. Hosted [run 48620897874](https://github.com/Maticcm/FailGuard/actions/runs/48620897874) passed all seven jobs at `7ad0b16`.
 
 - Integrated [AGENT-02 PR #4](https://github.com/Maticcm/FailGuard/pull/4) after hosted build and MariaDB checks passed, and independently compared 1,610 occupied chunks in 12 stock Paper terrain files with the parser. The Windows merged-tree clean build and roadmap validation passed. Resolved the overlapping progress and M8 notes while retaining both inventory and Anvil evidence.
+
+- Integrated [AGENT-02 PR #5](https://github.com/Maticcm/FailGuard/pull/5) after all seven jobs passed in [run 48622699020](https://github.com/Maticcm/FailGuard/actions/runs/48622699020). Re-ran its storage crash tests on Windows and verified the merged-tree build and roadmap. Kept local staging receipt guarantees separate from network authority and platform power-loss qualification.
