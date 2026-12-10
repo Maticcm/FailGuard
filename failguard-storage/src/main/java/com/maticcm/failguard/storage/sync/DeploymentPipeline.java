@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -35,6 +36,7 @@ public final class DeploymentPipeline {
     private final Path stagingRoot;
     private final Path transferRoot;
     private final long artifactLimit;
+    private final int objectLimit;
 
     public DeploymentPipeline(InventoryPolicy policy, ManifestStore manifests,
                               Path stagingRoot, Path transferRoot, int maxObjects, int maxDepth,
@@ -44,12 +46,13 @@ public final class DeploymentPipeline {
         }
         this.policy = policy;
         this.inventory = new FileInventory(policy, maxObjects, maxDepth);
-        this.manifests = manifests;
+        this.manifests = Objects.requireNonNull(manifests);
         this.stagingRoot = stagingRoot.toAbsolutePath().normalize();
-        this.transferRoot = transferRoot.toAbsolutePath().normalize();
+        this.transferRoot = StableFileHash.requireRoot(transferRoot);
         requireDisjoint(this.stagingRoot, this.transferRoot);
         this.staging = new DeploymentStaging(this.stagingRoot, policy, deploymentLimit, maxObjects);
         this.artifactLimit = artifactLimit;
+        this.objectLimit = maxObjects;
     }
 
     /** Consume one dirty claim. An omitted previous member needs explicit retirement and verified absence. */
@@ -57,6 +60,9 @@ public final class DeploymentPipeline {
                                                     UUID node, UUID deployment, long createdMillis,
                                                     String previousId, Map<ArtifactPath, String> approvals,
                                                     Set<ArtifactPath> retirements) throws IOException {
+        if (approvals.size() > objectLimit || retirements.size() > objectLimit) {
+            throw new IllegalArgumentException("Deployment requests exceed the inventory object limit");
+        }
         var claim = queue.claim();
         if (claim.isEmpty()) {
             return Optional.empty();
@@ -85,7 +91,7 @@ public final class DeploymentPipeline {
     private DeploymentManifest discover(Path source, UUID node, UUID deployment, long createdMillis,
                                         DeploymentManifest previous, Map<ArtifactPath, String> approvals,
                                         Set<ArtifactPath> retirements) throws IOException {
-        Path root = source.toAbsolutePath().normalize();
+        Path root = StableFileHash.requireRoot(source);
         checkSourceRoot(root);
         var discovered = new HashMap<ArtifactPath, FileInventory.Entry>();
         for (var entry : inventory.scan(root)) {
@@ -134,7 +140,7 @@ public final class DeploymentPipeline {
 
     DeploymentStaging.Staged stage(String selectedId, String installedId, List<String> extensionIds,
                                    Path privateSnapshot, long downloadBudget, Runnable afterChunk) throws IOException {
-        Path root = privateSnapshot.toAbsolutePath().normalize();
+        Path root = StableFileHash.requireRoot(privateSnapshot);
         checkSourceRoot(root);
         if (extensionIds.size() > 64) {
             throw new IllegalArgumentException("Deployment lineage exceeds pipeline limit");
@@ -176,7 +182,7 @@ public final class DeploymentPipeline {
             operations.put(op.path(), op);
         }
         var readable = new HashMap<ArtifactPath, Path>();
-        staging.stage(selected, (path, artifact) -> {
+        var result = staging.stage(selected, (path, artifact) -> {
             var op = operations.get(path);
             Path received = switch (op.action()) {
                 case ALREADY_VERIFIED, VERIFY_EXISTING -> StableFileHash.resolve(installedRoot, path);
@@ -191,7 +197,11 @@ public final class DeploymentPipeline {
             readable.put(path, received);
             return Files.newInputStream(received, LinkOption.NOFOLLOW_LINKS);
         });
-        return staging.verify(selected);
+        var checked = staging.verify(selected);
+        if (!checked.members().equals(result.members())) {
+            throw new IOException("Published deployment differs after staging");
+        }
+        return result;
     }
 
     public DeploymentStaging.Staged verify(String manifestId) throws IOException {

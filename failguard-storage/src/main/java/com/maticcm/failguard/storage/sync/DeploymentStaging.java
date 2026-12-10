@@ -13,8 +13,10 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.bouncycastle.crypto.digests.Blake3Digest;
@@ -29,8 +31,19 @@ public final class DeploymentStaging {
         InputStream open(ArtifactPath path, DeploymentManifest.Artifact artifact) throws IOException;
     }
 
-    /** Verification and file forcing performed in local staging. This receipt carries no activation permission. */
-    public record Staged(String manifestId, Path directory, int files, long bytes) {
+    /** Storage evidence for a specific staging invocation. Filesystem directory persistence is unqualified. */
+    public enum Durability { VERIFIED_ONLY, FILES_FORCED_AND_ATOMICALLY_PUBLISHED }
+
+    /** Evidence for detached bytes. The serving coordinator must independently decide activation. */
+    public record Staged(String manifestId, Path directory, Map<ArtifactPath, DeploymentManifest.Artifact> members,
+                         long bytes, Durability durability) {
+        public Staged {
+            members = Map.copyOf(members);
+        }
+
+        public int files() {
+            return members.size();
+        }
     }
 
     private record Layout(Set<Path> directories, int files, long bytes) {
@@ -81,7 +94,7 @@ public final class DeploymentStaging {
                     output.force(true);
                 }
             }
-            verify(manifest, working, layout);
+            var checked = verify(manifest, working, layout);
             beforePublish.run();
             checkInterrupted();
             try {
@@ -92,7 +105,8 @@ public final class DeploymentStaging {
                 }
                 throw publication;
             }
-            return new Staged(manifest.id(), destination, layout.files(), layout.bytes());
+            return new Staged(manifest.id(), destination, checked.members(), checked.bytes(),
+                    Durability.FILES_FORCED_AND_ATOMICALLY_PUBLISHED);
         } finally {
             if (Files.exists(working, LinkOption.NOFOLLOW_LINKS)) {
                 deleteTemporaryTree(working);
@@ -142,7 +156,7 @@ public final class DeploymentStaging {
     private Staged verify(DeploymentManifest manifest, Path directory, Layout layout) throws IOException {
         requireDirectory(directory);
         class Verification extends SimpleFileVisitor<Path> {
-            private int files;
+            private final Map<ArtifactPath, DeploymentManifest.Artifact> members = new HashMap<>();
 
             @Override
             public FileVisitResult preVisitDirectory(Path subdirectory, BasicFileAttributes attributes) throws IOException {
@@ -172,16 +186,18 @@ public final class DeploymentStaging {
                 if (observation.size() != entry.artifact().size() || !observation.digest().equals(entry.artifact().digest())) {
                     throw new IOException("Staged deployment integrity check failed");
                 }
-                files++;
+                if (members.put(path, entry.artifact()) != null) {
+                    throw new IOException("Duplicate verified deployment member");
+                }
                 return FileVisitResult.CONTINUE;
             }
         }
         var verification = new Verification();
         Files.walkFileTree(directory, verification);
-        if (verification.files != layout.files()) {
+        if (verification.members.size() != layout.files()) {
             throw new IOException("Staged deployment is missing manifest members");
         }
-        return new Staged(manifest.id(), directory, layout.files(), layout.bytes());
+        return new Staged(manifest.id(), directory, verification.members, layout.bytes(), Durability.VERIFIED_ONLY);
     }
 
     private static void copyVerified(InputStream input, FileChannel output, DeploymentManifest.Artifact artifact,

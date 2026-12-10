@@ -31,8 +31,13 @@ class DeploymentStagingTest {
         assertEquals(original.id(), staged.manifestId());
         Path file = staged.directory().resolve(FILE.value());
         assertArrayEquals(new byte[] {1, 2, 3}, Files.readAllBytes(file));
-        assertEquals(staged, staging.verify(original));
-        assertEquals(staged, staging.stage(original, (path, entry) -> {
+        assertEquals(DeploymentStaging.Durability.FILES_FORCED_AND_ATOMICALLY_PUBLISHED, staged.durability());
+        assertEquals(Map.of(FILE, original.entries().get(FILE).artifact()), staged.members());
+        assertThrows(UnsupportedOperationException.class, () -> staged.members().clear());
+        var checked = staging.verify(original);
+        assertEquals(staged.members(), checked.members());
+        assertEquals(DeploymentStaging.Durability.VERIFIED_ONLY, checked.durability());
+        assertEquals(checked, staging.stage(original, (path, entry) -> {
             throw new AssertionError("Expected reuse of an already verified deployment");
         }));
         Files.createDirectory(staged.directory().resolve("unexpected"));

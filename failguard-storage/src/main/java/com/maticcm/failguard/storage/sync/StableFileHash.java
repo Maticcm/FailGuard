@@ -81,7 +81,7 @@ public final class StableFileHash {
         throw new IllegalStateException("Artifact path has no components");
     }
 
-    private static Path requireRoot(Path snapshotRoot) throws IOException {
+    static Path requireRoot(Path snapshotRoot) throws IOException {
         Path root = snapshotRoot.toAbsolutePath().normalize();
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !root.equals(root.toRealPath())) {
             throw new IOException("Snapshot root must be a real directory");

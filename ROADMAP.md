@@ -171,8 +171,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FILES-01 | 🟡 | File inventory and deployment policy | Standalone inventory passed Linux policy and exact-byte approval tests, including the pinned Paper player-data layout. Native Windows qualification and deployment integration remain open. [Synchronization](docs/SYNCHRONIZATION.md) |
-| FILES-02 | 🟡 | Staged install, deletions and revision control | Standalone deployment reconciliation, lineage planning, staging, audit and guarded directory/file transitions passed together. Activation and rollback authorization remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
+| FILES-01 | 🟡 | File inventory and deployment policy | Exact-byte approval, pinned Paper category mapping, Linux symlinks and Windows NTFS junction controls passed in the native matrix. The post-manifest integration check remains open. [Native matrix](https://github.com/Maticcm/FailGuard/actions/runs/48630164472) |
+| FILES-02 | 🟡 | Staged install, deletions and revision control | Standalone deployment reconciliation, lineage planning, staging, exact-member integrity receipts and guarded directory/file transitions passed together. Activation and rollback authorization remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 | FILES-03 | 🟡 | Stable updates and reconciliation | Real Linux watch events drive exact-byte deployment generation publication before reconciliation acknowledgment. Runtime scheduling and platform qualification remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 
 ## File hashing, Merkle trees and integrity verification

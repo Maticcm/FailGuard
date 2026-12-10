@@ -6,7 +6,7 @@ A durable reconciliation claim drives inventory and classification. Each include
 
 The receiver checks selected lineage and download budget before creating a staged generation. Existing sources are rehashed. The planner can reuse verified previous bytes and results of earlier preparation operations. Downloads use 64 KiB chunk identities and an exact whole-artifact digest, and reuse published chunks after interruption. The current source adapter reads directly from a local private snapshot. It validates the whole approved artifact before passing its first chunk to the receiver. Provider calls and filesystem publication are synchronous. Authenticated network transfer and working-set limits across concurrent deployments remain open.
 
-Staging verifies each input and the complete published tree. New generations omit retired members and retain predecessor trees. The result carries exact deployment identity, verified file count and bytes. It does not update a serving pointer or touch a live server directory.
+Staging verifies each input and the complete published tree. New generations omit retired members and retain predecessor trees. The result carries the deployment manifest digest, immutable verified path-to-artifact descriptors and achieved durability. A fresh publication reports forced member files and a same-directory atomic move. Rechecking an existing generation reports integrity. The worker uses detached directories and leaves serving decisions to the coordinator. Directory persistence through power loss still needs qualification.
 
 ## Integrated verification
 

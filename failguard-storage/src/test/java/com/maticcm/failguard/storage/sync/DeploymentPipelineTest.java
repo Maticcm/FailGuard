@@ -217,7 +217,10 @@ class DeploymentPipelineTest {
         }
         var reopened = pipeline(singlePluginPolicy(), catalog, staged, transfer);
         var ready = reopened.stage(id, null, List.of(id), source, plugin.length);
-        assertEquals(ready, reopened.verify(id));
+        var checked = reopened.verify(id);
+        assertEquals(ready.members(), checked.members());
+        assertEquals(DeploymentStaging.Durability.FILES_FORCED_AND_ATOMICALLY_PUBLISHED, ready.durability());
+        assertEquals(DeploymentStaging.Durability.VERIFIED_ONLY, checked.durability());
         assertArrayEquals(plugin, Files.readAllBytes(ready.directory().resolve(PLUGIN.value())));
     }
 
