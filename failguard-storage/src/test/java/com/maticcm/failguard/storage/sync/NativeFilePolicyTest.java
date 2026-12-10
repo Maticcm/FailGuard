@@ -24,8 +24,8 @@ class NativeFilePolicyTest {
 
     @Test
     void exactBytesAndScopedRootsUseTheNativeFilesystem() throws IOException {
-        Path server = Files.createDirectory(temp.resolve("Paper Server"));
-        Path sibling = Files.createDirectory(temp.resolve("Paper Server Backup"));
+        Path server = Files.createDirectory(temp.toRealPath().resolve("Paper Server"));
+        Path sibling = Files.createDirectory(temp.toRealPath().resolve("Paper Server Backup"));
         write(server, PLUGIN.value(), "abc");
         write(server, "config/paper-global.yml", "bind: loopback");
         write(server, "dimensions/custom/players/data/01.dat", "player");
@@ -51,8 +51,8 @@ class NativeFilePolicyTest {
     @Test
     @EnabledOnOs(OS.LINUX)
     void refusesNativeSymbolicLinksAtTheRootAndInsideIt() throws IOException {
-        Path outside = Files.createDirectory(temp.resolve("outside"));
-        Path server = Files.createDirectory(temp.resolve("server"));
+        Path outside = Files.createDirectory(temp.toRealPath().resolve("outside"));
+        Path server = Files.createDirectory(temp.toRealPath().resolve("server"));
         write(outside, "Example.jar", "abc");
         Files.createSymbolicLink(server.resolve("plugins"), outside);
         checkRedirect(server);
@@ -61,9 +61,12 @@ class NativeFilePolicyTest {
     @Test
     @EnabledOnOs(OS.WINDOWS)
     void refusesNativeNtfsJunctionsAtTheRootAndInsideIt() throws Exception {
-        Path outside = Files.createDirectory(temp.resolve("outside"));
-        Path server = Files.createDirectory(temp.resolve("server"));
+        Path outside = Files.createDirectory(temp.toRealPath().resolve("outside"));
+        Path server = Files.createDirectory(temp.toRealPath().resolve("server"));
         write(outside, "Example.jar", "abc");
+        // The hosted Windows temp root can itself be redirected. Prove the physical server root
+        // is accepted before introducing the junction under test.
+        assertTrue(entries(server, new InventoryPolicy(Set.of(), Set.of(), Set.of())).isEmpty());
         Path junction = server.resolve("plugins");
         var shell = new ProcessBuilder("cmd.exe", "/d", "/c", "mklink", "/J", junction.toString(), outside.toString())
                 .redirectErrorStream(true).start();
