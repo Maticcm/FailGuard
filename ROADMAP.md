@@ -56,8 +56,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48618295635) passed all seven jobs, including whole-JVM suspension. Local stock-server tests verified one-way backend cuts and recovery after disruption of the proxy's database path. [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: Shared database outages, broader network faults, restart during active service, broader state coverage and protected writes after reconnect remain open.
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48622606617) passed all seven jobs, including proxy database loss through lease expiry. Local stock-server tests verified read-only recovery after the serving proxy died with a held release. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: Shared database outages, broader network and restart faults, wider state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -76,7 +76,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. It refuses altered staged player data and rejects frontend traffic on the internal backend health channel. Active-service restart and broader coverage remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. It recovers after death of the serving proxy while its primary has a held signed release. Restart during drain and repeated restarts remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after backend loss, stalls, one-way backend cuts and loss of its database path. Signed readiness gates read-only reconnect, including after same-host restart during staging. Whole-database outages, broader partitions, persisted recovery transitions and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the old frontend after backend loss, stalls, one-way backend cuts and loss of its database path. An expired lease alone cannot promote the surviving backend while database connectivity is lost at the proxy. Signed readiness gates read-only reconnect. Whole-database outages, broader partitions, persisted recovery and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 
@@ -270,7 +270,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills, synthetic native round trips and connected chest-transfer crash fixtures run. The complete production crash matrix remains open. |
 | TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives interrupted prepare and receipt return, two-Paper crashes, stale-owner rejection, recovery after abrupt backend socket loss and proxy restart denial. Randomized chaos and broader fault combinations remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| TEST-04 | 🟡 | Scheduled qualification and release automation | Hosted MariaDB and stock-server jobs publish reports, logs and development JARs. Branch CI preserves active fault runs with one pending revision per ref. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
+| TEST-04 | 🟡 | Scheduled qualification and release automation | Hosted MariaDB and stock-server jobs publish reports, logs and development JARs. Integration pushes and pull requests trigger checks, with one pending revision per ref. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
 
 ## Documentation and deployment
 
