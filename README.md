@@ -11,12 +11,12 @@ FailGuard is a proprietary project developing active-passive clustering for stan
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **12** partial · **10** experimental · **2** blocked · **45** not implemented
+**14/83** verified requirements · **14** partial · **10** experimental · **2** blocked · **43** not implemented
 
 - **Current development phase** · Integration research and replication foundations
 - **Current engineering milestone** · M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results** · [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48617110810) passed all seven jobs, including refusal of altered staged checkpoints. Local stock-server tests verified read-only recovery after whole-JVM suspension and one-way cuts on the backend socket. [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers** · Database outage recovery, broader network faults, restart during active service, broader state coverage and protected writes after reconnect remain open.
+- **Latest verified test results** · [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48622606617) passed all seven jobs, including proxy database loss through lease expiry. Local stock-server tests verified read-only recovery after the serving proxy died with a held release. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers** · Database process and storage failures, broader network and restart faults, wider state coverage and protected writes after reconnect remain open.
 - **Production readiness** · Research and development. Protected operation is disabled.
 
 [View the complete Development Roadmap](ROADMAP.md)

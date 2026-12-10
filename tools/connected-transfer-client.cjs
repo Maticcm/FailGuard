@@ -6,7 +6,9 @@ const v8 = require('node:v8')
 const protocol = require(path.resolve(moduleDirectory))
 const deposit = direction === 'deposit'
 const drains = mode === 'drain' || mode === 'prefix'
-const holding = mode === 'hold' || mode === 'proxy-held'
+const probingRoute = mode === 'link-hold'
+const heartbeatChannel = 'failguard:fixture_route_alive'
+const holding = mode === 'hold' || mode === 'proxy-held' || probingRoute
 const primaryFixture = holding || drains
 const prefixKill = mode === 'prefix' ? path.join(path.dirname(itemPath), 'kill-after-prefix') : undefined
 const heldKill = mode === 'proxy-held' ? path.join(path.dirname(itemPath), 'kill-held-primary') : undefined
@@ -83,6 +85,9 @@ client.on('error', error => {
   if (error.code !== 'ECONNRESET' || (!confirmKilledPrimary() && !confirmClosedAdmission())) fail(error)
 })
 client.on('packet', (packet, metadata) => {
+  if (probingRoute && metadata.name === 'custom_payload' && packet.channel === heartbeatChannel) {
+    fail(new Error('Internal backend probe reached the frontend'))
+  }
   if (drains && clicked && effects.has(metadata.name)) {
     if (wireOrder.length === 0) console.log('First committed effect unixMillis=' + Date.now())
     wireOrder.push(metadata.name)
@@ -173,6 +178,7 @@ function sendClick () {
     windowId, stateId: initialMenu.stateId, slot: input, mouseButton: 0, mode: 1,
     changedSlots: [], cursorItem: undefined
   }
+  if (probingRoute) client.write('custom_payload', { channel: heartbeatChannel, data: Buffer.alloc(16) })
   if (primaryFixture) client.write('window_click', { ...action, stateId: (action.stateId + 1) % 32768 })
   client.write('window_click', action)
 }
