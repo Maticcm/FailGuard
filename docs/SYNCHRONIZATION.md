@@ -49,3 +49,9 @@ rmdir "$snapshot_benchmark_dir"
 ```
 
 On Zorin OS 18.2, Temurin 25.0.5.1 and an Intel Core i7-5500U, five warm-cache samples observed 82.98–113.91 MiB/s of verified content, with an 88.55 MiB/s median. Each sample verified the same 128 MiB seeded file after three warmups. CPU time varied from 1.11–1.52 s and allocated bytes were about 12.65 MB per sample. The JVM used a 64 MiB heap and the reader used a 64 KiB buffer per operation. CPU and throughput samples include concurrent development work. Heap occupancy, cold disk throughput and live-server impact remain unmeasured.
+
+## Native file-policy qualification
+
+`./gradlew --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --warning-mode fail` verified native Linux symbolic-link rejection, same-size same-timestamp approval rejection, and independently scoped roots. The linked native workflow runs the corresponding NTFS junction case on Windows. The test creates a real junction through `mklink /J` and confirms that it reaches its independent target before checking inventory and exact-byte approval refusal. The Linux symlink case uses a real symbolic link.
+
+The platform jobs generate a disposable directory with the existing pinned stock Paper connected fixture. They set `FAILGUARD_TEST_PAPER_ROOT` to the stopped server root and assert observed categories for its host settings, logs, plugin JAR and world members. The roadmap will retain partial status until those platform jobs pass after the manifest integration.

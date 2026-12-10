@@ -150,3 +150,5 @@
 - Integrated [AGENT-02 PR #4](https://github.com/Maticcm/FailGuard/pull/4) after hosted build and MariaDB checks passed, and independently compared 1,610 occupied chunks in 12 stock Paper terrain files with the parser. The Windows merged-tree clean build and roadmap validation passed. Resolved the overlapping progress and M8 notes while retaining both inventory and Anvil evidence.
 
 - Integrated [AGENT-02 PR #5](https://github.com/Maticcm/FailGuard/pull/5) after all seven jobs passed in [run 48622699020](https://github.com/Maticcm/FailGuard/actions/runs/48622699020). Re-ran its storage crash tests on Windows and verified the merged-tree build and roadmap. Kept local staging receipt guarantees separate from network authority and platform power-loss qualification.
+
+- AGENT-02 added native FILES-01 qualification with strict exact-byte checks, Linux symlinks, Windows junctions and a pinned Paper directory oracle. The targeted Linux suite passed its local filesystem tests. Hosted platform evidence is pending.
