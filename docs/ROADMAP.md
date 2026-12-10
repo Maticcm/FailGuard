@@ -12,9 +12,9 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, stalls, backend cuts, proxy database loss, commit decisions and a same-host serving-proxy restart with a held release | Qualify the full input and effect envelope, shared database outages, combined network/restart faults, and the actual production JARs |
+| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, stalls, backend and shared database-link cuts, commit decisions and a same-host serving-proxy restart with a held release | Qualify the full input and effect envelope, database process and storage faults, combined network/restart faults, and the actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
-| M8 Files/world baseline | M6 for activation | Standalone fixed-block delta experiment measured on Linux | Staged verified sync, resume, deletion and no live region replacement |
+| M8 Files/world baseline | M6 for activation | Standalone inventory, snapshot hashing, offline Anvil inspection and local resumable reception verified, plus fixed-block deltas measured experimentally | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
 | M10 Maintenance/failback | M9 | Planned | Persisted preparation, isolation and handoff fault tests |
 | M11 Optimization | M8, M10 | Planned | Conservative eligibility, retention/undo and measured benefit |
@@ -31,7 +31,7 @@ M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for sig
 
 M6 performance evidence includes phase-separated connected transactions over loopback and controlled delay. See [benchmarks](BENCHMARKS.md) for the cold measurements and the remaining workload qualification.
 
-Branch CI allows an active fault matrix to finish while a newer commit is queued. See the [CI test strategy](TESTING.md) for the queue limit and command coverage.
+Integration-branch CI allows an active fault matrix to finish while a newer commit is queued. Feature branches run the same checks through their pull requests. See the [CI test strategy](TESTING.md) for trigger scope and command coverage.
 
 Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.
 
