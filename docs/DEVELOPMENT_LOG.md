@@ -6,6 +6,7 @@
 - Added standalone streaming BLAKE3 observation for private snapshots. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked known vectors, buffer boundaries, limits and interruption. A real same-size rewrite between reads, with the original modification time restored, was rejected. Bounded worker integration and manifests remain open.
 
 - AGENT-02 added Paper 26.3 player-layout classification for `players/data`, with regression coverage for data, advancements and statistics in the same snapshot policy. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
+- AGENT-02 added local recovery-headroom reservations for PRUNE-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed concurrent capacity, simulated shrinking space and real filesystem observation tests. Actual exhaustion and staging cleanup remain open. [Headroom evidence](RECOVERY_HEADROOM.md)
 
 ## 2026-12-09
 
@@ -25,6 +26,8 @@
 
 
 - M3: Added the bounded BLAKE3 tick journal and worker. Six storage tests passed, including three abruptly terminated child JVMs, every partial terminal-frame cut, seeded item conservation, idempotency, ordering, fencing and backpressure. Recorded the local codec and force benchmark in JOURNAL.md.
+
+- AGENT-02 added bounded local chunk reception and artifact reconstruction for DELTA-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed controls for duplicate and out-of-order chunks, invalid persisted data, wrong full digests, lock custody and interruption. Four forcibly terminated child JVMs verified restart before and after chunk and artifact publication. [Transfer evidence](CHUNK_TRANSFER.md)
 
 
 - M2: Ran the native transfer experiment on fresh stock Paper processes for both directions and verified two destination applications each. The embedded gate held two native slot messages through a forced file write. A negative fixture with the normal slot listener rejected ClientboundRecipeBookAddPacket before release. Recorded cold capture times, allocations and force timing in NATIVE_TRANSFER_EXPERIMENT.md. A live client and full operation closure are still open.
@@ -146,4 +149,6 @@
 
 - Integrated [AGENT-02 PR #4](https://github.com/Maticcm/FailGuard/pull/4) after hosted build and MariaDB checks passed, and independently compared 1,610 occupied chunks in 12 stock Paper terrain files with the parser. The Windows merged-tree clean build and roadmap validation passed. Resolved the overlapping progress and M8 notes while retaining both inventory and Anvil evidence.
 
-- AGENT-02 added local recovery-headroom reservations for PRUNE-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed concurrent capacity, simulated shrinking space and real filesystem observation tests. Actual exhaustion and staging cleanup remain open. [Headroom evidence](RECOVERY_HEADROOM.md)
+- Integrated [AGENT-02 PR #5](https://github.com/Maticcm/FailGuard/pull/5) after all seven jobs passed in [run 48622699020](https://github.com/Maticcm/FailGuard/actions/runs/48622699020). Re-ran its storage crash tests on Windows and verified the merged-tree build and roadmap. Kept local staging receipt guarantees separate from network authority and platform power-loss qualification.
+- The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -SharedDatabaseOutage` passed both directions. Three separate routes to MariaDB were cut using one trigger, and the proxy and both Paper logs confirmed connection failure. The original client disconnected with its effects held. A second client could not enter while the links were down. After restoration, read-only recovery verified in 14.33 s and 14.18 s. The database process stayed running. Added a dedicated hosted database connectivity lane for these tests and the prior proxy-only cuts.
+- The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyPrefixRestart` passed both directions. Each client observed one committed slot update after release authorization. Abrupt termination of Velocity left 58 withdrawal or 31 deposit packets held. The original Paper process rejected its stale drain and the independent client verified the read-only checkpoint after 14.21 s and 14.04 s. Rechecked proxy-only database loss in withdrawal with the shared relay changes; the verified recovery observation was 16.78 s.
