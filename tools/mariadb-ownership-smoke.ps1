@@ -10,8 +10,10 @@ param(
     [switch]$ProxyProcessStall,
     [switch]$ProxyLinkPartition,
     [switch]$ProxyDatabaseOutage,
+    [switch]$SharedDatabaseOutage,
     [switch]$ProxyRestart,
     [switch]$ProxyActiveRestart,
+    [switch]$ProxyPrefixRestart,
     [switch]$ProxyRestartTampered,
     [string[]]$Boundary,
     [string[]]$Direction,
@@ -73,8 +75,10 @@ try {
         if ($ProxyProcessStall) { $options += '--proxy-process-stall' }
         if ($ProxyLinkPartition) { $options += '--proxy-link-partition' }
         if ($ProxyDatabaseOutage) { $options += '--proxy-database-outage' }
+        if ($SharedDatabaseOutage) { $options += '--shared-database-outage' }
         if ($ProxyRestart) { $options += '--proxy-restart' }
         if ($ProxyActiveRestart) { $options += '--proxy-active-restart' }
+        if ($ProxyPrefixRestart) { $options += '--proxy-prefix-restart' }
         if ($ProxyRestartTampered) { $options += '--proxy-restart-tampered' }
         foreach ($transfer in $Direction) { $options += @('--direction', $transfer) }
         foreach ($stage in $Boundary) { $options += @('--boundary', $stage) }

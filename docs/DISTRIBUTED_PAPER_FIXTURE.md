@@ -34,11 +34,15 @@ The backend partition case attaches one outstanding 16-byte challenge to the adm
 
 The database-loss case cuts only Velocity's MariaDB path after Paper verifies its release permit. Both Paper processes retain their database connections and the journal still has the committed operation. The proxy removes its route, verifies frontend closure and retains a signed closure proof for the exact authorized owner. A new client is refused while the proxy's database connection remains unavailable. When connectivity returns, the same proxy persists the retained proof, handles an ambiguous reply through readback and remains closed until the standby stages the authoritative head and publishes signed readiness. The original process then rejects its stale release and the independent client verifies read-only recovery. Restart during this outage and an outage of the shared database itself have separate gates.
 
+The shared-connectivity control disconnects all three participants from MariaDB simultaneously after the primary verifies the signed release. The SQL server remains running. The original client loses its frontend with every effect held. The standby reports database loss and retries serially while admission stays closed. An independent login is refused. When the three paths return, the existing proxy records its proven closure, the standby reads the authoritative head and verifies the restored checkpoint, and a client can reconnect to the read-only view. A crash and restart of the database process itself requires separate redo and storage qualification.
+
 The proxy-restart case kills the primary after commit and before release. The original proxy observes backend loss, closes the old frontend and signs closure before the standby stages the committed checkpoint. A separate Velocity JVM competes for the same private custody lock and refuses a real client while the original still runs. After abrupt termination of the original proxy, a new process takes the lock and publishes a signed immediate boot successor. The standby checks that successor against the pinned proxy key and old session. The replacement denies a client while the runner pauses readiness verification. The standby then rereads the staged player NBT, advancement file and loaded chest, verifies the same committed data and signs readiness for the new session. The independent client verifies the recovered state and confirms that a new mutation remains blocked. [JDK FileLock](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/FileLock.html)
 
 The restart negative controls replace the staged advancement JSON for withdrawal or the compressed player NBT for deposit with syntactically valid empty state. The independent client is refused after the standby detects the content mismatch. The standby leaves both its local admission flag and the signed successor readiness unset.
 
 The active-proxy restart case kills the serving Velocity JVM while its primary is alive with a verified release held. A replacement JVM acquires exclusive local custody and claims the signed successor boot. It refuses a client before publishing the V008 closure for the original route, exact owner and committed head. Paper verifies the proof, acquires the next epoch after lease expiry, restores the committed state and publishes readiness for the replacement's session. The old primary rejects the held release and the independent client verifies the recovered state. This case covers a same-host restart at an authorized hold before packet drain.
+
+The partial-release variant takes the same successor path after the independent client observes exactly one authorized inventory slot update. The runner compares that observation with the recorded release authorization on the same host, then abruptly kills Velocity. The remaining batch is held at the old Paper process, which rejects a second drain after replacement ownership. The reconnect oracle verifies the original committed checkpoint and attempts another quick-move to verify that recovery remains read-only.
 
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
@@ -52,9 +56,11 @@ python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-process-stall
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-link-partition
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-database-outage
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --shared-database-outage
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart-tampered
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-active-restart
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-prefix-restart
 ```
 
 On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`, plus `.local/velocity.jar` when run with `-ProxyFence`. The portable runner can download both pinned JARs. CI retains diagnostic logs and excludes TLS key stores, forwarding secrets and staged player files.
@@ -108,3 +114,7 @@ Both proxy database-loss controls passed on Windows. The read-only view verified
 The extended controls kept the cut in place until the standby observed authoritative lease expiry. A guarded acquisition remained blocked without signed closure. A second independent login was refused before the cut was cleared. Withdrawal and deposit verified read-only recovery in 15.47 s and 15.48 s from the cut.
 
 The serving-proxy crash cases verified read-only recovery in 14.26 s for withdrawal and 14.83 s for deposit from abrupt Velocity termination. The original Paper process stayed alive through both reconnects. Both replacement proxies refused the independent client before claiming closure and both old primaries later rejected the held release.
+
+The partial-release cases observed one slot update and 58 or 31 remaining held objects. Withdrawal and deposit verified read-only recovery in 14.21 s and 14.04 s from abrupt proxy termination.
+
+With all three database paths cut, withdrawal and deposit verified read-only recovery in 14.33 s and 14.18 s from the cut. In each trial all three participants reported loss of MariaDB and the proxy denied a new connection before the network paths were restored.
