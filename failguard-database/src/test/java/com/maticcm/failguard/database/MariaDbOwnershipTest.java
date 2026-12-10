@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -58,11 +59,39 @@ class MariaDbOwnershipTest {
             try (var health = getClass().getResourceAsStream("/db/V006__simulation_health.sql")) {
                 sql.execute(new String(Objects.requireNonNull(health).readAllBytes(), StandardCharsets.UTF_8));
             }
+            try (var proxyBoot = getClass().getResourceAsStream("/db/V007__proxy_boot.sql")) {
+                sql.execute(new String(Objects.requireNonNull(proxyBoot).readAllBytes(), StandardCharsets.UTF_8));
+            }
             try (var provision = conn.prepareStatement("INSERT INTO failguard_ownership_v1 (stream_id) VALUES (?)")) {
                 provision.setBytes(1, streamBytes());
                 assertEquals(1, provision.executeUpdate());
             }
         }
+    }
+
+    @Test
+    void proxyBootSuccessionRejectsAnOldPredecessorAndAnUntrustedSigner() throws Exception {
+        var keys = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var proxy = keys.generateKeyPair();
+        var boots = new ProxyBootStore(source, proxy.getPublic());
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        assertTrue(boots.current(stream).isEmpty());
+        assertEquals(1, boots.claim(stream, first, Optional.empty(), proxy.getPrivate()).generation());
+        assertThrows(IllegalStateException.class,
+                () -> boots.claim(stream, second, Optional.empty(), proxy.getPrivate()));
+        var next = boots.claim(stream, second, Optional.of(first), proxy.getPrivate());
+        assertEquals(2, next.generation());
+        assertEquals(first, next.predecessor());
+        assertArrayEquals(next.signature(), boots.claim(stream, second, Optional.of(first), proxy.getPrivate()).signature());
+        assertThrows(IllegalStateException.class,
+                () -> boots.claim(stream, UUID.randomUUID(), Optional.of(first), proxy.getPrivate()));
+        assertThrows(SQLException.class,
+                () -> boots.claim(stream, first, Optional.of(second), proxy.getPrivate()));
+        assertThrows(IllegalArgumentException.class,
+                () -> boots.claim(stream, UUID.randomUUID(), Optional.of(second), keys.generateKeyPair().getPrivate()));
+        assertEquals(second, boots.current(stream).orElseThrow().session());
+        assertTrue(store.recordedOwner(stream).isEmpty());
     }
 
     @Test

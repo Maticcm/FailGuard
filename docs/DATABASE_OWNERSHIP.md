@@ -31,3 +31,8 @@ The MariaDB 11.8.6 fixture sent a bounded prepare over TLS 1.3 with separate pin
 `V006__simulation_health.sql` stores a process sequence and completed simulation tick against the exact stream, owner session and epoch. Publishing requires the live fenced owner and uses database time. A higher process sequence refreshes process liveness. A higher completed tick on a fresh process sequence refreshes simulation liveness. Replayed samples refresh neither. Observations join the currently recorded ownership identity.
 
 Health publication leaves the lease and commit head alone. Staleness can trigger a revocation workflow, which still needs independent route closure and recovery proof. The MariaDB test verifies replay, a live process with frozen simulation progress, restored progress and an expired or superseded owner.
+## Proxy boot succession
+
+`V007__proxy_boot.sql` stores a signed generation, proxy session and predecessor for a stream. The stream row serializes replacement claims. A claim binds the previous verified session and requires the pinned proxy signing identity. Repeating an exact claim returns the existing proof. The unique session constraint prevents a historical process identity from receiving a new generation and reusing its readiness.
+
+The caller must hold exclusive custody for the entire lifetime of its routes. The database row supplies authenticated boot continuity. Standby readiness and eligible gameplay ownership are independently verified.

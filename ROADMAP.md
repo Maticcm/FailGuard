@@ -54,7 +54,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) passed all four jobs, including the Paper receipt-loss regression, MariaDB, stock Velocity crash recovery and the shipped fetch command. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48525088901) passed all six jobs, including both Paper transfer directions, Velocity crash and stall recovery, MariaDB and the shipped fetch command. [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: JVM-stall and partition detection, recovery after proxy restart, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -74,7 +74,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies closure after socket loss, signed readiness, rejection after a live primary had already verified its release permit, direct-backend refusal and fresh-proxy refusal. Broader fault handling and safe restart recovery remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure and readiness, rejects stale releases and refuses a fresh unverified proxy boot. MariaDB tests verify signed boot succession. The connected restart and broader fault envelope remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration
