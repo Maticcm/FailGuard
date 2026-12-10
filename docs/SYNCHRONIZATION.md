@@ -49,3 +49,11 @@ rmdir "$snapshot_benchmark_dir"
 ```
 
 On Zorin OS 18.2, Temurin 25.0.5.1 and an Intel Core i7-5500U, five warm-cache samples observed 82.98–113.91 MiB/s of verified content, with an 88.55 MiB/s median. Each sample verified the same 128 MiB seeded file after three warmups. CPU time varied from 1.11–1.52 s and allocated bytes were about 12.65 MB per sample. The JVM used a 64 MiB heap and the reader used a 64 KiB buffer per operation. CPU and throughput samples include concurrent development work. Heap occupancy, cold disk throughput and live-server impact remain unmeasured.
+
+## Detached staging
+
+The staging worker takes a caller-selected deployment manifest, local policy and a content source. Before opening payloads it validates every live path and category and accounts for file, directory and byte limits. It writes into a private temporary directory, verifies exact length and digest while copying and forces each file. A tree audit then compares every file and expected directory with the manifest, refuses extras and rehashes the staged files. A validated tree is atomically published under its manifest ID. Existing trees are audited before reuse. Tombstones omit files from the new generation and leave older trees intact.
+
+The caller supplies stable private roots and current authorization before using the result. Staging carries no active server path, runtime command execution or world-activation permission. Retention and deletion of abandoned staging after process death are separate work. Same-filesystem atomic publication has process-crash evidence. Directory-entry persistence under power loss and native Windows behavior still need qualification.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified rejection of ineligible, oversized, malformed and corrupted payloads and unexpected tree members. Two child JVMs were forcibly killed on either side of directory publication. Restart rejected the unpublished tree and retried it. The published tree was independently rehashed and compared with the fixture bytes.

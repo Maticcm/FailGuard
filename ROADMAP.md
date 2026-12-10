@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **11** partial · **10** experimental · **2** blocked · **46** not implemented
+**14/83** verified requirements · **12** partial · **10** experimental · **2** blocked · **45** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -34,7 +34,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Automatic failover and failback | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
-| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
+| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 2 | 0 | 0 | 1 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
@@ -172,7 +172,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | FILES-01 | 🟡 | File inventory and deployment policy | Standalone inventory passed Linux policy and exact-byte approval tests, including the pinned Paper player-data layout. Native Windows qualification and deployment integration remain open. [Synchronization](docs/SYNCHRONIZATION.md) |
-| FILES-02 | [ ] | Staged install, deletions and revision control | Validate destinations, allowlists, manifests, restarts, licensing and rollback. Prevent stale resurrection. |
+| FILES-02 | 🟡 | Staged install, deletions and revision control | Detached deployment verification and atomic staging passed process-kill tests. Authorization, runtime activation and rollback remain open. [Deployment staging](docs/SYNCHRONIZATION.md#detached-staging) |
 | FILES-03 | [ ] | Stable updates and reconciliation | Track revisions/watch signals and reconcile deletion, restart, exceptions and unsupported artifacts. |
 
 ## File hashing, Merkle trees and integrity verification
