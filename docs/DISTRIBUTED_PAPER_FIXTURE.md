@@ -42,6 +42,8 @@ The restart negative controls replace the staged advancement JSON for withdrawal
 
 The active-proxy restart case kills the serving Velocity JVM while its primary is alive with a verified release held. A replacement JVM acquires exclusive local custody and claims the signed successor boot. It refuses a client before publishing the V008 closure for the original route, exact owner and committed head. Paper verifies the proof, acquires the next epoch after lease expiry, restores the committed state and publishes readiness for the replacement's session. The old primary rejects the held release and the independent client verifies the recovered state. This case covers a same-host restart at an authorized hold before packet drain.
 
+The partial-release variant takes the same successor path after the independent client observes exactly one authorized inventory slot update. The runner compares that observation with the recorded release authorization on the same host, then abruptly kills Velocity. The remaining batch is held at the old Paper process, which rejects a second drain after replacement ownership. The reconnect oracle verifies the original committed checkpoint and attempts another quick-move to verify that recovery remains read-only.
+
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
 ```text
@@ -58,6 +60,7 @@ python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart-tampered
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-active-restart
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-prefix-restart
 ```
 
 On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`, plus `.local/velocity.jar` when run with `-ProxyFence`. The portable runner can download both pinned JARs. CI retains diagnostic logs and excludes TLS key stores, forwarding secrets and staged player files.
@@ -111,5 +114,7 @@ Both proxy database-loss controls passed on Windows. The read-only view verified
 The extended controls kept the cut in place until the standby observed authoritative lease expiry. A guarded acquisition remained blocked without signed closure. A second independent login was refused before the cut was cleared. Withdrawal and deposit verified read-only recovery in 15.47 s and 15.48 s from the cut.
 
 The serving-proxy crash cases verified read-only recovery in 14.26 s for withdrawal and 14.83 s for deposit from abrupt Velocity termination. The original Paper process stayed alive through both reconnects. Both replacement proxies refused the independent client before claiming closure and both old primaries later rejected the held release.
+
+The partial-release cases observed one slot update and 58 or 31 remaining held objects. Withdrawal and deposit verified read-only recovery in 14.21 s and 14.04 s from abrupt proxy termination.
 
 With all three database paths cut, withdrawal and deposit verified read-only recovery in 14.33 s and 14.18 s from the cut. In each trial all three participants reported loss of MariaDB and the proxy denied a new connection before the network paths were restored.
