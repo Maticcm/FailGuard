@@ -24,3 +24,16 @@ Run the Windows launcher with `-Distributed -AcceptMinecraftEula -Direction with
 Each column is one cold transaction in fresh JVMs. The relay delays each TCP read forwarded in either direction. TLS setup and request framing can therefore incur several delay intervals in one operation. These numbers characterize the controlled relay. Geographic WAN behavior, live steady-state tick overhead, retained heap and garbage collection are still unqualified. The whole Paper tick includes the server's ordinary work. The separate [warmed detached samples](NATIVE_TRANSFER_EXPERIMENT.md#warmed-tick-thread-capture) cover a smaller capture path.
 
 The local trial spent about 101 ms loading pinned credential material in the transaction worker. The delayed trial spent about 154 ms there and 377 ms in transport and receipt verification. Prepare signing and journal work on the standby took about 6 ms in each trial. The next comparison preloads immutable fixture credentials before admission and holds the receipt and SQL checks constant.
+
+## Preloaded fixture credentials
+
+The primary loads its TLS identity and standby receipt verification key before it enables admission. The transaction still establishes a TLS connection, authenticates the peer, verifies the receipt and records its SQL decision.
+
+| Observed measurement | Loopback | 40 ms delay per direction |
+| --- | ---: | ---: |
+| Resolve preloaded credentials in the transaction worker | 0.028 ms | 0.026 ms |
+| Connect, send, prepare and verify receipt | 98.46 ms | 349.17 ms |
+| Inventory event to confirmed SQL commit | 181 ms | 421 ms |
+| Primary kill to verified read-only reconnect | 13.87 s | 13.56 s |
+
+These are repeat cold trials of the same connected withdrawal and recovery scenario. They verify the removal of per-transaction key loading and provide individual observed end-to-end times. Native capture in the same trials took 27.50 ms and 20.79 ms and allocated about 2.4 MB on the tick thread. The measurements still leave steady-state performance and live workload qualification open.

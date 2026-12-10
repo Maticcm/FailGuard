@@ -25,6 +25,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
+import java.security.PublicKey;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
@@ -92,6 +93,8 @@ final class DistributedTransferFixture implements Listener {
     private boolean baselineReady;
     private boolean capturedDuringTick;
     private LiveOutputHold gate;
+    private SSLContext primaryTls;
+    private PublicKey standbyProofKey;
 
     DistributedTransferFixture(JavaPlugin plugin, ExecutorService io, boolean standby) {
         this.plugin = plugin;
@@ -120,6 +123,8 @@ final class DistributedTransferFixture implements Listener {
                     insert.executeUpdate();
                 }
             }
+            primaryTls = identity("primary");
+            standbyProofKey = keys("standby-cert").getCertificate("peer").getPublicKey();
             ready = true;
             plugin.getLogger().info("M6_PRIMARY_READY");
         } catch (Exception failure) {
@@ -297,9 +302,9 @@ final class DistributedTransferFixture implements Listener {
                 throw new IllegalStateException("Primary lost ownership before prepare");
             }
             long leaseRenewed = System.nanoTime();
-            var tls = identity("primary");
-            var proofKey = keys("standby-cert").getCertificate("peer").getPublicKey();
-            long identityLoaded = System.nanoTime();
+            var tls = Objects.requireNonNull(primaryTls);
+            var proofKey = Objects.requireNonNull(standbyProofKey);
+            long credentialsResolved = System.nanoTime();
             var payload = new ByteArrayOutputStream();
             NbtIo.writeCompressed(snapshot, payload);
             long parent = rollbackFixture && !baseline ? 1 : 0;
@@ -369,8 +374,8 @@ final class DistributedTransferFixture implements Listener {
                     long committed = System.nanoTime();
                     plugin.getLogger().info("M6_COMMIT_PHASE_MICROS inputToWorker=" + micros(workerStarted - inputNanos)
                             + " renew=" + micros(leaseRenewed - workerStarted)
-                            + " loadIdentity=" + micros(identityLoaded - leaseRenewed)
-                            + " encodeNbt=" + micros(payloadEncoded - identityLoaded)
+                            + " credentials=" + micros(credentialsResolved - leaseRenewed)
+                            + " encodeNbt=" + micros(payloadEncoded - credentialsResolved)
                             + " prepareAndVerify=" + micros(receiptVerified - payloadEncoded)
                             + " decision=" + micros(committed - receiptVerified));
                     plugin.getLogger().info("M6_COMMITTED millis="
