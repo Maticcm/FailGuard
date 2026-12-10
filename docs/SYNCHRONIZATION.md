@@ -49,3 +49,13 @@ rmdir "$snapshot_benchmark_dir"
 ```
 
 On Zorin OS 18.2, Temurin 25.0.5.1 and an Intel Core i7-5500U, five warm-cache samples observed 82.98–113.91 MiB/s of verified content, with an 88.55 MiB/s median. Each sample verified the same 128 MiB seeded file after three warmups. CPU time varied from 1.11–1.52 s and allocated bytes were about 12.65 MB per sample. The JVM used a 64 MiB heap and the reader used a 64 KiB buffer per operation. CPU and throughput samples include concurrent development work. Heap occupancy, cold disk throughput and live-server impact remain unmeasured.
+
+## Transfer planning
+
+The deployment planner takes an independently selected manifest ID, the installed manifest, a bounded list of direct successors and verified local observations. It verifies the complete extension and refuses to plan for a stale or unrelated selection. A bootstrap must begin at generation one. The planner produces a deterministic dry run in path order with a maximum download budget.
+
+Preparation distinguishes existing verified content, required local verification, new downloads, changed downloads, repair downloads, reuse from installed paths, reuse from an earlier staging operation, copies from verified rename sources and deferred content. Reuse compares size and BLAKE3 identity. Each staged dependency identifies the earlier source path. Reuse never takes arbitrary content from unknown local paths. An eligible destination already containing the expected content can supply other paths without a transfer.
+
+Retirements are a separate phase for installed paths with verified lineage tombstones. Each binds the old expected artifact and the tombstone revision. Execution must reverify the selected head and all required staged replacements before retiring old content, and compare the old bytes immediately before retirement. The planner records intent and performs no I/O. It grants no serving permissions.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified deterministic plans, exact-digest reuse, stale and incomplete lineage rejection, repair, rename-copy ordering, deferred dependencies and tombstone retirement gates.
