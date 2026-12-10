@@ -18,4 +18,4 @@ A child JVM ran the pipeline and was forcibly killed after its first chunk publi
 
 Review follow-up fixtures also drive reconciliation through an actual WatchService change and exercise directory-to-file and file-to-directory replacement while retaining older immutable trees. Both use the complete pipeline.
 
-The native pipeline workflow runs `./gradlew --no-daemon :failguard-storage:test --tests '*DeploymentPipelineTest' --warning-mode fail` with JDK 25 on Linux and Windows. The fixtures use a physical temporary root before generating their private directories. The local Linux run passed all four cases. Hosted native results are pending.
+The native pipeline workflow runs `./gradlew --no-daemon :failguard-storage:test --tests '*DeploymentPipelineTest' --warning-mode fail` with JDK 25 on Linux and Windows. The fixtures use a physical temporary root before generating their private directories. All four cases passed on each hosted platform with zero failures, errors or skips at `76e2925`. Both platforms observed native watch events and a forcibly terminated receiver JVM. [Hosted run 48632721739](https://github.com/Maticcm/FailGuard/actions/runs/48632721739)
