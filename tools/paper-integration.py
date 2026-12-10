@@ -250,8 +250,8 @@ def fixture_keys(java, root, proxy=False):
 
 
 @contextmanager
-def delayed_transport(standby_port, delay_ms):
-    if not delay_ms:
+def delayed_transport(standby_port, delay_ms, response_cut=None):
+    if not delay_ms and response_cut is None:
         yield standby_port
         return
     # Forward encrypted TCP bytes. Mutual TLS still terminates in the two Paper JVMs.
@@ -261,19 +261,23 @@ def delayed_transport(standby_port, delay_ms):
         listener.settimeout(0.25)
         stopped = threading.Event()
 
-        def pump(source, target):
+        def pump(source, target, cut=None):
             try:
                 while data := source.recv(65536):
                     if stopped.wait(delay_ms / 1000):
                         break
+                    if cut is not None and cut.exists():
+                        cut.with_suffix(".observed").touch()
+                        continue
                     target.sendall(data)
             except OSError:
                 pass
             finally:
-                try:
-                    target.shutdown(socket.SHUT_WR)
-                except OSError:
-                    pass
+                if cut is None or not cut.exists():
+                    try:
+                        target.shutdown(socket.SHUT_WR)
+                    except OSError:
+                        pass
 
         def serve():
             while not stopped.is_set():
@@ -289,7 +293,7 @@ def delayed_transport(standby_port, delay_ms):
             with accepted, socket.create_connection(("127.0.0.1", standby_port), timeout=3) as upstream:
                 accepted.settimeout(10)
                 upstream.settimeout(10)
-                response = threading.Thread(target=pump, args=(upstream, accepted), daemon=True)
+                response = threading.Thread(target=pump, args=(upstream, accepted, response_cut), daemon=True)
                 response.start()
                 pump(accepted, upstream)
                 response.join(timeout=10)
@@ -407,6 +411,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "before-durability": "M6_STANDBY_READ_REQUEST",
         "interrupted-prepare": "M6_INCOMPLETE_REQUEST_REJECTED",
         "before-receipt": "M6_STANDBY_DURABLE",
+        "receipt-return-partition": "M6_STANDBY_DURABLE",
         "after-prepare": "M6_RECEIPT_VERIFIED",
         "baseline-rollback": "M6_RECEIPT_VERIFIED",
         "stale-owner": "M6_RECEIPT_VERIFIED",
@@ -416,7 +421,8 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "proxy-drain": "M6_COMMITTED",
         "proxy-prefix": "M6_COMMITTED",
     }[boundary]
-    with delayed_transport(transport_port, delay_ms) as primary_transport, launch_paper(
+    response_cut = case / "receipt-lane-cut" if boundary == "receipt-return-partition" else None
+    with delayed_transport(transport_port, delay_ms, response_cut) as primary_transport, launch_paper(
             case, java, paper, runtime, direction, "distributed-standby",
             forwarding_secret=forwarding_secret,
             properties=properties + (f"-Dfailguard.fixture.transportPort={transport_port}",)) as (
@@ -438,10 +444,16 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                     client_command(client, primary_port, direction, "hold", item),
                     stdout=output, stderr=subprocess.STDOUT) as primary_client:
                 try:
-                    if boundary in ("before-durability", "interrupted-prepare", "before-receipt"):
+                    if boundary in ("before-durability", "interrupted-prepare", "before-receipt", "receipt-return-partition"):
                         wait_for_start(standby, standby_log, marker)
                     else:
                         wait_for_start(primary, primary_log, marker)
+                    if response_cut is not None:
+                        response_cut.touch(exist_ok=False)
+                        wait_for_start(standby, standby_log, "M6_STANDBY_RECEIPT_SENT")
+                        wait_for_start(primary, primary_log, "M6_RECEIPT_RETURN_TIMED_OUT")
+                        if not response_cut.with_suffix(".observed").exists() or primary_client.poll() is not None:
+                            raise RuntimeError(f"Return-lane interruption was not observed with a live client. See {client_log}")
                     if boundary == "stale-owner":
                         (case / "promote-live-primary").touch(exist_ok=False)
                         wait_for_start(standby, standby_log, "M6_UNCOMMITTED_REJECTED")
@@ -485,7 +497,8 @@ def main():
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
     parser.add_argument("--distributed", action="store_true", help="run separated Paper crash and recovery cases")
     boundaries = ("after-commit", "ambiguous-commit", "after-prepare", "before-receipt", "before-prepare",
-                  "stale-owner", "baseline-rollback", "before-durability", "interrupted-prepare")
+                  "stale-owner", "baseline-rollback", "before-durability", "interrupted-prepare",
+                  "receipt-return-partition")
     parser.add_argument("--boundary", action="append", choices=boundaries)
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")

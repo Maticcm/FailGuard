@@ -10,6 +10,8 @@ The stale-owner control keeps the primary process and its client connection aliv
 
 Two inbound delivery controls run before durability. One sends the full authenticated request, parks the receiver immediately before journal preparation, and abruptly kills the primary. The other sends a valid v1 request header and half the mutation bytes over mutual TLS, then closes the outgoing stream. The receiver rejects the incomplete body and verifies that the journal has no pending or committed gameplay record. The supervisor subsequently kills the primary and verifies refused admission. The interrupted stream is a controlled transport cut followed by process death.
 
+The receipt-return partition runs after the complete authenticated request is forced on the standby. A loopback relay drops only the encrypted return direction, including the signed receipt written by the standby, and suppresses the return half-close. The primary times out while the independent client remains connected with its packet batch held. The runner abruptly kills that primary and verifies that the durable prepare without a MariaDB decision cannot authorize admission.
+
 The baseline rollback cases commit the starting inventory, chest and progression before prompting the client to click. The standby records this committed baseline only after an authoritative MariaDB readback. The client's transfer extends that checkpoint and reaches a signed durable prepare. The supervisor then kills the primary before the new SQL decision. Recovery aborts the later prepare and checks the committed head through two journal reconciliations. The recovering client compares the first inventory, chest and item components against the pre-click state. The server independently compares native slots, cursor and progression with the committed baseline.
 
 The route-revocation fixture adds stock Velocity 4.3.1 build 45 with modern forwarding. An isolated proxy test plugin closes the old frontend and publishes signed closure to MariaDB. Paper verifies the pinned proxy key and session under the ownership lock before acquiring a new epoch. The standby checks its staged player files and live chest against the committed checkpoint, then signs readiness for that exact head and proxy session. Velocity verifies the proof before opening the standby route. Paper checks readiness again before admission. In the live-primary case, the independent client verifies refusal while staging is complete but readiness is unpublished. Direct login and late epoch 1 packet drain are also refused. The client then reconnects through the same proxy. The scope is a single test account and a forced reconnect.
@@ -22,6 +24,7 @@ Run with Java 25, Python, Node.js and the disposable MariaDB environment variabl
 
 ```text
 python tools/paper-integration.py --accept-minecraft-eula --distributed
+python tools/paper-integration.py --accept-minecraft-eula --distributed --boundary receipt-return-partition
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-drain
 ```
@@ -32,7 +35,7 @@ On Windows the existing MariaDB launcher provisions a private fixture schema and
 
 The direct crash fixture holds the primary packet batch through process death. The supervisor's process-death confirmation fences that recovery. The stale-owner control exercises SQL rejection with a live primary and parked output. The live revocation control requests closure of a healthy primary route. The drain crash cases exercise closure prompted by the loss of an established backend connection. Production still needs failure detection during JVM stalls and asymmetric partitions, plus a safe restart procedure that can certify a fresh proxy session. Frontend closure before the successor takes ownership remains essential because Paper can pause between verifying a permit and flushing.
 
-The recovered fixture serves a read-only chest view because no replacement replication peer exists after the kill. General gameplay resumption, asymmetric transport loss and the complete live fault matrix remain open. The primary's SQL ownership check can race with later writes. The standby needs signed closure from Velocity before it can take ownership and independently verified readiness before it can admit the client.
+The recovered fixture serves a read-only chest view because no replacement replication peer exists after the kill. General gameplay resumption, asymmetric loss of the proxy-to-backend route and the complete live fault matrix remain open. The primary's SQL ownership check can race with later writes. The standby needs signed closure from Velocity before it can take ownership and independently verified readiness before it can admit the client.
 
 
 ## Local evidence
@@ -53,3 +56,5 @@ In the six-case proxy run, withdrawal and deposit full-drain crashes recovered i
 After switching to signed promotion, the withdrawal proxy suite passed with 40 ms of injected delay in each encrypted replication direction. Input-to-commit took 630 ms for live revocation, 577 ms for full drain and 567 ms for partial drain. The read-only client verified recovery 13.29 s after observed live revocation, 12.47 s after the post-drain crash and 12.95 s after the mid-drain crash. The three cases ran on a single Windows host during other fixture work. These are individual injected-delay observations. They provide no percentile estimate or evidence of live TPS overhead.
 
 The local six-case suite with autonomous socket-loss detection passed. The two full-drain crashes took 13.28 s and 13.29 s to verify recovery. The two prefix crashes took 13.02 s and 13.27 s. The withdrawal and deposit live revocations took 14.99 s and 14.92 s, followed by a real new Velocity process and an independent client being refused. All timings refer to the read-only verified chest view on one Windows host.
+
+The receipt-return partition passed in both directions. After the five-second receipt timeout and abrupt primary kill, the independent client observed safe refusal in 5.89 s for withdrawal and 6.07 s for deposit. These timings cover refusal with no committed checkpoint. The primary had a live client and released no transfer or progression effects while awaiting receipt.

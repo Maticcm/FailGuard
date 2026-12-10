@@ -5,6 +5,7 @@ import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteReleaseStore;
+import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
 import com.maticcm.failguard.storage.StandbyPrepare;
@@ -286,7 +287,17 @@ final class DistributedTransferFixture implements Listener {
                     sendTruncatedPrepare(socket, mutation);
                     return;
                 }
-                var receipt = PrepareProtocol.send(socket, mutation, proofKey);
+                DurabilityReceipt receipt;
+                try {
+                    receipt = PrepareProtocol.send(socket, mutation, proofKey);
+                } catch (java.net.SocketTimeoutException timeout) {
+                    if (!"receipt-return-partition".equals(boundary)
+                            || !Files.exists(directory.resolve("receipt-lane-cut"))) {
+                        throw timeout;
+                    }
+                    plugin.getLogger().info("M6_RECEIPT_RETURN_TIMED_OUT");
+                    return;
+                }
                 if (!baseline) {
                     plugin.getLogger().info("M6_RECEIPT_VERIFIED");
                     if ("after-prepare".equals(boundary) || rollbackFixture) {
@@ -425,6 +436,10 @@ final class DistributedTransferFixture implements Listener {
                             throw new ReceiptInterrupted();
                         }
                         var receipt = target.prepare(mutation);
+                        if ("receipt-return-partition".equals(boundary)) {
+                            plugin.getLogger().info("M6_STANDBY_DURABLE");
+                            awaitMarker("receipt-lane-cut");
+                        }
                         if ("before-receipt".equals(boundary)) {
                             plugin.getLogger().info("M6_STANDBY_DURABLE");
                             awaitMarker("primary-killed");
@@ -432,6 +447,9 @@ final class DistributedTransferFixture implements Listener {
                         }
                         return receipt;
                     });
+                    if ("receipt-return-partition".equals(boundary)) {
+                        plugin.getLogger().info("M6_STANDBY_RECEIPT_SENT");
+                    }
                 } catch (ReceiptInterrupted expected) {
                     break;
                 } catch (EOFException incomplete) {

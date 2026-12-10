@@ -15,7 +15,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **9** partial · **8** experimental · **2** blocked · **50** not implemented
+**14/83** verified requirements · **9** partial · **9** experimental · **2** blocked · **49** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -39,7 +39,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
-| Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Setup wizard and administrative commands | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | Monitoring, diagnostics and Discord notifications | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | Administrative dashboard | 0/1 | 0.0% | 0 | 0 | 0 | 1 |
@@ -224,7 +224,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | NET-01 | [ ] | Reconnect, retry and durable transfer resume | Distinguish late/duplicate acknowledgements, preserve credit and recover only from trusted replicas. |
-| NET-02 | [ ] | Fault-aware healing and degraded operation | Test loss, partition, interrupted streams, stale epochs, DB/store failures, timeouts and safe shutdown. |
+| NET-02 | 🧪 | Fault-aware healing and degraded operation | The connected fixture withholds effects and refuses undecided recovery after interrupted prepare or a one-way loss of the signed receipt. Production healing and full network, database and storage fault coverage remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 
 ## Setup wizard and administrative commands
 
@@ -267,7 +267,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills, synthetic native round trips and connected chest-transfer crash fixtures run. The complete production crash matrix remains open. |
-| TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives authenticated transport interruption, two-Paper crash cases, stale-owner rejection, recovery after abrupt backend socket loss and proxy restart denial. Randomized chaos and broader fault combinations remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives interrupted prepare and receipt return, two-Paper crashes, stale-owner rejection, recovery after abrupt backend socket loss and proxy restart denial. Randomized chaos and broader fault combinations remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | TEST-04 | 🟡 | Scheduled qualification and release automation | Linux hosted MariaDB and connected Paper jobs passed and published reports, logs and development JARs. [CI run](https://github.com/Maticcm/FailGuard/actions/runs/48276489715). Long chaos, security, benchmarks and release checks remain open. |
 
 ## Documentation and deployment

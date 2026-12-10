@@ -125,7 +125,7 @@ jobs:
           node-version: '26.12.1'
           package-manager-cache: false
       - name: Run connected Paper transfers
-        if: matrix.suite == 'paper'
+        if: matrix.suite == 'proxy'
         run: python3 tools/paper-integration.py --accept-minecraft-eula --progression
       - name: Run distributed Paper crash fixtures
         if: matrix.suite == 'paper'

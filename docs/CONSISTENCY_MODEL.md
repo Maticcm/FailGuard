@@ -58,6 +58,8 @@ A parked batch can be committed and still be ineligible for delivery. The superv
 
 The authenticated prepare receiver invokes its journal handler only after the complete body passes framing and mutation decoding. The connected fixture tests both an authenticated frame with a truncated body and a valid request parked before the journal handler appends. Neither leaves a pending gameplay record or authorizes admission.
 
+The return-path partition test writes a real signed receipt after the force and drops its encrypted stream. The primary leaves the connection's authoritative output held after its receipt deadline. During recovery only MariaDB can establish a commit decision. The forced but undecided prepare cannot become authoritative.
+
 The signed route closure store verifies the source owner and expected proxy session under the ownership row lock. Guarded acquisition requires both that proof and an expired lease. A live proxy must publish the receipt only after withdrawing the old route and completing the frontend close. Credential rotation and proxy restart behavior still require qualification.
 
 Loss of the established backend channel is a trigger to revoke the route. It carries no authority to promote the standby. The pinned Velocity adapter observes the backend event before the normal connection handler tears down the frontend, then completes the same frontend-close proof on its worker. A fresh proxy boot cannot reuse the previous boot's readiness. It requires its own verified route recovery; until then the fixture denies connections.
