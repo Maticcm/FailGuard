@@ -1,6 +1,7 @@
 """Run connected Paper fixtures with pinned runtime and test-client dependencies."""
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -315,7 +316,7 @@ def delayed_transport(standby_port, delay_ms, response_cut=None):
 
 
 def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, client, direction, forwarding_secret,
-                       boundary, properties):
+                       boundary, properties, tampered_restart):
     primary, primary_log, primary_port = primary_runtime
     standby, standby_log, standby_port = standby_runtime
     mode = {"proxy-fence": "hold", "proxy-stall": "hold", "proxy-drain": "drain", "proxy-prefix": "prefix",
@@ -395,7 +396,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     primary_client.wait(timeout=10)
         revoked = time.monotonic()
         if restart_recovery:
-            verify_restart_after_staging(proxy, replacement, standby_runtime, client, direction, item)
+            verify_restart_after_staging(proxy, replacement, standby_runtime, client, direction, item, tampered_restart)
             return
         if live_revocation:
             run(client_command(client, primary_port, direction, "denied-direct"),
@@ -440,7 +441,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 raise RuntimeError("Both backends must stay alive throughout the proxy restart")
 
 
-def verify_restart_after_staging(original, replacement, standby_runtime, client, direction, item):
+def verify_restart_after_staging(original, replacement, standby_runtime, client, direction, item, tampered):
     standby, standby_log, _ = standby_runtime
     case = item.parent
     wait_for_start(standby, standby_log, "M6_RESTART_RECOVERY_STAGED")
@@ -458,7 +459,19 @@ def verify_restart_after_staging(original, replacement, standby_runtime, client,
         wait_for_start(standby, standby_log, "M6_STANDBY_PROXY_BOOT_VERIFIED")
         run(client_command(client, port, direction, "denied-readiness"), case, 10, case / "proxy-restart-unready-client.log")
         wait_for_log(proxy, log, "M6_PROXY_READINESS_DENIED")
+        if tampered:
+            tamper_staged_player(standby_log.parent, direction)
         (case / "verify-restart-readiness").touch(exist_ok=False)
+        if tampered:
+            wait_for_log(standby, standby_log, "M6_STAGED_RECOVERY_REJECTED",
+                         "Staged native player files differ from the committed checkpoint")
+            run(client_command(client, port, direction, "denied-readiness"),
+                case, 10, case / "proxy-restart-tampered-client.log")
+            if ("M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace")
+                    or "M6_PROXY_STANDBY_ROUTE" in log.read_text(encoding="utf-8", errors="replace")):
+                raise RuntimeError(f"Staged corruption opened a recovery route. See {standby_log}")
+            print(f"{direction} restart: staged corruption refused before client admission", flush=True)
+            return
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
         wait_for_log(proxy, log, "M6_PROXY_STANDBY_ROUTE")
         run(client_command(client, port, direction, "recover", item), case, 35, case / "standby-client.log")
@@ -466,6 +479,19 @@ def verify_restart_after_staging(original, replacement, standby_runtime, client,
         wait_for_log(standby, standby_log, "M6_CLIENT_CLICK_REJECTED scope=closed")
         elapsed = time.monotonic() - restarted
     print(f"{direction} read-only recovery verified {elapsed:.2f}s after the old proxy died", flush=True)
+
+
+def tamper_staged_player(standby, direction):
+    players = standby / "world" / "players"
+    if direction == "withdrawal":
+        staged, = (players / "advancements").glob("*.json")
+        changed = b"{}"
+    else:
+        staged, = (players / "data").glob("*.dat")
+        changed = gzip.compress(b"\x0a\x00\x00\x00")  # Empty named root compound.
+    if staged.read_bytes() == changed:
+        raise RuntimeError(f"The negative control did not change {staged}")
+    staged.write_bytes(changed)
 
 
 def read_time_marker(log, marker):
@@ -476,8 +502,10 @@ def read_time_marker(log, marker):
     return int(match.group(1))
 
 
-def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None):
-    case = root / f"distributed-{direction}-{boundary}"
+def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None,
+                     tampered_restart=False):
+    label = f"{boundary}-tampered" if tampered_restart else boundary
+    case = root / f"distributed-{direction}-{label}"
     case.mkdir()
     fixture_keys(java, case, proxy=velocity is not None)
     transport_port = free_port()
@@ -522,7 +550,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
             if velocity:
                 verify_proxy_fence(case, java, velocity, (primary, primary_log, primary_port),
                                    (standby, standby_log, standby_port), client, direction, forwarding_secret,
-                                   boundary, properties)
+                                   boundary, properties, tampered_restart)
                 return
             item = case / "wire-item.dat"
             client_log = case / "primary-client.log"
@@ -583,6 +611,8 @@ def main():
     parser.add_argument("--proxy-decisions", action="store_true", help="run crashes before commit and after an ambiguous commit")
     parser.add_argument("--proxy-stall", action="store_true", help="run recovery after a main-thread stall")
     parser.add_argument("--proxy-restart", action="store_true", help="run recovery across a proxy JVM restart")
+    parser.add_argument("--proxy-restart-tampered", action="store_true",
+                        help="restart the proxy and verify refusal of tampered staged player state")
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
@@ -602,8 +632,8 @@ def main():
         parser.error("--proxy-decisions requires --proxy-fence and selects its own case")
     if args.proxy_stall and (not args.proxy_fence or args.proxy_drain):
         parser.error("--proxy-stall requires --proxy-fence")
-    if args.proxy_restart and (not args.proxy_fence or args.proxy_drain):
-        parser.error("--proxy-restart requires --proxy-fence")
+    if (args.proxy_restart or args.proxy_restart_tampered) and (not args.proxy_fence or args.proxy_drain):
+        parser.error("Proxy restart fixtures require --proxy-fence and select their own cases")
     if not 0 <= args.transport_delay_ms <= 200:
         parser.error("--transport-delay-ms must be between 0 and 200")
     if args.benchmark:
@@ -653,10 +683,13 @@ def main():
             if args.proxy_restart:
                 recovery_cases += ("proxy-restart",)
             drain_cases = ("proxy-fence", "proxy-drain", "proxy-prefix") if args.proxy_drain else ("proxy-fence",)
-            proxy_cases = recovery_cases or drain_cases
+            proxy_cases = recovery_cases or (() if args.proxy_restart_tampered else drain_cases)
             for boundary in proxy_cases:
                 distributed_case(root, java, paper, runtime, client, direction, boundary, args.transport_delay_ms,
                                  velocity=velocity)
+            if args.proxy_restart_tampered:
+                distributed_case(root, java, paper, runtime, client, direction, "proxy-restart",
+                                 args.transport_delay_ms, velocity=velocity, tampered_restart=True)
             continue
         if args.distributed:
             for boundary in args.boundary or boundaries:

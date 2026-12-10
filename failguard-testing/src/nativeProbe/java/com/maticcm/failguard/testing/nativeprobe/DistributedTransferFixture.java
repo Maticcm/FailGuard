@@ -615,7 +615,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                         servingProxy = awaitProxySuccessor(database, Objects.requireNonNull(proxyIdentity));
                         plugin.getLogger().info("M6_STANDBY_PROXY_BOOT_VERIFIED");
                         awaitMarker("verify-restart-readiness");
-                        stagedFiles.verify();
+                        try {
+                            stagedFiles.verify();
+                        } catch (java.io.IOException | IllegalStateException invalid) {
+                            plugin.getLogger().log(java.util.logging.Level.WARNING,
+                                    "M6_STAGED_RECOVERY_REJECTED", invalid);
+                            return;
+                        }
                         verifyStagedChest();
                     }
                     if (servingProxy != null) {

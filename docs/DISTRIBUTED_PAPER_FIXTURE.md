@@ -30,6 +30,8 @@ The simulation-stall control parks the Paper tick thread after Paper verifies it
 
 The proxy-restart case kills the primary after commit and before release. The original proxy observes backend loss, closes the old frontend and signs closure before the standby stages the committed checkpoint. A separate Velocity JVM competes for the same private custody lock and refuses a real client while the original still runs. After abrupt termination of the original proxy, a new process takes the lock and publishes a signed immediate boot successor. The standby checks that successor against the pinned proxy key and old session. The replacement denies a client while the runner pauses readiness verification. The standby then rereads the staged player NBT, advancement file and loaded chest, verifies the same committed data and signs readiness for the new session. The independent client verifies the recovered state and confirms that a new mutation remains blocked. [JDK FileLock](https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/FileLock.html)
 
+The restart negative controls replace the staged advancement JSON for withdrawal or the compressed player NBT for deposit with syntactically valid empty state. The independent client is refused after the standby detects the content mismatch. The standby leaves both its local admission flag and the signed successor readiness unset.
+
 Run with Java 25, Python, Node.js and the disposable MariaDB environment variables used by the existing database tests.
 
 ```text
@@ -40,6 +42,7 @@ python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-decisions --proxy-stall
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart-tampered
 ```
 
 On Windows the existing MariaDB launcher provisions a private fixture schema and accepts `-Distributed -AcceptMinecraftEula`. It expects a checksum-matching `.local/paper.jar`, plus `.local/velocity.jar` when run with `-ProxyFence`. The portable runner can download both pinned JARs. CI retains diagnostic logs and excludes TLS key stores, forwarding secrets and staged player files.

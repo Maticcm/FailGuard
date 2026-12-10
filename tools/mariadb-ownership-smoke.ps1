@@ -8,6 +8,7 @@ param(
     [switch]$ProxyDecisions,
     [switch]$ProxyStall,
     [switch]$ProxyRestart,
+    [switch]$ProxyRestartTampered,
     [string[]]$Boundary,
     [string[]]$Direction,
     [int]$TransportDelayMs
@@ -66,6 +67,7 @@ try {
         if ($ProxyDecisions) { $options += '--proxy-decisions' }
         if ($ProxyStall) { $options += '--proxy-stall' }
         if ($ProxyRestart) { $options += '--proxy-restart' }
+        if ($ProxyRestartTampered) { $options += '--proxy-restart-tampered' }
         foreach ($transfer in $Direction) { $options += @('--direction', $transfer) }
         foreach ($stage in $Boundary) { $options += @('--boundary', $stage) }
         & python (Join-Path $root 'tools/paper-integration.py') --accept-minecraft-eula --distributed --paper-jar (Join-Path $root '.local/paper.jar') @options

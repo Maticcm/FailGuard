@@ -54,8 +54,8 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48525088901) passed all six jobs, including both Paper transfer directions, Velocity crash and stall recovery, MariaDB and the shipped fetch command. [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: JVM-stall and partition detection, recovery after proxy restart, broader state coverage and protected writes after reconnect remain open.
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48613647658) passed all six jobs. Local stock-server tests verified both proxy restart directions and rejected altered staged player data before admission. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: Whole-process stalls, proxy partitions, restart during active service, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -74,7 +74,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. Restarts during active service and the broader fault envelope remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. It refuses admission when staged advancement or player data changes. Restarts during active service and the broader fault envelope remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration

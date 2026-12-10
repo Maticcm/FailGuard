@@ -35,4 +35,4 @@ Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519
 
 The [simulation health store](DATABASE_OWNERSHIP.md#separate-simulation-liveness) supplies independent heartbeat ages to the experimental Velocity watchdog. The [connected fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies main-thread-stall recovery.
 
-The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The [connected restart case](DISTRIBUTED_PAPER_FIXTURE.md) exercises local custody, competitor refusal and fresh checkpoint readiness.
+The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The [connected restart suite](DISTRIBUTED_PAPER_FIXTURE.md) exercises local custody, competitor refusal, fresh checkpoint readiness and refusal when staged advancement or player data has changed.
