@@ -1,10 +1,22 @@
 # Development log
 
+## Synchronization and storage
+
+- AGENT-02 added bounded portable inventory and conservative classification under FILES-01. The Zorin OS baseline `./gradlew --no-daemon test` passed at `efa636b`. `./gradlew --no-daemon :failguard-storage:test` passed after adding category, exclusion, world datapack, portable name, collision, symlink and scan limit tests. Exact-byte approval and deployment integration remain open. [Synchronization foundations](SYNCHRONIZATION.md)
+- Added standalone streaming BLAKE3 observation for private snapshots. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked known vectors, buffer boundaries, limits and interruption. A real same-size rewrite between reads, with the original modification time restored, was rejected. Bounded worker integration and manifests remain open.
+
+- AGENT-02 added Paper 26.3 player-layout classification for `players/data`, with regression coverage for data, advancements and statistics in the same snapshot policy. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
+- AGENT-02 added read-only pruning evidence review for PRUNE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked each missing semantic field, unknown or blocked safety status, context and state mismatches, and a synthetic matching review case. Native equivalence, deletion and undo remain open. [Pruning preview](PRUNE_PREVIEW.md)
+
 ## 2026-12-09
 
 - M0: Recorded architecture, feasibility, risks and milestones before implementation. Planning commit `0f207c8`.
 - M1: Set up Java 25 and Gradle 9.2.1, checked the Gradle distribution checksum, and generated the wrapper. Pinned Paper API 26.3 build 273 and Velocity API 4.3.1 based on upstream metadata. The first build exposed a missing Brigadier repository allowlist entry, which was corrected.
 - M2: Added an isolated tick-end fixture that compares a direct block change with the absence of a player block-placement event. The probe passed at tick 2 on Paper 26.3 build 273. It observed one direct block change without an associated BlockPlaceEvent.
+
+- AGENT-02 added bounded read-only Anvil layout inspection for WORLD-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed seven synthetic layout cases, including external sidecar and pinned Paper extended-sector controls. Exact-build native fixtures, payload verification and authoritative checkpoint staging remain open. [Anvil layout evidence](ANVIL_LAYOUT.md)
+
+- After the lead observed 12 unpadded region files from stock Paper 26.3, the offline parser was changed to check exact physical payload lengths and accept missing final padding. The paired complete and one-byte-truncated cases passed with `./gradlew --no-daemon :failguard-storage:test --warning-mode fail`.
 
 
 - Verification: the wrapper clean build passed with two packaging tests and zero failures or skips. Both stock runtimes started in isolated loopback fixtures and loaded the plugins. Velocity 4.3.1 build 45 emitted an upstream Unsafe deprecation warning. The CI workflow is configured. No hosted run, cluster fault tests or performance measurements were observed.
@@ -14,6 +26,8 @@
 
 
 - M3: Added the bounded BLAKE3 tick journal and worker. Six storage tests passed, including three abruptly terminated child JVMs, every partial terminal-frame cut, seeded item conservation, idempotency, ordering, fencing and backpressure. Recorded the local codec and force benchmark in JOURNAL.md.
+
+- AGENT-02 added bounded local chunk reception and artifact reconstruction for DELTA-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed controls for duplicate and out-of-order chunks, invalid persisted data, wrong full digests, lock custody and interruption. Four forcibly terminated child JVMs verified restart before and after chunk and artifact publication. [Transfer evidence](CHUNK_TRANSFER.md)
 
 
 - M2: Ran the native transfer experiment on fresh stock Paper processes for both directions and verified two destination applications each. The embedded gate held two native slot messages through a forced file write. A negative fixture with the normal slot listener rejected ClientboundRecipeBookAddPacket before release. Recorded cold capture times, allocations and force timing in NATIVE_TRANSFER_EXPERIMENT.md. A live client and full operation closure are still open.
@@ -129,5 +143,11 @@
 
 - Hosted [run 48618295635](https://github.com/Maticcm/FailGuard/actions/runs/48618295635) passed all seven jobs at `705618d`. On Windows, the stock-server launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyDatabaseOutage` passed both directions after isolating only the proxy from MariaDB. The live client lost its old route with all held effects withheld. A new client was refused while the path was cut. The same proxy persisted the verified closure after connectivity returned. The old primary rejected its stale drain and independent read-only recovery verified in 13.98 s and 14.13 s. Added the database-loss cases to hosted CI.
 - Re-ran `-ProxyDatabaseOutage` while keeping the cut active until the standby independently observed lease expiry in MariaDB. Both guarded acquisition attempts and both new client logins after expiry were refused without signed closure. Clearing the cut then led to verified read-only recovery in 15.47 s for withdrawal and 15.48 s for deposit.
+- The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyActiveRestart` passed both directions after abruptly killing the serving Velocity JVM. The original Paper process stayed alive with its verified release held. The replacement required V008 successor closure and new session readiness, and independently refused a login before closure. Both old primaries rejected their stale drains. The new client verified the committed read-only view in 14.26 s and 14.83 s. Both cases are in the hosted restart lane. Hosted [run 48622606617](https://github.com/Maticcm/FailGuard/actions/runs/48622606617) passed all seven jobs at `5dd7b53`.
+- Restricted push CI to `failguard/foundation` and retained validation on pull requests targeting that branch and manual runs. Feature branches previously queued a full push matrix beside the equivalent pull request matrix. Parsed the revised YAML and verified the event filters and current branch concurrency expression locally.
+- Added V008 successor closures and ran `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/mariadb-ownership-smoke.ps1 -MariaDbHome .local/mariadb/mariadb-11.8.6-winx64`. Fourteen MariaDB tests passed without skips, failures or errors. Controls cover wrong owners/signers, a changed head, stale boots, old release permission, lease expiry, rejected post-closure commits, lost SQL responses and twice-applied recovery. `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyRestart -Direction withdrawal` also passed the existing staged restart in 7.16 s from proxy death after applying V008. Hosted [run 48620897874](https://github.com/Maticcm/FailGuard/actions/runs/48620897874) passed all seven jobs at `7ad0b16`.
 
-- AGENT-02 added read-only pruning evidence review for PRUNE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked each missing semantic field, unknown or blocked safety status, context and state mismatches, and a synthetic matching review case. Native equivalence, deletion and undo remain open. [Pruning preview](PRUNE_PREVIEW.md)
+- Integrated [AGENT-02 PR #4](https://github.com/Maticcm/FailGuard/pull/4) after hosted build and MariaDB checks passed, and independently compared 1,610 occupied chunks in 12 stock Paper terrain files with the parser. The Windows merged-tree clean build and roadmap validation passed. Resolved the overlapping progress and M8 notes while retaining both inventory and Anvil evidence.
+
+- Integrated [AGENT-02 PR #5](https://github.com/Maticcm/FailGuard/pull/5) after all seven jobs passed in [run 48622699020](https://github.com/Maticcm/FailGuard/actions/runs/48622699020). Re-ran its storage crash tests on Windows and verified the merged-tree build and roadmap. Kept local staging receipt guarantees separate from network authority and platform power-loss qualification.
+- The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -SharedDatabaseOutage` passed both directions. Three separate routes to MariaDB were cut using one trigger, and the proxy and both Paper logs confirmed connection failure. The original client disconnected with its effects held. A second client could not enter while the links were down. After restoration, read-only recovery verified in 14.33 s and 14.18 s. The database process stayed running. Added a dedicated hosted database connectivity lane for these tests and the prior proxy-only cuts.
