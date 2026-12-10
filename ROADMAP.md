@@ -171,7 +171,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FILES-01 | 🟡 | File inventory and deployment policy | Standalone bounded inventory and portable policy tests passed on Linux. Exact-byte approval, native Windows qualification and deployment integration remain open. [Synchronization](docs/SYNCHRONIZATION.md) |
+| FILES-01 | 🟡 | File inventory and deployment policy | Standalone inventory passed Linux policy tests, including the pinned Paper player-data layout. Exact-byte approval, native Windows qualification and deployment integration remain open. [Synchronization](docs/SYNCHRONIZATION.md) |
 | FILES-02 | [ ] | Staged install, deletions and revision control | Validate destinations, allowlists, manifests, restarts, licensing and rollback. Prevent stale resurrection. |
 | FILES-03 | [ ] | Stable updates and reconciliation | Track revisions/watch signals and reconcile deletion, restart, exceptions and unsupported artifacts. |
 
