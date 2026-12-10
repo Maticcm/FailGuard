@@ -21,3 +21,20 @@ On Zorin OS 18.2 with JDK 25 and an i7-5500U, tests verified exact base and targ
 | Gzip of the four-edit fixture | 1,048,914 | 264,615 | 15.485 ms | 7.533 ms | 23.072 ms | 2,231,808 B |
 
 The insertion illustrates fixed-alignment limitations. The gzip row is synthetic and provides no evidence about compressed Minecraft NBT or a representative region workload. Rolling matching, content-defined chunking, logical records and real server inputs remain open.
+
+## Rolling-window comparison
+
+The rolling prototype matches target windows against aligned base blocks using a 32-bit rolling checksum as a prefilter. Strong BLAKE3, exact bytes and full base and target digests govern reconstruction. The operation count, scanned extent and strong-probe budget are bounded. Poor savings or an exhausted probe budget selects the full extent. No network format adopts this experiment.
+
+The same benchmark command reran both algorithms. Storage tests passed the shifted-data, distinct-content, wrong-base and deliberately colliding weak-checksum controls. These are medians across the same seven samples.
+
+| Fixture | Method | Selected bytes | Generation | Application | CPU | Allocated |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Four aligned edits | Fixed | 18,752 | 15.487 ms | 7.418 ms | 23.181 ms | 1,752,648 B |
+| Four aligned edits | Rolling | 18,752 | 22.107 ms | 8.910 ms | 29.482 ms | 2,044,072 B |
+| One-byte insertion | Fixed | 1,048,577 | 7.895 ms | 0.337 ms | 8.296 ms | 3,596,776 B |
+| One-byte insertion | Rolling | 2,390 | 17.243 ms | 7.169 ms | 24.818 ms | 1,746,512 B |
+| Gzip of four edits | Fixed | 264,615 | 14.447 ms | 7.416 ms | 21.683 ms | 2,231,808 B |
+| Gzip of four edits | Rolling | 264,615 | 19.261 ms | 7.967 ms | 27.238 ms | 6,413,456 B |
+
+The rolling method saved over 1 MiB on the one-byte insertion at higher CPU cost. The aligned and gzip inputs saved identical bytes while fixed matching used less CPU. The synthetic results support retaining a cheap fallback. Real Anvil/NBT samples and content-defined comparison remain open.

@@ -24,12 +24,16 @@ public final class FixedBlockDeltaBenchmark {
         byte[] shifted = new byte[base.length + 1];
         System.arraycopy(base, 0, shifted, 1, base.length);
 
-        run("four aligned edits", base, changed);
-        run("one-byte insertion", base, shifted);
-        run("gzip of the same four edits", compressed(base), compressed(changed));
+        byte[] gzipBase = compressed(base);
+        byte[] gzipChanged = compressed(changed);
+        for (boolean rolling : new boolean[] {false, true}) {
+            run("four aligned edits", base, changed, rolling);
+            run("one-byte insertion", base, shifted, rolling);
+            run("gzip of the same four edits", gzipBase, gzipChanged, rolling);
+        }
     }
 
-    private static void run(String name, byte[] base, byte[] target) throws Exception {
+    private static void run(String name, byte[] base, byte[] target, boolean rolling) throws Exception {
         var meter = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
         var generation = new long[7];
         var application = new long[7];
@@ -41,7 +45,8 @@ public final class FixedBlockDeltaBenchmark {
             long allocationStart = meter.getCurrentThreadAllocatedBytes();
             long cpuStart = meter.getCurrentThreadCpuTime();
             long start = System.nanoTime();
-            var delta = FixedBlockDelta.plan(base, target, 4096, 1024);
+            var delta = rolling ? RollingDelta.plan(base, target, 4096, 1024)
+                    : FixedBlockDelta.plan(base, target, 4096, 1024);
             long midpoint = System.nanoTime();
             if (delta.isPresent()) {
                 observed = FixedBlockDelta.apply(base, delta.get(), target.length);
@@ -68,8 +73,8 @@ public final class FixedBlockDeltaBenchmark {
         Arrays.sort(cpu);
         Arrays.sort(bytesAllocated);
         System.out.printf(Locale.ROOT,
-                "%s target=%d estimated_bytes=%d mode=%s generate_ms=%.3f apply_ms=%.3f cpu_ms=%.3f allocated_bytes=%d%n",
-                name, target.length, transferred, usedDelta ? "delta" : "full",
+                "%s %s target=%d estimated_bytes=%d mode=%s generate_ms=%.3f apply_ms=%.3f cpu_ms=%.3f allocated_bytes=%d%n",
+                rolling ? "rolling" : "fixed", name, target.length, transferred, usedDelta ? "delta" : "full",
                 generation[3] / 1e6, application[3] / 1e6, cpu[3] / 1e6, bytesAllocated[3]);
     }
 
