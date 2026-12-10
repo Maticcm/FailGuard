@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **9** partial · **10** experimental · **2** blocked · **48** not implemented
+**14/83** verified requirements · **10** partial · **10** experimental · **2** blocked · **47** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -29,7 +29,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Distributed commit protocol | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Player inventory and entity synchronization | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
-| World, chunk and region synchronization | 0/4 | 0.0% | 0 | 0 | 0 | 4 |
+| World, chunk and region synchronization | 0/4 | 0.0% | 1 | 0 | 0 | 3 |
 | Anti-duplication and zero-loss consistency | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
 | Automatic failover and failback | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
@@ -134,7 +134,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | WORLD-01 | [ ] | Cross-chunk and cross-dimension consistency cuts | Coordinate chunks, containers, entities and player changes as groups. |
 | WORLD-02 | [ ] | Native world snapshots and safe staging | Preserve block properties, block entities, redstone, fluids, ticks, POI, structures, rules, time, weather and generator metadata. |
-| WORLD-03 | [ ] | Chunk-aware checkpoint and region handling | Qualify Anvil, entities, POI and sidecars. Stage offline or apply supported logical state without replacing live regions. |
+| WORLD-03 | 🟡 | Chunk-aware checkpoint and region handling | Standalone offline Anvil layout inspection passed synthetic tests for region, entity, POI and external layouts. Native fixtures, payload validation and checkpoint staging remain open. [Anvil layout](docs/ANVIL_LAYOUT.md) |
 | WORLD-04 | [ ] | Incremental world baseline and restore | Build verified checkpoints continuously. Benchmark activation at increasing world size. |
 
 ## Anti-duplication and zero-loss consistency
