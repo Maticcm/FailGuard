@@ -141,6 +141,9 @@ jobs:
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
         run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-drain
+      - name: Verify the shipped fetch command and boot logs
+        if: matrix.suite == 'proxy'
+        run: python3 tools/paper-integration.py --accept-minecraft-eula --fetch
       - name: Upload connected Paper evidence
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -152,6 +155,7 @@ jobs:
             build/integration/paper-*/client/*.log
             build/integration/paper-*/deposit*/*.log
             build/integration/paper-*/withdrawal*/*.log
+            build/integration/paper-*/velocity-fetch/*.log
             build/integration/paper-*/distributed-*/*.log
             build/integration/paper-*/distributed-*/*/paper.log
             build/integration/paper-*/distributed-*/velocity*/velocity.log

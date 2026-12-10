@@ -16,7 +16,7 @@ See the [public roadmap](../ROADMAP.md) for product requirements, evidence and g
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
 | M10 Maintenance/failback | M9 | Planned | Persisted preparation, isolation and handoff fault tests |
 | M11 Optimization | M8, M10 | Planned | Conservative eligibility, retention/undo and measured benefit |
-| M12 Admin/observability | M9–M11 | Planned | Guided installation, clear protection state, permission/redaction tests |
+| M12 Admin/observability | M9–M11 | Local fetch and startup diagnostics implemented independently | Guided installation, cluster metrics and administration, permission and redaction suite |
 | M13 Hardening | M7–M12 | Planned | Repeated real-cluster chaos, compatibility, security, upgrades and measured claims |
 
 First experiment passed on Paper 26.3 build 273. A direct block mutation was visible at tick end without BlockPlaceEvent. Next reproduce a native save/restore comparison and trace outbound ordering, freeze and restore-before-activation. Keep all probes out of production plugin artifacts.

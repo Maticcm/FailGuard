@@ -15,7 +15,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **7** partial · **8** experimental · **2** blocked · **52** not implemented
+**14/83** verified requirements · **9** partial · **8** experimental · **2** blocked · **50** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -40,8 +40,8 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
 | Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| Setup wizard and administrative commands | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| Monitoring, diagnostics and Discord notifications | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Setup wizard and administrative commands | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
+| Monitoring, diagnostics and Discord notifications | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | Administrative dashboard | 0/1 | 0.0% | 0 | 0 | 0 | 1 |
 | Security and authentication | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | Third-party plugin compatibility | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
@@ -54,7 +54,7 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48379227108) passed the build, nine MariaDB tests and the signed-release proxy lane. Local fixtures now verify autonomous route closure after backend socket loss and refusal after a fresh proxy boot. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48381476799) passed all four jobs, including autonomous closure after backend socket loss and refusal after a fresh proxy boot. [Crash fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: JVM-stall and partition detection, recovery after proxy restart, broader state coverage and protected writes after reconnect remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -231,13 +231,13 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | ADMIN-01 | [ ] | Resumable pair, baseline, verify and enable | Use capability checks, dry-run checks and explicit protection activation. |
-| ADMIN-02 | [ ] | Permission-scoped administrative commands | Support help/setup/status/nodes/health/sync/replication/checkpoint/failover/failback/maintenance/prune/diagnostics/incidents/compatibility/config/version. |
+| ADMIN-02 | 🟡 | Permission-scoped administrative commands | Read-only fetch was verified on both stock consoles and with permitted and denied Paper clients. Full help, setup, status, nodes, health, synchronization, replication, checkpoint, failover, failback, maintenance, pruning, diagnostics, incidents, compatibility, configuration and version command coverage remains open. [Fetch](README.md#fetch-command) |
 
 ## Monitoring, diagnostics and Discord notifications
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| OBS-01 | [ ] | Correlated logs and metrics | Report ownership, health, head/standby positions, backlog, bytes, retries, disk, JVM and stage-specific durations. |
+| OBS-01 | 🟡 | Correlated logs and metrics | Fetch and startup logs report live local version, runtime, uptime and player metrics where applicable. Cluster telemetry, correlations, backlog, disk and stage-specific durations remain open. [Fetch](README.md#fetch-command) |
 | OBS-02 | [ ] | Alerts and incident workflow | Publish console/in-game notification, optional Discord, threshold breaches, outcome updates and redacted exports. |
 
 ## Administrative dashboard

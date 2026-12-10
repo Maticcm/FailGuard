@@ -3,3 +3,12 @@ version: "${version}"
 main: com.maticcm.failguard.paper.FailGuardPaper
 api-version: '26.3'
 description: FailGuard development foundation
+commands:
+  failguard:
+    description: Show FailGuard diagnostics
+    aliases: [fg]
+    permission: failguard.fetch
+permissions:
+  failguard.fetch:
+    description: Read FailGuard runtime diagnostics
+    default: op

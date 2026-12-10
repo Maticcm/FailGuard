@@ -1,5 +1,6 @@
 package com.maticcm.failguard.testing;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,6 +11,22 @@ import java.util.jar.JarFile;
 import org.junit.jupiter.api.Test;
 
 class PluginPackagingTest {
+    @Test
+    void bundlesTheSameOfficialLogoAndSharedDiagnosticsWithoutHostAdventure() throws IOException {
+        try (JarFile paper = new JarFile(System.getProperty("failguard.paperJar"));
+                JarFile velocity = new JarFile(System.getProperty("failguard.velocityJar"))) {
+            assertArrayEquals(read(paper, "failguard/logo.svg"), read(velocity, "failguard/logo.svg"));
+            var svg = new String(read(paper, "failguard/logo.svg"), StandardCharsets.UTF_8);
+            assertTrue(svg.contains("Interlocking cubes") && svg.contains("#7025EF") && svg.contains("#BB8CF8"));
+            var metadata = new String(read(paper, "plugin.yml"), StandardCharsets.UTF_8);
+            assertTrue(metadata.contains("aliases: [fg]") && metadata.contains("permission: failguard.fetch"));
+            for (var jar : new JarFile[] { paper, velocity }) {
+                assertNotNull(jar.getEntry("com/maticcm/failguard/common/diagnostics/FetchDisplay.class"));
+                assertNull(jar.getEntry("net/kyori/adventure/text/Component.class"));
+            }
+        }
+    }
+
     @Test
     void paperJarContainsEntrypointAndConfig() throws IOException {
         try (JarFile jar = new JarFile(System.getProperty("failguard.paperJar"))) {
@@ -28,12 +45,16 @@ class PluginPackagingTest {
     }
 
     private static void assertEntrypoint(JarFile jar, String descriptor, String className) throws IOException {
+        String metadata = new String(read(jar, descriptor), StandardCharsets.UTF_8);
+        assertTrue(metadata.contains(className));
+        assertNotNull(jar.getJarEntry(className.replace('.', '/') + ".class"));
+    }
+
+    private static byte[] read(JarFile jar, String descriptor) throws IOException {
         var entry = jar.getJarEntry(descriptor);
         assertNotNull(entry);
         try (var stream = jar.getInputStream(entry)) {
-            var metadata = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-            assertTrue(metadata.contains(className));
+            return stream.readAllBytes();
         }
-        assertNotNull(jar.getJarEntry(className.replace('.', '/') + ".class"));
     }
 }

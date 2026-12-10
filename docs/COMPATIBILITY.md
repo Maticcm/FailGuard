@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | Paper 26.3 build 273, Java 25 | Verified startup on Windows x64 | Stock server loaded FailGuard |
 | Velocity 4.3.1 build 45, Java 25 | Verified startup on Windows x64 | Stock proxy loaded FailGuard |
+| Fetch diagnostics on the pinned stock builds | Supported local diagnostics | Paper chat and console, Velocity console, and the shared Adventure layout. The [smoke suite](TESTING.md#fetch-diagnostics) verifies practical command coverage. |
 | Paper 26.3 build 273, single chest, synthetic player | Experimental round trip | Both quick-move directions, fresh destination, two applies per snapshot |
 | Idle cursor and menu state ID, local slot mirrors | Experimental round trip | Native NBT comparison and synchronized remote slot content checks |
 | Advancement/recipe slot listener | Ineligible for this fixture | Native listener emits additional recipe-book effects which the gate rejects |

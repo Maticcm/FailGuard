@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="469 75 600 600" role="img" aria-labelledby="title desc">
+  <title id="title">FailGuard</title>
+  <desc id="desc">Standalone violet and graphite interlocking cube symbol.</desc>
+<g id="symbol" aria-label="Interlocking cubes">
+  <path fill="#BB8CF8" d="M573 207 697 128 822 198 692 276Z"/>
+  <path fill="#242830" d="M558 220 682 292 682 459 558 382Z"/>
+  <path fill="#7025EF" d="M700 292 840 210 961 281 961 352 840 286 725 361 725 445 700 460Z"/>
+  <path fill="#BB8CF8" d="M752 371 856 309 961 373 855 436Z"/>
+  <path fill="#7025EF" d="M585 420 696 488 743 459 743 387 846 451 846 486 700 569 585 499Z"/>
+  <path fill="#242830" d="M724 554 846 485 846 622Z M864 451 980 385 980 542 864 619Z"/>
+</g>
+</svg>

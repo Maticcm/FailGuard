@@ -97,7 +97,10 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
     work = root / (direction if mode == "connected" else f"{direction}-{mode}")
     plugins = work / "plugins"
     plugins.mkdir(parents=True)
-    for project, artifact in (("paper", "FailGuard-Paper"), ("testing", "FailGuard-NativeTransferProbe")):
+    artifacts = [("paper", "FailGuard-Paper")]
+    if mode != "fetch":
+        artifacts.append(("testing", "FailGuard-NativeTransferProbe"))
+    for project, artifact in artifacts:
         jar, = (ROOT / f"failguard-{project}" / "build" / "libs").glob(f"{artifact}-*.jar")
         shutil.copyfile(jar, plugins / jar.name)
     port = free_port()
@@ -106,9 +109,15 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
         f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\n"
         "white-list=true\nview-distance=3\nsimulation-distance=3\nlevel-type=minecraft:flat\nlevel-seed=9150\n",
         encoding="ascii")
-    (work / "whitelist.json").write_text(json.dumps([
-        {"uuid": "c71e422e-8688-3b05-a59b-6ca59170a5e9", "name": "FailGuardProbe"}
-    ]), encoding="ascii")
+    operator = {"uuid": "c71e422e-8688-3b05-a59b-6ca59170a5e9", "name": "FailGuardProbe"}
+    whitelist = [operator]
+    if mode == "fetch":
+        (work / "ops.json").write_text(json.dumps([dict(operator, level=4, bypassesPlayerLimit=False)]),
+                                      encoding="ascii")
+        guest_id = uuid.UUID(bytes=hashlib.md5(b"OfflinePlayer:FailGuardGuest", usedforsecurity=False).digest(), version=3)
+        whitelist.append({"uuid": str(guest_id), "name": "FailGuardGuest"})
+        (work / "bukkit.yml").write_text("settings:\n  connection-throttle: -1\n", encoding="ascii")
+    (work / "whitelist.json").write_text(json.dumps(whitelist), encoding="ascii")
     if forwarding_secret:
         config = work / "config"
         config.mkdir()
@@ -126,7 +135,8 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
         command.insert(1, "-Dfailguard.fixture.benchmark=true")
     command[1:1] = properties
     with server_log.open("wb") as output, subprocess.Popen(
-            command, cwd=work, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT) as paper_process:
+            command, cwd=work, stdin=subprocess.PIPE if mode == "fetch" else subprocess.DEVNULL,
+            stdout=output, stderr=subprocess.STDOUT) as paper_process:
         try:
             yield paper_process, server_log, port
         finally:
@@ -136,11 +146,14 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
 
 @contextmanager
 def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, drain, properties,
-                    work_name="velocity"):
+                    work_name="velocity", fixture=True):
     work = case / work_name
     plugins = work / "plugins"
     plugins.mkdir(parents=True)
-    for project, artifact in (("velocity", "FailGuard-Velocity"), ("testing", "FailGuard-ProxyProbe")):
+    artifacts = [("velocity", "FailGuard-Velocity")]
+    if fixture:
+        artifacts.append(("testing", "FailGuard-ProxyProbe"))
+    for project, artifact in artifacts:
         jar, = (ROOT / f"failguard-{project}" / "build" / "libs").glob(f"{artifact}-*.jar")
         shutil.copyfile(jar, plugins / jar.name)
     metrics = plugins / "bStats"
@@ -185,6 +198,30 @@ def exercise(root, java, paper, runtime, client, direction, mode="connected", sn
         if "FAILGUARD_CONNECTED_PASS" not in server_log.read_text(encoding="utf-8", errors="replace"):
             raise RuntimeError(f"Server oracle did not pass. See {server_log}")
         print(client_log.read_text(encoding="utf-8").strip(), flush=True)
+
+
+def fetch_smoke(root, java, paper, velocity, runtime, client):
+    with launch_paper(root, java, paper, runtime, "withdrawal", "fetch") as (process, log, port):
+        wait_for_start(process, log, "Diagnostics ready")
+        verify_console_fetch(process, log, "Paper backend", "failguard fetch")
+        for role in ("guest", "operator"):
+            run(["node", str(ROOT / "tools" / "connected-fetch-client.cjs"), str(client), str(port), role],
+                log.parent, 30, log.with_name(f"fetch-{role}.log"))
+        with launch_velocity(root, java, velocity, port, port, uuid.uuid4().hex, False, (),
+                             work_name="velocity-fetch", fixture=False) as (proxy, proxy_log, _):
+            verify_console_fetch(proxy, proxy_log, "Velocity proxy", "fg fetch")
+    print("Fetch smoke verified Paper chat, permissions and completion, plus both stock consoles.", flush=True)
+
+
+def verify_console_fetch(process, log, role, command):
+    wait_for_log(process, log, "Diagnostics ready", role, "Initializing diagnostics", "Online players")
+    process.stdin.write((command + "\n").encode("ascii"))
+    process.stdin.flush()
+    wait_for_log(process, log, "Replication latency", "No samples", "0 of 0 online", "Last failover")
+    output = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", log.read_text(encoding="utf-8", errors="replace"))
+    if ("+++                 FailGuard" not in output or "Unconfigured" not in output or
+            not output.index("Initializing diagnostics") < output.index("Online players") < output.index("Diagnostics ready")):
+        raise RuntimeError(f"Boot sequence or fetch console output did not match. See {log}")
 
 
 def client_command(client, port, direction, *extra):
@@ -440,6 +477,7 @@ def main():
     parser.add_argument("--accept-minecraft-eula", action="store_true", required=True)
     parser.add_argument("--paper-jar", type=Path)
     parser.add_argument("--velocity-jar", type=Path)
+    parser.add_argument("--fetch", action="store_true", help="test boot logs and the shipped diagnostics command")
     parser.add_argument("--proxy-fence", action="store_true", help="test live route revocation with stock Velocity")
     parser.add_argument("--proxy-drain", action="store_true", help="also crash during and after client-verified delivery")
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
@@ -476,18 +514,25 @@ def main():
     runtime = root / "runtime"
     runtime.mkdir()
     run([java, "-Dpaperclip.patchonly=true", "-jar", str(paper)], runtime, 180, root / "bootstrap.log")
-    build([":failguard-paper:jar", ":failguard-testing:nativeProbeJar",
-           f"-PnativePaperHome={runtime}", "--warning-mode", "fail"], root / "gradle.log")
+    paper_tasks = [":failguard-paper:jar"]
+    if not args.fetch:
+        paper_tasks += [":failguard-testing:nativeProbeJar", f"-PnativePaperHome={runtime}"]
+    build(paper_tasks + ["--warning-mode", "fail"], root / "gradle.log")
     velocity = None
-    if args.proxy_fence:
+    if args.proxy_fence or args.fetch:
         velocity = args.velocity_jar.resolve() if args.velocity_jar else root / "velocity.jar"
         if args.velocity_jar:
             verify(velocity, VELOCITY_DIGEST)
         else:
             download(VELOCITY_URL, velocity, VELOCITY_DIGEST)
-        build([":failguard-velocity:jar", ":failguard-testing:proxyProbeJar",
-               f"-PnativeVelocityJar={velocity}", "--warning-mode", "fail"], root / "proxy-gradle.log")
+        proxy_tasks = [":failguard-velocity:jar"]
+        if args.proxy_fence:
+            proxy_tasks += [":failguard-testing:proxyProbeJar", f"-PnativeVelocityJar={velocity}"]
+        build(proxy_tasks + ["--warning-mode", "fail"], root / "proxy-gradle.log")
     client = install_client(root / "client")
+    if args.fetch:
+        fetch_smoke(root, java, paper, velocity, runtime, client)
+        return
     for direction in args.direction or ("withdrawal", "deposit"):
         if args.proxy_fence:
             proxy_cases = ("proxy-fence", "proxy-drain", "proxy-prefix") if args.proxy_drain else ("proxy-fence",)
