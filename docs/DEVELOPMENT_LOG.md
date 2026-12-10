@@ -6,6 +6,7 @@
 - Added standalone streaming BLAKE3 observation for private snapshots. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked known vectors, buffer boundaries, limits and interruption. A real same-size rewrite between reads, with the original modification time restored, was rejected. Bounded worker integration and manifests remain open.
 
 - AGENT-02 added Paper 26.3 player-layout classification for `players/data`, with regression coverage for data, advancements and statistics in the same snapshot policy. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
+- AGENT-02 added bounded background hashing for HASH-02. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified asynchronous streaming, saturation, cancellation, byte limits and shutdown.
 
 ## 2026-12-09
 

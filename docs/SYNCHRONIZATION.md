@@ -26,3 +26,9 @@ On Zorin OS 18.2 with Temurin 25.0.5.1, the baseline `./gradlew --no-daemon test
 The blocking file observer uses the existing Bouncy Castle BLAKE3 dependency and a 64 KiB buffer. It requires a regular file beneath a private snapshot root, enforces the caller's file-size bound, compares two independent reads, checks file identity and metadata around the operation, and honors interruption. The caller must control directory entries and snapshot writers throughout the read. These checks detect changes and corruption under that contract. A digest represents observed content and still requires comparison with the expected deployment or recovery artifact.
 
 `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checks the empty and `abc` vectors, a file spanning three full buffers, length and size limits and interruption. A deterministic test rewrites a real open file between passes, restores its original modification time and confirms rejection at the original size. The checks use synthetic files. [Published BLAKE3 vectors](https://llvm.googlesource.com/llvm-project/+/refs/tags/llvmorg-16.0.0/llvm/unittests/Support/BLAKE3Test.cpp)
+
+## Background hash worker
+
+A dedicated worker accepts immutable snapshot-read requests without inspecting the filesystem on submission. Worker count, queued requests, file size and shutdown deadline are bounded. Saturation rejects the new request. Cancellation removes queued work immediately and interrupts active reads. Shutdown interrupts outstanding work and waits off the simulation thread. A stopped pool rejects submissions.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified a real asynchronous snapshot read and file-size rejection. A controlled worker fixture verified saturation, queue release on cancellation, interruption, shutdown and refusal of new work after shutdown. Persistent content reuse still requires verified content identity.

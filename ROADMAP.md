@@ -180,7 +180,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
-| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Streaming BLAKE3 observation verifies two reads from private snapshot inputs and rejects changed bytes. Manifests, persistent indexing and candidate lineage remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) |
+| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | A bounded cancellable worker streams and revalidates private snapshot inputs with BLAKE3. Manifests, persistent indexing and candidate lineage remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) |
 | HASH-03 | [ ] | Merkle indexes | Qualify incremental comparisons against a baseline and implement when workloads justify them. |
 
 ## Incremental synchronization and binary deltas
