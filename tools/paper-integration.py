@@ -339,23 +339,29 @@ def delayed_transport(target_port, delay_ms, response_cut=None, request_cut=None
 
 
 def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, client, direction, forwarding_secret,
-                       boundary, properties, tampered_restart, link_cut, authority_cut, database_url):
+                       boundary, properties, tampered_restart, link_cut, authority_cut, database_url,
+                       database_control=None):
     primary, primary_log, primary_port = primary_runtime
     standby, standby_log, standby_port = standby_runtime
     mode = {"proxy-fence": "hold", "proxy-stall": "hold", "proxy-process-stall": "hold",
             "proxy-link-partition": "link-hold", "proxy-database-outage": "hold", "shared-database-outage": "hold",
             "proxy-active-restart": "hold", "proxy-prefix-restart": "prefix", "proxy-drain": "drain",
             "proxy-prefix": "prefix",
-            "proxy-rollback": "proxy-held", "proxy-ambiguous": "proxy-held", "proxy-restart": "proxy-held"}[boundary]
+            "proxy-rollback": "proxy-held", "proxy-ambiguous": "proxy-held",
+            "proxy-ambiguous-database": "proxy-held", "proxy-rollback-database": "proxy-held",
+            "proxy-restart": "proxy-held", "proxy-repeat-restart": "proxy-held"}[boundary]
     live_revocation = boundary == "proxy-fence"
     simulation_stall = boundary == "proxy-stall"
     process_stall = boundary == "proxy-process-stall"
     active_restart = boundary in ("proxy-active-restart", "proxy-prefix-restart")
     shared_database_outage = boundary == "shared-database-outage"
+    rollback_database_crash = boundary == "proxy-rollback-database"
+    database_decision_crash = boundary == "proxy-ambiguous-database" or rollback_database_crash
     live_primary = (live_revocation or simulation_stall or process_stall or active_restart
                     or link_cut is not None or authority_cut is not None)
-    rollback = boundary == "proxy-rollback"
-    restart_recovery = boundary == "proxy-restart"
+    rollback = boundary == "proxy-rollback" or rollback_database_crash
+    repeated_restart = boundary == "proxy-repeat-restart"
+    restart_recovery = boundary == "proxy-restart" or repeated_restart
     before_release = mode == "proxy-held"
 
     def replacement(work_name):
@@ -373,18 +379,32 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 client_command(client, port, direction, mode, item),
                 stdout=output, stderr=subprocess.STDOUT) as primary_client:
             try:
+                if rollback_database_crash:
+                    wait_for_start(primary, primary_log, "M6_BASELINE_COMMITTED")
+                    wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
+                    (case / "begin-open-sql-trial").touch(exist_ok=False)
                 wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered")
+                wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=consumed held=true")
                 if before_release:
                     if rollback:
                         wait_for_start(primary, primary_log, "M6_BASELINE_COMMITTED")
                     marker = {
                         "proxy-rollback": "M6_RECEIPT_VERIFIED", "proxy-ambiguous": "M6_SQL_REPLY_HELD",
-                        "proxy-restart": "M6_COMMITTED",
+                        "proxy-ambiguous-database": "M6_SQL_REPLY_HELD",
+                        "proxy-rollback-database": "M6_SQL_TRANSACTION_OPEN",
+                        "proxy-restart": "M6_COMMITTED", "proxy-repeat-restart": "M6_COMMITTED",
                     }[boundary]
                     wait_for_start(primary, primary_log, marker)
                     if primary_client.poll() is not None:
                         raise RuntimeError(f"Client disconnected while the transaction's effects were held. See {client_log}")
                     (case / "kill-held-primary").touch(exist_ok=False)
+                    if database_decision_crash:
+                        wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
+                        stalled = time.monotonic()
+                        stop_fixture_database(database_control)
+                        verify_closed_during_database_loss(case, None, proxy, proxy_log, port,
+                                                           primary_runtime, standby_runtime, primary_client,
+                                                           client, direction, True, database_control)
                 else:
                     wait_for_start(primary, primary_log, "M6_COMMITTED")
                     wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
@@ -417,17 +437,25 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     killed = time.monotonic()
                     primary.kill()
                     primary.wait(timeout=15)
-                    wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_TRANSPORT_LOST")
+                    if database_decision_crash:
+                        if any(marker in primary_log.read_text(encoding="utf-8", errors="replace")
+                               for marker in ("M6_COMMITTED", "M6_RELEASE_AUTHORIZED")):
+                            raise RuntimeError(f"The primary resolved its commit before process death. See {primary_log}")
+                    else:
+                        wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_TRANSPORT_LOST")
                 else:
                     wait_for_start(primary, primary_log, "M6_PRIMARY_HELD_AFTER_AUTHORIZATION")
                     if primary_client.poll() is not None:
                         raise RuntimeError(f"Client disconnected before an already authorized drain was held. See {client_log}")
                     if authority_cut is not None:
                         stalled = time.monotonic()
-                        authority_cut.touch(exist_ok=False)
+                        if database_control is None:
+                            authority_cut.touch(exist_ok=False)
+                        else:
+                            stop_fixture_database(database_control)
                         verify_closed_during_database_loss(case, authority_cut, proxy, proxy_log, port,
                                                            primary_runtime, standby_runtime, primary_client,
-                                                           client, direction, shared_database_outage)
+                                                           client, direction, shared_database_outage, database_control)
                     elif link_cut is not None:
                         wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_HEARTBEAT_VERIFIED", "M6_PROXY_CLIENT_HEARTBEAT_REJECTED")
                         stalled = time.monotonic()
@@ -438,6 +466,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                             raise RuntimeError(f"Expected a one-way cut while both sockets were open. See {proxy_log}")
                     elif simulation_stall or process_stall:
                         if process_stall:
+                            wait_for_start(primary, primary_log, "M6_PRIMARY_OWNERSHIP_ROW_HELD")
                             paused.enter_context(suspend_fixture(primary))
                             signal = "M6_PROXY_PRIMARY_PROCESS_STALLED"
                         else:
@@ -458,7 +487,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     primary_client.wait(timeout=10)
         revoked = time.monotonic()
         if restart_recovery:
-            verify_restart_after_staging(proxy, replacement, standby_runtime, client, direction, item, tampered_restart)
+            verify_restart_after_staging(proxy, replacement, primary_log, standby_runtime, client, direction, item,
+                                         tampered_restart, repeated_restart)
             return
         if live_revocation:
             run(client_command(client, primary_port, direction, "denied-direct"),
@@ -469,6 +499,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             wait_for_log(proxy, proxy_log, "M6_PROXY_READINESS_DENIED")
             (case / "resume-readiness").touch(exist_ok=False)
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+        verify_recovered_source_tick(primary_log, standby_log, baseline=rollback)
         if live_primary:
             (case / "retry-stale-drain").touch(exist_ok=False)
             paused.close()
@@ -477,6 +508,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 wait_for_log(primary, primary_log, "currentEpoch=2 closedLocalBackend=true")
         if simulation_stall:
             wait_for_start(primary, primary_log, "M6_PRIMARY_SIMULATION_RESUMED")
+        if process_stall:
+            wait_for_start(primary, primary_log, "M6_IDLE_OWNERSHIP_SESSION_EXPIRED")
         wait_for_log(proxy, proxy_log, "M6_PROXY_STANDBY_ROUTE")
         recovery_mode = "recover-baseline" if rollback else "recover"
         run(client_command(client, port, direction, recovery_mode, item), case, 35, case / "standby-client.log")
@@ -487,9 +520,14 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         if link_cut is not None:
             phase = f"cutting the {'Paper-to-proxy' if direction == 'withdrawal' else 'proxy-to-Paper'} lane"
             started = stalled
+        elif database_decision_crash:
+            phase = ("abrupt MariaDB termination with the SQL transaction open" if rollback_database_crash else
+                     "abrupt MariaDB termination with the commit reply held")
+            started = stalled
         elif authority_cut is not None:
-            phase = ("cutting the database path to all participants" if shared_database_outage
-                     else "cutting the proxy's database connection")
+            phase = ("abrupt MariaDB termination" if database_control is not None else
+                     "cutting the database path to all participants" if shared_database_outage else
+                     "cutting the proxy's database connection")
             started = stalled
         elif simulation_stall or process_stall:
             phase = "suspending the primary JVM" if process_stall else "observed simulation stall"
@@ -514,12 +552,28 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 raise RuntimeError("Both backends must stay alive throughout the proxy restart")
 
 
+def stop_fixture_database(control):
+    control.mkdir()
+    request_database_action(control, "crash", "stopped")
+
+
+def request_database_action(control, action, acknowledgement):
+    (control / action).touch(exist_ok=False)
+    deadline = time.monotonic() + 30
+    while not (control / acknowledgement).is_file():
+        if (control.parent / "failed").is_file():
+            raise RuntimeError(f"Database fixture failed during {action}. See {control}")
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Database fixture did not acknowledge {action}. See {control}")
+        time.sleep(0.1)
+
+
 def verify_closed_during_database_loss(case, cut, proxy, proxy_log, port, primary_runtime, standby_runtime,
-                                       primary_client, client, direction, shared_database_outage):
+                                       primary_client, client, direction, shared_database_outage, database_control):
     primary, primary_log, _ = primary_runtime
     standby, standby_log, _ = standby_runtime
     wait_for_log(proxy, proxy_log, "M6_PROXY_DATABASE_AUTHORITY_UNAVAILABLE")
-    if not cut.with_suffix(".observed").exists() or primary_client.wait(timeout=10) != 0:
+    if (database_control is None and not cut.with_suffix(".observed").exists()) or primary_client.wait(timeout=10) != 0:
         raise RuntimeError(f"Expected database isolation and frontend closure with held effects. See {proxy_log}")
     run(client_command(client, port, direction, "denied-readiness"), case, 10, case / "database-outage-client.log")
     wait_for_log(proxy, proxy_log, "M6_PROXY_READINESS_DENIED")
@@ -533,7 +587,10 @@ def verify_closed_during_database_loss(case, cut, proxy, proxy_log, port, primar
     if ("M6_PROXY_ROUTE_REVOKED" in proxy_log.read_text(encoding="utf-8", errors="replace")
             or "M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace")):
         raise RuntimeError(f"A route was promoted without confirmed database authority. See {proxy_log}")
-    cut.unlink()
+    if database_control is None:
+        cut.unlink()
+    else:
+        request_database_action(database_control, "restart", "ready")
     if shared_database_outage:
         wait_for_log(standby, standby_log, "M6_STANDBY_DATABASE_RESTORED")
 
@@ -561,6 +618,7 @@ def verify_active_proxy_restart(original, replacement, primary_runtime, standby_
         wait_for_log(proxy, log, "M6_PROXY_SUCCESSOR_ROUTE_CLOSED")
         wait_for_start(standby, standby_log, "M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED")
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+        verify_recovered_source_tick(primary_log, standby_log)
         (case / "retry-stale-drain").touch(exist_ok=False)
         wait_for_start(primary, primary_log, "M6_REVOKED_DRAIN_REJECTED oldEpoch=1 currentEpoch=2")
         wait_for_log(proxy, log, "M6_PROXY_STANDBY_ROUTE")
@@ -572,7 +630,8 @@ def verify_active_proxy_restart(original, replacement, primary_runtime, standby_
     print(f"{direction} read-only recovery verified {elapsed:.2f}s after the serving proxy died", flush=True)
 
 
-def verify_restart_after_staging(original, replacement, standby_runtime, client, direction, item, tampered):
+def verify_restart_after_staging(original, replacement, primary_log, standby_runtime, client, direction, item,
+                                 tampered, repeated):
     standby, standby_log, _ = standby_runtime
     case = item.parent
     wait_for_start(standby, standby_log, "M6_RESTART_RECOVERY_STAGED")
@@ -585,11 +644,22 @@ def verify_restart_after_staging(original, replacement, standby_runtime, client,
     original.kill()
     original.wait(timeout=15)
     restarted = time.monotonic()
-    with replacement("velocity-restart") as (proxy, log, port):
-        wait_for_log(proxy, log, "M6_PROXY_BOOT_SUCCESSOR")
+    with ExitStack() as restarts:
+        proxy, log, port = restarts.enter_context(replacement("velocity-restart"))
+        wait_for_log(proxy, log, "M6_PROXY_BOOT_SUCCESSOR generation=2")
         wait_for_start(standby, standby_log, "M6_STANDBY_PROXY_BOOT_VERIFIED")
         run(client_command(client, port, direction, "denied-readiness"), case, 10, case / "proxy-restart-unready-client.log")
         wait_for_log(proxy, log, "M6_PROXY_READINESS_DENIED")
+        if repeated:
+            proxy.kill()
+            proxy.wait(timeout=15)
+            proxy, log, port = restarts.enter_context(replacement("velocity-restart-again"))
+            wait_for_log(proxy, log, "M6_PROXY_BOOT_SUCCESSOR generation=3")
+            run(client_command(client, port, direction, "denied-readiness"),
+                case, 10, case / "proxy-second-restart-unready-client.log")
+            wait_for_log(proxy, log, "M6_PROXY_READINESS_DENIED")
+            if "M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace"):
+                raise RuntimeError(f"The standby admitted gameplay before verifying the latest boot. See {standby_log}")
         if tampered:
             tamper_staged_player(standby_log.parent, direction)
         (case / "verify-restart-readiness").touch(exist_ok=False)
@@ -603,13 +673,17 @@ def verify_restart_after_staging(original, replacement, standby_runtime, client,
                 raise RuntimeError(f"Staged corruption opened a recovery route. See {standby_log}")
             print(f"{direction} restart: staged corruption refused before client admission", flush=True)
             return
+        if repeated:
+            wait_for_start(standby, standby_log, "M6_STANDBY_LATEST_BOOT_VERIFIED")
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+        verify_recovered_source_tick(primary_log, standby_log)
         wait_for_log(proxy, log, "M6_PROXY_STANDBY_ROUTE")
         run(client_command(client, port, direction, "recover", item), case, 35, case / "standby-client.log")
         wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
         wait_for_log(standby, standby_log, "M6_CLIENT_CLICK_REJECTED scope=closed")
         elapsed = time.monotonic() - restarted
-    print(f"{direction} read-only recovery verified {elapsed:.2f}s after the old proxy died", flush=True)
+    interruption = "the first of two proxy deaths" if repeated else "the old proxy died"
+    print(f"{direction} read-only recovery verified {elapsed:.2f}s after {interruption}", flush=True)
 
 
 def tamper_staged_player(standby, direction):
@@ -633,9 +707,27 @@ def read_time_marker(log, marker):
     return int(match.group(1))
 
 
+def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False):
+    source = primary_log.read_text(encoding="utf-8", errors="replace")
+    restored = standby_log.read_text(encoding="utf-8", errors="replace")
+    expected_kind = "baseline" if baseline else "transfer"
+    expected = re.findall(rf"M6_CAPTURE_PROVENANCE kind={expected_kind} paperTick=(-?\d+)", source)
+    if baseline:
+        speculative = re.findall(r"M6_CAPTURE_PROVENANCE kind=transfer paperTick=(-?\d+)", source)
+        if len(speculative) != 1 or speculative == expected:
+            raise RuntimeError(f"Expected a distinct uncommitted capture. See {primary_log}")
+    observed = re.findall(r"M6_RECOVERY_PROVENANCE paperTick=(-?\d+) sequence=(\d+) epoch=(\d+)", restored)
+    if len(expected) != 1 or observed != [(expected[0], "1", "1")]:
+        raise RuntimeError(f"Recovered checkpoint did not carry the original Paper tick. See {primary_log} and {standby_log}")
+
+
 def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None,
-                     tampered_restart=False):
+                     tampered_restart=False, database_control_root=None):
     label = f"{boundary}-tampered" if tampered_restart else boundary
+    if database_control_root is not None and boundary == "shared-database-outage":
+        label = f"{boundary}-process-crash"
+    database_control = (database_control_root / f"request-{uuid.uuid4()}"
+                        if database_control_root is not None else None)
     case = root / f"distributed-{direction}-{label}"
     case.mkdir()
     fixture_keys(java, case, proxy=velocity is not None)
@@ -663,6 +755,8 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "proxy-prefix": "M6_COMMITTED",
         "proxy-rollback": "M6_RECEIPT_VERIFIED",
         "proxy-ambiguous": "M6_SQL_REPLY_HELD",
+        "proxy-ambiguous-database": "M6_SQL_REPLY_HELD",
+        "proxy-rollback-database": "M6_SQL_TRANSACTION_OPEN",
         "proxy-stall": "M6_COMMITTED",
         "proxy-process-stall": "M6_COMMITTED",
         "proxy-link-partition": "M6_COMMITTED",
@@ -671,6 +765,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "proxy-active-restart": "M6_COMMITTED",
         "proxy-prefix-restart": "M6_COMMITTED",
         "proxy-restart": "M6_COMMITTED",
+        "proxy-repeat-restart": "M6_COMMITTED",
     }[boundary]
     response_cut = case / "receipt-lane-cut" if boundary == "receipt-return-partition" else None
     link_cut = case / "proxy-backend-cut" if boundary == "proxy-link-partition" else None
@@ -681,23 +776,24 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
             transport_port, delay_ms, response_cut) as primary_transport, launch_paper(
             case, java, paper, runtime, direction, "distributed-standby",
             forwarding_secret=forwarding_secret, quiet_terrain=quiet_terrain,
-            database_url=fixture_database_path(database_routes, shared_cut),
+            database_url=fixture_database_path(database_routes, shared_cut if database_control is None else None),
             properties=properties + (f"-Dfailguard.fixture.transportPort={transport_port}",)) as (
             standby, standby_log, standby_port):
         wait_for_start(standby, standby_log, "M6_STANDBY_READY")
         with launch_paper(case, java, paper, runtime, direction, "distributed-primary",
                           forwarding_secret=forwarding_secret, quiet_terrain=quiet_terrain,
-                          database_url=fixture_database_path(database_routes, shared_cut),
+                          database_url=fixture_database_path(database_routes, shared_cut if database_control is None else None),
                           properties=properties + (f"-Dfailguard.fixture.transportPort={primary_transport}",)) as (
                 primary, primary_log, primary_port):
             wait_for_start(primary, primary_log, "M6_PRIMARY_READY")
             if velocity:
                 with delayed_transport(primary_port, 0, link_cut if direction == "withdrawal" else None,
                                        link_cut if direction == "deposit" else None) as routed_port:
-                    database_url = fixture_database_path(database_routes, authority_cut)
+                    database_url = fixture_database_path(database_routes, authority_cut if database_control is None else None)
                     verify_proxy_fence(case, java, velocity, (primary, primary_log, routed_port),
                                        (standby, standby_log, standby_port), client, direction, forwarding_secret,
-                                       boundary, properties, tampered_restart, link_cut, authority_cut, database_url)
+                                       boundary, properties, tampered_restart, link_cut, authority_cut, database_url,
+                                       database_control)
                 return
             item = case / "wire-item.dat"
             client_log = case / "primary-client.log"
@@ -706,6 +802,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                     stdout=output, stderr=subprocess.STDOUT) as primary_client:
                 try:
                     wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered")
+                    wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=consumed held=true")
                     if boundary in ("before-durability", "interrupted-prepare", "before-receipt", "receipt-return-partition"):
                         wait_for_start(standby, standby_log, marker)
                     else:
@@ -738,6 +835,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                 case, 35, case / "standby-client.log")
         else:
             wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+            verify_recovered_source_tick(primary_log, standby_log, baseline=boundary == "baseline-rollback")
             mode = "recover-baseline" if boundary == "baseline-rollback" else "recover"
             run(client_command(client, standby_port, direction, mode, item),
                 case, 35, case / "standby-client.log")
@@ -761,7 +859,14 @@ def main():
     parser.add_argument("--proxy-link-partition", action="store_true", help="run recovery after one-way backend link loss")
     parser.add_argument("--proxy-database-outage", action="store_true", help="run recovery after proxy database loss")
     parser.add_argument("--shared-database-outage", action="store_true", help="run recovery after all participants lose MariaDB")
+    parser.add_argument("--database-crash-control", type=Path,
+                        help="use a disposable database supervisor instead of dropping the shared network paths")
+    parser.add_argument("--ambiguous-database-crash", action="store_true",
+                        help="restart disposable MariaDB while the primary has no SQL commit reply")
+    parser.add_argument("--rollback-database-crash", action="store_true",
+                        help="restart disposable MariaDB with an open, uncommitted gameplay transaction")
     parser.add_argument("--proxy-restart", action="store_true", help="run recovery across a proxy JVM restart")
+    parser.add_argument("--proxy-repeat-restart", action="store_true", help="kill two proxies during staged recovery")
     parser.add_argument("--proxy-active-restart", action="store_true", help="kill the proxy while its primary is serving")
     parser.add_argument("--proxy-prefix-restart", action="store_true", help="kill the proxy after that client sees one committed effect")
     parser.add_argument("--proxy-restart-tampered", action="store_true",
@@ -777,6 +882,13 @@ def main():
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")
     args = parser.parse_args()
+    if args.database_crash_control is not None:
+        args.database_crash_control = args.database_crash_control.resolve()
+        if not (args.shared_database_outage or args.ambiguous_database_crash or args.rollback_database_crash) or (
+                not args.database_crash_control.is_dir()):
+            parser.error("--database-crash-control requires a database crash case and an active fixture supervisor")
+    if (args.ambiguous_database_crash or args.rollback_database_crash) and args.database_crash_control is None:
+        parser.error("Database decision crash cases require --database-crash-control")
     if args.proxy_fence and (not args.distributed or args.boundary):
         parser.error("--proxy-fence requires --distributed and selects its own case")
     if args.proxy_drain and not args.proxy_fence:
@@ -785,10 +897,12 @@ def main():
         parser.error("--proxy-decisions requires --proxy-fence and selects its own case")
     if (args.proxy_stall or args.proxy_process_stall) and (not args.proxy_fence or args.proxy_drain):
         parser.error("Proxy stall fixtures require --proxy-fence and select their own cases")
-    if (args.proxy_link_partition or args.proxy_database_outage or args.shared_database_outage) and (
+    if (args.proxy_link_partition or args.proxy_database_outage or args.shared_database_outage
+            or args.ambiguous_database_crash or args.rollback_database_crash) and (
             not args.proxy_fence or args.proxy_drain):
         parser.error("Proxy loss fixtures require --proxy-fence and select their own cases")
-    if (args.proxy_restart or args.proxy_restart_tampered or args.proxy_active_restart or args.proxy_prefix_restart) and (
+    if (args.proxy_restart or args.proxy_repeat_restart or args.proxy_restart_tampered
+            or args.proxy_active_restart or args.proxy_prefix_restart) and (
             not args.proxy_fence or args.proxy_drain):
         parser.error("Proxy restart fixtures require --proxy-fence and select their own cases")
     if not 0 <= args.transport_delay_ms <= 200:
@@ -845,8 +959,14 @@ def main():
                 recovery_cases += ("proxy-database-outage",)
             if args.shared_database_outage:
                 recovery_cases += ("shared-database-outage",)
+            if args.ambiguous_database_crash:
+                recovery_cases += ("proxy-ambiguous-database",)
+            if args.rollback_database_crash:
+                recovery_cases += ("proxy-rollback-database",)
             if args.proxy_restart:
                 recovery_cases += ("proxy-restart",)
+            if args.proxy_repeat_restart:
+                recovery_cases += ("proxy-repeat-restart",)
             if args.proxy_active_restart:
                 recovery_cases += ("proxy-active-restart",)
             if args.proxy_prefix_restart:
@@ -855,7 +975,10 @@ def main():
             proxy_cases = recovery_cases or (() if args.proxy_restart_tampered else drain_cases)
             for boundary in proxy_cases:
                 distributed_case(root, java, paper, runtime, client, direction, boundary, args.transport_delay_ms,
-                                 velocity=velocity)
+                                 velocity=velocity, database_control_root=(
+                                     args.database_crash_control if boundary in ("shared-database-outage",
+                                                                                 "proxy-ambiguous-database",
+                                                                                 "proxy-rollback-database") else None))
             if args.proxy_restart_tampered:
                 distributed_case(root, java, paper, runtime, client, direction, "proxy-restart",
                                  args.transport_delay_ms, velocity=velocity, tampered_restart=True)
