@@ -12,12 +12,18 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ContentReadPinTest {
     @TempDir Path temp;
     private static final String RETAINED = "a".repeat(64);
+
+    @BeforeEach
+    void usePhysicalFixtureDirectory() throws IOException {
+        temp = temp.toRealPath();
+    }
 
     @Test
     void closingOnePinInvalidatesItsChildrenBeforeCatalogCustodyCanEnd() throws IOException {

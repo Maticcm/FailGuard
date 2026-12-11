@@ -16,6 +16,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added the existing catalog and committed-generation pin tests to the native offline matrix. The 15 targeted cases passed locally on Linux before submission. [Catalog verification](CONTENT_CATALOG.md#committed-recovery-generation-pins)
+
 - AGENT-02 bound local recovery reads to the exact committed head and deployment manifest digest. `./gradlew --no-daemon clean test --warning-mode fail` passed 112 tests with four platform and opt-in skips. The crash fixture reopened the retained generation after a forced stop and verified its payload. [Recovery pin evidence](CONTENT_CATALOG.md#committed-recovery-generation-pins)
 
 - AGENT-02 qualified FILES-01 after manifest integration. Native Windows and Linux each passed nine manifest tests and three file-policy checks. The synchronized same-ID publishers passed on both hosts. [Hosted evidence](https://github.com/Maticcm/FailGuard/actions/runs/48772250830)

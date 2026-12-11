@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,6 +28,11 @@ class ContentCatalogTest {
             "3".repeat(64));
 
     @TempDir Path temp;
+
+    @BeforeEach
+    void usePhysicalFixtureDirectory() throws IOException {
+        temp = temp.toRealPath();
+    }
 
     @Test
     void rejectedSameJvmOpenPreservesCustodyAgainstAnIndependentProcess() throws Exception {

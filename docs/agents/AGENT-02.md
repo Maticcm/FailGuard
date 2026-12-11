@@ -6,7 +6,9 @@ The 15 prepared pull requests are merged through foundation `e241864`. FILES-01 
 
 `agent02/storage/committed-generation-pins` starts from `e241864`. The catalog can retain and pin the agreed `CommittedHead` with the exact deployment manifest digest. The Linux JDK 25 clean test run passed 112 tests with four fixture skips. Abrupt termination covered publication of the typed retained reference. The key framing is local to the catalog. See the [coordination note](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7619318499).
 
-Next, coordinate the exact recovery member coverage and staging receipt binding with AGENT-01. The typed read handle stays bounded, reference retirement requires an explicit authority decision and live activation remains in the serving workstream. In parallel, qualify missing-byte-only retries on the native pipeline workflow.
+Next, coordinate the exact recovery member coverage and staging receipt binding with AGENT-01. The typed read handle stays bounded, reference retirement requires an explicit authority decision and live activation remains in the serving workstream. Native follow-up [#29](https://github.com/Maticcm/FailGuard/pull/29) passed all five pipeline cases on Linux and Windows in [run 48776522857](https://github.com/Maticcm/FailGuard/actions/runs/48776522857). [#30](https://github.com/Maticcm/FailGuard/pull/30) limits background reservation admission so required storage work keeps configured slots.
+
+A detached checkout at `e241864` overlaid `git diff e241864 <revision> -- failguard-storage/src` from `f7d1822`, `431b7c8` and `f6bac3d` in that order. `./gradlew --no-daemon clean build --warning-mode fail` passed 117 tests and skipped the Windows-only junction test. The Linux build used both private 2 MiB mounts and the stopped stock Paper fixture. The three follow-up PRs remain open for lead review.
 
 ## Earlier verification
 
