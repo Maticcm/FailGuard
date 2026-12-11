@@ -120,6 +120,49 @@ class RecoveryHeadroomTest {
     }
 
     @Test
+    void concurrentBackgroundReservationsLeaveARequiredSlotAvailable() throws Exception {
+        var headroom = new RecoveryHeadroom(new RecoveryHeadroom.Limits(10, 30, 2, 1),
+                () -> new RecoveryHeadroom.Space(100, 100));
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(() -> { start.await(); return headroom.reserve(BACKGROUND, 1); });
+            var b = pool.submit(() -> { start.await(); return headroom.reserve(BACKGROUND, 1); });
+            start.countDown();
+            var first = a.get(5, TimeUnit.SECONDS);
+            var second = b.get(5, TimeUnit.SECONDS);
+            assertNotEquals(first.isPresent(), second.isPresent());
+            try (var optional = first.orElseGet(second::orElseThrow);
+                 var required = headroom.reserve(REQUIRED, 30).orElseThrow()) {
+                assertEquals(2, headroom.snapshot().reservations());
+                assertEquals(1, optional.bytes());
+                assertEquals(30, required.bytes());
+                assertEquals(Optional.empty(), headroom.reserve(REQUIRED, 1));
+                optional.close();
+                optional.close();
+                try (var optionalRetry = headroom.reserve(BACKGROUND, 1).orElseThrow()) {
+                    assertEquals(2, headroom.snapshot().reservations());
+                }
+            }
+        }
+        try (var first = headroom.reserve(REQUIRED, 30).orElseThrow();
+             var second = headroom.reserve(REQUIRED, 30).orElseThrow()) {
+            assertEquals(2, headroom.snapshot().reservations());
+        }
+    }
+
+    @Test
+    void anEntirelyReservedSlotLimitRefusesOptionalWorkWithoutTakingTheRecoverySlot() throws IOException {
+        var headroom = new RecoveryHeadroom(new RecoveryHeadroom.Limits(0, 0, 1, 1),
+                () -> new RecoveryHeadroom.Space(100, 100));
+        assertEquals(Optional.empty(), headroom.reserve(BACKGROUND, 1));
+        try (var required = headroom.reserve(REQUIRED, 100).orElseThrow()) {
+            assertEquals(100, required.bytes());
+        }
+        assertThrows(IllegalArgumentException.class, () -> new RecoveryHeadroom.Limits(0, 0, 1, 2));
+        assertThrows(IllegalArgumentException.class, () -> new RecoveryHeadroom.Limits(0, 0, 1, -1));
+    }
+
+    @Test
     void obtainsActualFilesystemSpaceAndFailsClosedWhenSpaceCannotBeObserved() throws IOException {
         var real = new RecoveryHeadroom(temp.toRealPath(), new RecoveryHeadroom.Limits(0, 0, 1));
         assertTrue(real.snapshot().filesystem().totalBytes() > 0);

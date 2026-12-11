@@ -11,10 +11,15 @@ import java.util.Optional;
 public final class RecoveryHeadroom {
     public enum Work { BACKGROUND, REQUIRED }
 
-    public record Limits(long safetyFloor, long recoveryReserve, int maxReservations) {
+    public record Limits(long safetyFloor, long recoveryReserve, int maxReservations, int requiredReservations) {
+        public Limits(long safetyFloor, long recoveryReserve, int maxReservations) {
+            this(safetyFloor, recoveryReserve, maxReservations, 0);
+        }
+
         public Limits {
             if (safetyFloor < 0 || recoveryReserve < 0 || recoveryReserve > Long.MAX_VALUE - safetyFloor
-                    || maxReservations < 1 || maxReservations > 16_384) {
+                    || maxReservations < 1 || maxReservations > 16_384
+                    || requiredReservations < 0 || requiredReservations > maxReservations) {
                 throw new IllegalArgumentException("Invalid storage reservation limits");
             }
         }
@@ -72,6 +77,9 @@ public final class RecoveryHeadroom {
                 }
                 open = false;
                 active--;
+                if (work == Work.BACKGROUND) {
+                    backgroundActive--;
+                }
                 release(bytes - allocated);
             }
         }
@@ -88,6 +96,7 @@ public final class RecoveryHeadroom {
     private final Limits limits;
     private final Probe probe;
     private int active;
+    private int backgroundActive;
     private long background;
     private long required;
 
@@ -106,7 +115,8 @@ public final class RecoveryHeadroom {
         if (bytes < 1) {
             throw new IllegalArgumentException("A storage reservation must be positive");
         }
-        if (active == limits.maxReservations()) {
+        if (active == limits.maxReservations() || (work == Work.BACKGROUND
+                && backgroundActive == limits.maxReservations() - limits.requiredReservations())) {
             return Optional.empty();
         }
         var snapshot = snapshot();
@@ -115,6 +125,7 @@ public final class RecoveryHeadroom {
             return Optional.empty();
         }
         if (work == Work.BACKGROUND) {
+            backgroundActive++;
             background += bytes;
         } else {
             required += bytes;
