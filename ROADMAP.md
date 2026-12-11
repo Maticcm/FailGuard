@@ -84,7 +84,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | NATIVE-01 | 🧪 | Bounded chest transfer after-images | Both directions recover the correct slots, item components and progression across two stock Paper processes. A connected client verifies the read-only result. Broader state coverage and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| NATIVE-02 | 🧪 | Authoritative packet tracing and gating | The fixture arms the shipped Paper output fence before dispatch and verifies signed release. Independent clients require the matching release witness before inventory, advancement and recipe effects on the same connection. Other gameplay and multi-client effect boundaries remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NATIVE-02 | 🧪 | Authoritative packet tracing and gating | The shipped Paper gate rejects seven quick-move mismatches and arms the output fence before forwarding the offered click. Independent clients require the matching release witness before inventory, advancement and recipe effects on the same connection. Other gameplay and multi-client effect boundaries remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-03 | 🧪 | Native advancement and recipe state closure | The pinned fixture restores the captured persistent advancement and recipe subtrees on another Paper JVM and observes the client projection. Arbitrary plugin and datapack rewards remain unqualified. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-04 | [ ] | Restore-before-simulation activation | Build a safe restore barrier for candidate state, native schedulers, transient state and outbound serialization. |
 
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. The whole-JVM stall test holds the SQL ownership row and causes an actual standby closure query timeout. Admission stays closed until a retry reads the durable signed closure and standby readiness is verified. Production timeout qualification and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. The hosted whole-JVM stall test induced a standby closure query timeout while the primary held the ownership row. Admission stayed closed until the retry read durable signed closure and standby readiness was verified. Production timeout qualification and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) · [Hosted recovery job](https://github.com/Maticcm/FailGuard/actions/runs/48842917173/job/150187634292) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

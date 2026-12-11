@@ -248,7 +248,18 @@ function sendClick () {
     changedSlots: [], cursorItem: undefined
   }
   if (probingRoute) client.write('custom_payload', { channel: heartbeatChannel, data: Buffer.alloc(16) })
-  if (primaryFixture) client.write('window_click', { ...action, stateId: (action.stateId + 1) % 32768 })
+  if (primaryFixture) {
+    const invalid = [
+      { stateId: (action.stateId + 1) % 32768 },
+      { windowId: windowId + 1 },
+      { slot: (input + 1) % items.length },
+      { mouseButton: 1 },
+      { mode: 0 },
+      { changedSlots: [{ location: input, item: undefined }] },
+      { cursorItem: { itemId: sourceItem.itemId, itemCount: 1, components: [], removeComponents: [] } }
+    ]
+    for (const fields of invalid) client.write('window_click', { ...action, ...fields })
+  }
   client.write('window_click', action)
   if (primaryFixture) client.write('window_click', action)
 }

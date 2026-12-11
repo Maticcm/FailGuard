@@ -12,6 +12,7 @@ import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.paper.EncodedOutputHold;
 import com.maticcm.failguard.paper.FailGuardPaper;
+import com.maticcm.failguard.paper.ProtectedTransferInput;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
@@ -68,6 +69,7 @@ import net.minecraft.network.PacketEncoder;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.DiscardedPayload;
 import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.block.Block;
@@ -259,13 +261,14 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         ServerPlayer player = ((CraftPlayer) event.getPlayer()).getHandle();
         try {
             Channel channel = player.connection.connection.channel;
+            var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
+            Objects.requireNonNull(installed);
             FixtureOutputControls outputControls = null;
             if (!standby) {
                 if (!(channel.pipeline().get(EncodedOutputHold.ENCODER) instanceof PacketEncoder<?> encoder)) {
                     throw new IllegalStateException("Pinned Paper packet encoder is unavailable");
                 }
-                var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
-                gate = Objects.requireNonNull(installed).protectedOutputHold(channel, encoder);
+                gate = installed.protectedOutputHold(channel, encoder);
                 if (gate.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
                     throw new IllegalStateException("Output hold was not loaded from the Paper plugin");
                 }
@@ -278,8 +281,10 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-route-heartbeat",
                         new RouteHeartbeatResponder(Objects.requireNonNull(outputControls)));
             }
-            channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-input",
-                    new LiveTransferInput(plugin.getLogger(), gate, serialTransfers));
+            var input = installed.installProtectedTransferInput(channel, standby ? null : gate);
+            if (input.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                throw new IllegalStateException("Input gate was not loaded from the Paper plugin");
+            }
             if (!standby) {
                 var block = (CraftBlock) event.getPlayer().getLocation().add(1, 0, 0).getBlock();
                 block.setType(Material.CHEST, false);
@@ -337,13 +342,22 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
 
     private void signalInputReady(ServerPlayer player) {
         Channel channel = player.connection.connection.channel;
-        var input = Objects.requireNonNull(channel.pipeline().get(LiveTransferInput.class));
+        var input = Objects.requireNonNull(channel.pipeline().get(ProtectedTransferInput.class));
         int menu = player.containerMenu.containerId;
         int state = player.containerMenu.getStateId();
         int slot = transferSlot(player);
         offeredSlot = slot;
-        channel.eventLoop().execute(() -> input.offerClick(menu, state, slot));
-        player.sendSystemMessage(net.minecraft.network.chat.Component.literal("FAILGUARD_INPUT_READY"));
+        var ready = new ClientboundSystemChatPacket(
+                net.minecraft.network.chat.Component.literal("FAILGUARD_INPUT_READY"), false);
+        channel.eventLoop().execute(() -> {
+            try {
+                input.offerClick(menu, state, slot);
+                channel.writeAndFlush(ready);
+            } catch (RuntimeException failure) {
+                channel.close();
+                fail(failure);
+            }
+        });
     }
 
     private boolean transferDeposits() {

@@ -33,7 +33,7 @@ The standby journal withholds its signed receipt on Linux ENOSPC. Reopen repairs
 
 M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for signed route closure, staged recovery, client evidence and the open fault envelope.
 
-The installed Paper JAR supplies the bounded encoded output fence and the fenced commit service. The second serial transfer loses its SQL reply after MariaDB commits and requires a fresh readback before release. Connected clients verify release and effects on the same packet stream. Runtime admission, native capture, proxy authorization and recovery still require qualification through shipped entry points. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
+The installed Paper JAR supplies quick-move admission, the bounded encoded output fence and the fenced commit service. The connected fixture verifies the admission tuple against seven independently varied wire inputs and rejects a duplicate with output held. The second serial transfer loses its SQL reply after MariaDB commits and requires a fresh readback before release. Connected clients verify release and effects on the same packet stream. General admission, native capture, proxy authorization and recovery still require qualification through shipped entry points. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 
 The stock play-to-configuration terminal packet changes the encoder during a held operation. The connected fixture closes the socket with the transition and held effects withheld, then independently verifies committed recovery in both transfer directions. [Fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 

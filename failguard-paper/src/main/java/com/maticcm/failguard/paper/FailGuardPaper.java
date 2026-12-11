@@ -15,6 +15,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 public final class FailGuardPaper extends JavaPlugin {
     private long startedNanos;
+    private PaperTransferPackets transferPackets;
 
     @Override
     public void onEnable() {
@@ -42,6 +43,36 @@ public final class FailGuardPaper extends JavaPlugin {
     public EncodedOutputHold protectedOutputHold(Channel channel, ChannelHandler playEncoder) {
         requirePinnedPaper();
         return new EncodedOutputHold(getLogger(), channel, playEncoder);
+    }
+
+    /**
+     * Installs the pinned decoded ingress gate. A null output hold selects acknowledgement-only admission.
+     * The owner thread must supply a channel already in the play protocol.
+     */
+    public ProtectedTransferInput installProtectedTransferInput(Channel channel, EncodedOutputHold output) {
+        requirePinnedPaper();
+        var packets = transferPackets();
+        var pipeline = channel.pipeline();
+        var decoder = pipeline.get("decoder");
+        var connection = pipeline.get("packet_handler");
+        if (!packets.decoder.isInstance(decoder) || !packets.connection.isInstance(connection)
+                || (output != null && pipeline.context(output) == null)) {
+            throw new IllegalStateException("Pinned Paper play pipeline is unavailable");
+        }
+        var input = new ProtectedTransferInput(getLogger(), channel, decoder, packets, output);
+        pipeline.addBefore("packet_handler", "failguard-transfer-input", input);
+        return input;
+    }
+
+    private synchronized PaperTransferPackets transferPackets() {
+        if (transferPackets == null) {
+            try {
+                transferPackets = new PaperTransferPackets(getServer().getClass().getClassLoader());
+            } catch (ReflectiveOperationException | LinkageError incompatible) {
+                throw new IllegalStateException("Pinned Paper packet bindings are unavailable", incompatible);
+            }
+        }
+        return transferPackets;
     }
 
     private void requirePinnedPaper() {

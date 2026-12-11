@@ -410,6 +410,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
                     (case / "begin-open-sql-trial").touch(exist_ok=False)
                 wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered")
+                wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_ADMITTED rejectedWhileOffered=7")
                 wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=consumed held=true")
                 if before_release:
                     if rollback:
@@ -787,6 +788,7 @@ def verify_serial_delivery(primary_log, proxy_log, client_log):
         raise RuntimeError(f"Second transfer did not reconcile the lost SQL reply. See {primary_log}")
     if (permits != ["1", "2"] or verified != permits
             or primary.count("M6_CLIENT_CLICK_REJECTED scope=offered") != 2
+            or re.findall(r"M6_CLIENT_CLICK_ADMITTED rejectedWhileOffered=(\d+)\b", primary) != ["7", "7"]
             or primary.count("M6_CLIENT_CLICK_REJECTED scope=consumed held=true") != 2):
         raise RuntimeError(f"Each transfer requires its own input rejections and signed permit. See {client_log}")
     verify_release_order(primary_log, client_log, permits)
@@ -911,6 +913,8 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                     stdout=output, stderr=subprocess.STDOUT) as primary_client:
                 try:
                     wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered", output_rejection=output_rejection)
+                    wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_ADMITTED rejectedWhileOffered=7",
+                                   output_rejection=output_rejection)
                     wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=consumed held=true",
                                    output_rejection=output_rejection)
                     if boundary in ("before-durability", "interrupted-prepare", "before-receipt",
