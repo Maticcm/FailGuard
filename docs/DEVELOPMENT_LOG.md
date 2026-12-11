@@ -16,6 +16,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added bounded unpublished deployment cleanup under the publisher’s local storage lock. `./gradlew --no-daemon clean test --warning-mode fail` passed 33 tests, including process-death controls on both sides of staging publication. With the opt-in private 2 MiB Linux `tmpfs` fixture, all 34 tests passed and the predecessor survived a real capacity error before successful retry. [Cleanup evidence](SYNCHRONIZATION.md#abandoned-deployment-staging)
+
 - AGENT-02 added a bounded persistent cache experiment for HASH-03. The storage suite verified corrupt and mismatched cache rebuilds. The 100,000-entry nested benchmark measured 136.66 ms cached open and 255.55 ms clean build. [Merkle evidence](SYNCHRONIZATION.md#persistent-merkle-cache)
 
 - AGENT-02 added bounded local reader pins for BAND-02. The full Gradle storage test suite verified independent handle lifetimes, child-stream closure before pin release, refusal of corrupt bytes and preservation of permanent references.

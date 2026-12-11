@@ -123,8 +123,28 @@ Retirements are a separate phase for installed paths with verified lineage tombs
 
 The staging worker takes a caller-selected deployment manifest, local policy and a content source. Before opening payloads it validates every live path and category and accounts for file, directory and byte limits. It writes into a private temporary directory, verifies exact length and digest while copying and forces each file. A tree audit then compares every file and expected directory with the manifest, refuses extras and rehashes the staged files. A validated tree is atomically published under its manifest ID. Existing trees are audited before reuse. Tombstones omit files from the new generation and leave older trees intact.
 
-The caller supplies stable private roots and current authorization before using the result. Staging carries no active server path, runtime command execution or world-activation permission. Retention and deletion of abandoned staging after process death are separate work. Same-filesystem atomic publication has process-crash evidence. Directory-entry persistence under power loss and native Windows behavior still need qualification.
+The caller supplies stable private roots and current authorization before using the result. Staging carries no active server path, runtime command execution or world-activation permission. Published generations retain their independent lifetimes. Abandoned unpublished trees can be cleaned after a process exits. Same-filesystem atomic publication has process-crash evidence. Directory-entry persistence under power loss and native Windows behavior still need qualification.
 
 `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified rejection of ineligible, oversized, malformed and corrupted payloads and unexpected tree members. Two child JVMs were forcibly killed on either side of directory publication. Restart rejected the unpublished tree and retried it. The published tree was independently rehashed and compared with the fixture bytes.
 
 The detached result identifies exact verified member paths and BLAKE3 descriptors, and records the durability achieved by that invocation. Rechecking an existing directory yields integrity evidence only. A successful new publication reports forced member files and a same-directory atomic move. No durability enum establishes directory-entry survival through power loss or authorizes serving.
+
+## Abandoned deployment staging
+
+A staging root is private to the storage worker. A local custody lock serializes publishers and explicit cleanup within and across cooperating JVMs. Cleanup recognizes only the unpublished generation names created by the staging writer. It first checks every candidate against a caller-supplied entry limit and refuses redirected or nonregular entries. Published generations and unrelated entries remain intact. If cleanup is interrupted after its preflight, a later call can finish the partially removed tree. This operation does not determine published generation retention or reclaim transfer data.
+
+On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon clean test --warning-mode fail` passed 33 tests, including 25 storage tests, with zero failures or skips. A child JVM held staging custody while blocked before publication. Cleanup was refused during that interval. After the child was forcibly killed, the test observed a budget refusal followed by removal of one abandoned tree and successful re-staging. A published tree survived cleanup after a separate abrupt exit. An invalid candidate caused cleanup to fail before modifying other entries. This establishes process-failure behavior on Linux. Native Windows cleanup qualification remains open.
+
+The full suite also passed 34 tests, including 26 storage tests, when run in a private Linux mount namespace with a 2 MiB `tmpfs`. The test filled that actual filesystem to zero usable bytes, observed the new generation fail without publication, reverified the published predecessor, reclaimed the test pressure and successfully retried with exact bytes. This establishes behavior under a Linux filesystem capacity error. Storage-media and power-loss faults remain separate.
+
+```bash
+staging_tmpfs=$(mktemp -d)
+trap 'rmdir "$staging_tmpfs"' EXIT
+export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
+unshare --user --map-root-user --mount --propagation private bash -c '
+  set -e
+  mount -t tmpfs -o size=2m,nosuid,nodev,noexec tmpfs "$1"
+  trap '\''umount "$1"'\'' EXIT
+  FAILGUARD_TEST_STAGING_TMPFS="$1" ./gradlew --no-daemon clean test --warning-mode fail
+' _ "$staging_tmpfs"
+```
