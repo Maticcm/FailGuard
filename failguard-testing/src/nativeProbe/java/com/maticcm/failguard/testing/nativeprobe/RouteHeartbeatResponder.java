@@ -10,9 +10,9 @@ import net.minecraft.resources.Identifier;
 /** Replies to the fixture's reserved backend probe without producing gameplay state. */
 final class RouteHeartbeatResponder extends ChannelInboundHandlerAdapter {
     private static final Identifier CHANNEL = Identifier.fromNamespaceAndPath("failguard", "fixture_route_alive");
-    private final LiveOutputHold output;
+    private final FixtureOutputControls output;
 
-    RouteHeartbeatResponder(LiveOutputHold output) {
+    RouteHeartbeatResponder(FixtureOutputControls output) {
         this.output = output;
     }
 
@@ -21,7 +21,7 @@ final class RouteHeartbeatResponder extends ChannelInboundHandlerAdapter {
         if (message instanceof ServerboundCustomPayloadPacket packet
                 && packet.payload() instanceof DiscardedPayload probe && CHANNEL.equals(probe.id())) {
             if (probe.data().length == 16) {
-                output.replyToProxyProbe(context, new ClientboundCustomPayloadPacket(probe));
+                output.replyToProxyProbe(new ClientboundCustomPayloadPacket(probe));
             }
             return;
         }

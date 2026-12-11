@@ -5,6 +5,7 @@
 | Temurin JDK 25 | Build and test toolchain | External toolchain, not bundled |
 | Gradle 9.2.1 | Build and Wrapper | Wrapper distributed separately under upstream terms |
 | Paper API 26.3 build 273 | Compile-only Paper interface | Review exact API, server and mappings terms before commercial distribution |
+| Netty transport 4.2.16.Final | Compile-only output fence API pinned to the stock Paper runtime | Paper supplies Netty |
 | Velocity API 4.3.1 | Compile-only API and metadata annotation processor | Review exact API and server license before proprietary distribution |
 | Adventure API 5.2.0 | Compile-only diagnostics components and formatting tests | Paper and Velocity supply Adventure. The plugin JARs package the shared FailGuard renderer and SVG only. |
 | JUnit 5.13.4 | Test-only | Not bundled |

@@ -7,6 +7,7 @@ dependencies {
     implementation(project(":failguard-database"))
     implementation(project(":failguard-storage"))
     compileOnly("io.papermc.paper:paper-api:26.3.build.273-stable")
+    compileOnly("io.netty:netty-transport:4.2.16.Final")
 }
 
 tasks.jar {

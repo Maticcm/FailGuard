@@ -1,5 +1,6 @@
 package com.maticcm.failguard.testing.nativeprobe;
 
+import com.maticcm.failguard.paper.EncodedOutputHold;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.util.ReferenceCountUtil;
@@ -25,14 +26,14 @@ final class LiveTransferInput extends ChannelInboundHandlerAdapter {
     }
 
     private final Logger logger;
-    private final LiveOutputHold output;
+    private final EncodedOutputHold output;
     private Click allowedClick;
     private boolean offered;
     private boolean rejectedClick;
     private boolean rejectedAfterAdmission;
     private int remainingOffers;
 
-    LiveTransferInput(Logger logger, LiveOutputHold output, boolean serialTransfers) {
+    LiveTransferInput(Logger logger, EncodedOutputHold output, boolean serialTransfers) {
         this.logger = logger;
         this.output = output;
         this.remainingOffers = serialTransfers ? 2 : 1;

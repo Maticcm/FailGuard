@@ -40,6 +40,7 @@ class PluginPackagingTest {
     void paperJarContainsProtectedCommitAndBundledCodecLicense() throws IOException {
         try (JarFile paper = new JarFile(System.getProperty("failguard.paperJar"))) {
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/ProtectedCommitService.class"));
+            assertNotNull(paper.getEntry("com/maticcm/failguard/paper/EncodedOutputHold.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/database/CommitStore.class"));
             assertNotNull(paper.getEntry("db/V001__ownership.sql"));
             assertNotNull(paper.getEntry("db/V008__proxy_successor_closures.sql"));
@@ -47,6 +48,8 @@ class PluginPackagingTest {
             assertTrue(new String(read(paper, "META-INF/LICENSE.md"), StandardCharsets.UTF_8)
                     .contains("Bouncy Castle"));
             assertNull(paper.getEntry("org/mariadb/jdbc/MariaDbDataSource.class"));
+            assertNull(paper.getEntry("io/netty/channel/Channel.class"));
+            assertNull(paper.getEntry("com/maticcm/failguard/testing/nativeprobe/FixtureOutputControls.class"));
             assertNull(paper.getEntry("com/maticcm/failguard/testing/nativeprobe/DistributedTransferFixture.class"));
         }
     }

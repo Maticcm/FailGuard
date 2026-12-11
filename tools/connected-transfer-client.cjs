@@ -44,6 +44,8 @@ let advancementUpdates = 0
 let items
 let initialMenu
 let round = 1
+let releasedRound = 0
+let firstEffectRound = 0
 let observedMenuDelivery = false
 let currentMenuState
 let initialInventoryVerified = false
@@ -91,6 +93,18 @@ client.on('error', error => {
   if (error.code !== 'ECONNRESET' || (!confirmKilledPrimary() && !confirmClosedAdmission())) fail(error)
 })
 client.on('packet', (packet, metadata) => {
+  if (metadata.name === 'system_chat') {
+    const witness = JSON.stringify(packet).match(/FAILGUARD_RELEASE_WITNESS_(\d+)\b/)
+    if (witness) {
+      if (!(drains || serial) || !clicked || releasedRound === round || Number(witness[1]) !== round) {
+        fail(new Error('Unexpected release witness'))
+        return
+      }
+      releasedRound = round
+      console.log(`Release witness received sequence=${round}`)
+      return
+    }
+  }
   if (gated() && metadata.name === 'start_configuration') {
     fail(new Error('Protocol transition reached the client while gameplay output was held'))
   }
@@ -109,8 +123,17 @@ client.on('packet', (packet, metadata) => {
     }
     heldPayloads.push(packet.data[0])
   }
+  if ((drains || serial) && clicked && effects.has(metadata.name)) {
+    if (releasedRound !== round) {
+      fail(new Error(`Protected effect arrived before the release witness for sequence ${round}`))
+      return
+    }
+    if (firstEffectRound !== round) {
+      firstEffectRound = round
+      console.log(`Committed effect observed sequence=${round}`)
+    }
+  }
   if (drains && clicked && effects.has(metadata.name)) {
-    if (wireOrder.length === 0) console.log('First committed effect unixMillis=' + Date.now())
     wireOrder.push(metadata.name)
     if (mode === 'prefix') {
       if (wireOrder.length !== 1) fail(new Error('Primary released more than the first held packet'))
@@ -120,7 +143,6 @@ client.on('packet', (packet, metadata) => {
   if (serial && clicked && !observedMenuDelivery
       && (metadata.name === 'set_slot' || metadata.name === 'window_items') && packet.windowId === windowId) {
     observedMenuDelivery = true
-    console.log(`Serial effect observed sequence=${round} unixMillis=${Date.now()}`)
   }
   if (expectedDenial && (metadata.name === 'disconnect' || metadata.name === 'kick_disconnect')) {
     rejectionSeen = JSON.stringify(packet).includes(expectedDenial)

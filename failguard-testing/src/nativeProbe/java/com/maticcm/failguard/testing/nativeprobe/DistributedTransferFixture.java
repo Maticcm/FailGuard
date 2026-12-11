@@ -10,6 +10,7 @@ import com.maticcm.failguard.database.RouteReleaseStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
+import com.maticcm.failguard.paper.EncodedOutputHold;
 import com.maticcm.failguard.paper.FailGuardPaper;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
@@ -142,7 +143,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private long serialSequence = 1;
     private boolean baselineReady;
     private PendingCapture pendingCapture;
-    private LiveOutputHold gate;
+    private EncodedOutputHold gate;
     private SSLContext primaryTls;
     private PublicKey standbyProofKey;
     private final ScheduledExecutorService healthWorker;
@@ -257,17 +258,24 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         ServerPlayer player = ((CraftPlayer) event.getPlayer()).getHandle();
         try {
             Channel channel = player.connection.connection.channel;
+            FixtureOutputControls outputControls = null;
             if (!standby) {
-                if (!(channel.pipeline().get(LiveOutputHold.ENCODER) instanceof PacketEncoder<?> encoder)) {
+                if (!(channel.pipeline().get(EncodedOutputHold.ENCODER) instanceof PacketEncoder<?> encoder)) {
                     throw new IllegalStateException("Pinned Paper packet encoder is unavailable");
                 }
-                gate = new LiveOutputHold(plugin.getLogger(), encoder);
-                channel.pipeline().addBefore(LiveOutputHold.ENCODER, "failguard-fixture-hold", gate);
+                var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
+                gate = Objects.requireNonNull(installed).protectedOutputHold(channel, encoder);
+                if (gate.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                    throw new IllegalStateException("Output hold was not loaded from the Paper plugin");
+                }
+                outputControls = new FixtureOutputControls(channel, gate);
+                channel.pipeline().addBefore(EncodedOutputHold.ENCODER, "failguard-output-hold", gate);
+                channel.pipeline().addBefore(EncodedOutputHold.ENCODER, "failguard-fixture-controls", outputControls);
             }
             var packetHandler = Objects.requireNonNull(channel.pipeline().context(player.connection.connection));
             if (!standby && linkPartitionFixture) {
                 channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-route-heartbeat",
-                        new RouteHeartbeatResponder(gate));
+                        new RouteHeartbeatResponder(Objects.requireNonNull(outputControls)));
             }
             channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-input",
                     new LiveTransferInput(plugin.getLogger(), gate, serialTransfers));
@@ -657,8 +665,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             }
             Thread.sleep(25);
         }
-        plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis()
-                + " sequence=" + mutation.tick());
+        plugin.getLogger().info("M6_RELEASE_AUTHORIZED sequence=" + mutation.tick());
         if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture || linkPartitionFixture
                 || databaseOutageFixture || sharedOutageFixture || (activeRestartFixture && !prefixRestartFixture)) {
             // Pause at the check/use boundary with the real release permit already verified.
@@ -676,9 +683,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         channel.eventLoop().execute(() -> {
             try {
                 var completion = serialTransfers ? channel.newPromise() : null;
-                int drained = gate.drain(Objects.requireNonNull(channel.pipeline().context(gate)), prefix, completion);
+                var hold = Objects.requireNonNull(channel.pipeline().get(EncodedOutputHold.class));
+                var controls = Objects.requireNonNull(channel.pipeline().get(FixtureOutputControls.class));
+                controls.writeReleaseWitness(mutation.tick());
+                int drained = hold.drain(prefix, completion);
                 String marker = prefix ? "M6_PRIMARY_PREFIX" : "M6_PRIMARY_DRAINED";
-                plugin.getLogger().info(marker + " drained=" + drained + " remaining " + gate.metrics()
+                plugin.getLogger().info(marker + " drained=" + drained + " remaining " + hold.metrics()
                         + " sequence=" + mutation.tick());
                 if (completion != null) {
                     completion.addListener(result -> {

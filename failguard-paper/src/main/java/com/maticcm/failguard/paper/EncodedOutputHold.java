@@ -1,7 +1,9 @@
-package com.maticcm.failguard.testing.nativeprobe;
+package com.maticcm.failguard.paper;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
@@ -10,65 +12,61 @@ import io.netty.util.concurrent.Future;
 import io.netty.util.concurrent.PromiseCombiner;
 import java.nio.channels.ClosedChannelException;
 import java.util.ArrayDeque;
+import java.util.Objects;
 import java.util.logging.Logger;
-import net.minecraft.network.PacketEncoder;
-import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 
-/** Bounded, event-loop-confined hold for the connected transfer fixture. */
-final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
-    static final String ENCODER = "encoder";
+/** Holds detached encoded gameplay output until the caller verifies the serving route permit. */
+public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
+    public static final String ENCODER = "encoder";
     private static final int MAX_PACKETS = 1024;
     private static final int MAX_BYTES = 8 * 1024 * 1024;
     private record Held(byte[] bytes, ChannelPromise promise) { }
 
     private final ArrayDeque<Held> held = new ArrayDeque<>();
     private final Logger logger;
-    private final PacketEncoder<?> encoder;
+    private final Channel channel;
+    private final ChannelHandler encoder;
     private int heldBytes;
     private long copyNanos;
     private boolean armed;
     private boolean failed;
-    private boolean heartbeat;
 
-    LiveOutputHold(Logger logger, PacketEncoder<?> encoder) {
+    EncodedOutputHold(Logger logger, Channel channel, ChannelHandler encoder) {
         this.logger = logger;
-        this.encoder = encoder;
+        this.channel = Objects.requireNonNull(channel);
+        this.encoder = Objects.requireNonNull(encoder);
     }
 
-    void arm() {
+    public void arm() {
+        if (!isUsable() || armed) {
+            throw new IllegalStateException("Output hold cannot be armed");
+        }
         armed = true;
     }
 
-    boolean isArmed() {
+    public boolean isArmed() {
         return armed;
     }
 
-    int size() {
+    public int size() {
         return held.size();
     }
 
-    String metrics() {
+    public String metrics() {
         return "packets=" + held.size() + " bytes=" + heldBytes + " copyNanos=" + copyNanos;
     }
 
-    void replyToProxyProbe(ChannelHandlerContext context, ClientboundCustomPayloadPacket packet) {
-        if (!context.executor().inEventLoop() || failed || !sameEncoder(context)) {
-            throw new IllegalStateException("Backend probe has no qualified encoder");
-        }
-        // The reserved fixture response must reach the proxy while gameplay output is held.
-        heartbeat = true;
-        try {
-            context.writeAndFlush(packet);
-        } finally {
-            heartbeat = false;
-        }
+    public boolean isUsable() {
+        return channel.eventLoop().inEventLoop() && channel.isActive() && !failed && sameEncoder()
+                && channel.pipeline().context(this) != null;
     }
 
-    int drain(ChannelHandlerContext context, boolean prefix, ChannelPromise completion) {
-        if (!context.executor().inEventLoop() || !context.channel().isActive() || !armed
-                || failed || held.isEmpty() || !sameEncoder(context)) {
+    /** Caller must verify the permit for this exact held batch before calling on the event loop. */
+    public int drain(boolean prefix, ChannelPromise completion) {
+        if (!isUsable() || !armed || held.isEmpty()) {
             throw new IllegalStateException("No active output hold to drain");
         }
+        var context = channel.pipeline().context(this);
         if (prefix && held.size() < 2) {
             throw new IllegalStateException("Partial drain needs at least two held packets");
         }
@@ -99,18 +97,17 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
 
     @Override
     public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
-        if (!failed && (!armed || heartbeat)) {
-            heartbeat = false;
+        if (!failed && !armed) {
             context.write(message, promise);
             return;
         }
-        if (!failed && !sameEncoder(context)) {
+        if (!failed && !sameEncoder()) {
             reject(context, message, promise, "M6_OUTPUT_REJECTED cause=protocol configuring="
                     + (context.pipeline().get("outbound_config") != null));
             return;
         }
         if (failed || !(message instanceof ByteBuf encoded) || !encoded.isReadable()) {
-            reject(context, message, promise, "M6_FIXTURE_FAILED Unsupported output while holding encoded packets");
+            reject(context, message, promise, "M6_OUTPUT_REJECTED cause=unsupported");
             return;
         }
         int length = encoded.readableBytes();
@@ -134,8 +131,8 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
         copyNanos += System.nanoTime() - start;
     }
 
-    private boolean sameEncoder(ChannelHandlerContext context) {
-        return context.pipeline().get(ENCODER) == encoder;
+    private boolean sameEncoder() {
+        return channel.pipeline().get(ENCODER) == encoder;
     }
 
     private void reject(ChannelHandlerContext context, Object message, ChannelPromise promise, String reason) {

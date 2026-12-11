@@ -445,9 +445,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     if mode == "prefix":
                         wait_for_start(primary, primary_log, "M6_PRIMARY_PREFIX")
                         wait_for_log(primary_client, client_log, "Committed prefix received:")
-                        if read_time_marker(client_log, "First committed effect") < read_time_marker(
-                                primary_log, "M6_RELEASE_AUTHORIZED"):
-                            raise RuntimeError(f"Client received the prefix before release authorization. See {client_log}")
+                        verify_release_order(primary_log, client_log, ["1"])
                         (case / "kill-after-prefix").touch(exist_ok=False)
                     else:
                         marker = ("M6_PRIMARY_HELD_WITHOUT_PERMIT" if unreleased_restart
@@ -473,10 +471,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     if mode == "serial":
                         verify_serial_delivery(primary_log, proxy_log, client_log)
                     else:
-                        verified = read_time_marker(primary_log, "M6_RELEASE_AUTHORIZED")
-                        first_effect = read_time_marker(client_log, "First committed effect")
-                        if first_effect < verified:
-                            raise RuntimeError(f"Client observed an effect before the signed permit was verified. See {client_log}")
+                        verify_release_order(primary_log, client_log, ["1"])
                 if not live_primary:
                     killed = time.monotonic()
                     primary.kill()
@@ -766,12 +761,15 @@ def tamper_staged_player(standby, direction):
     staged.write_bytes(changed)
 
 
-def read_time_marker(log, marker):
-    contents = log.read_text(encoding="utf-8", errors="replace")
-    match = re.search(re.escape(marker) + r" unixMillis=(\d+)", contents)
-    if match is None:
-        raise RuntimeError(f"Missing {marker}. See {log}")
-    return int(match.group(1))
+def verify_release_order(primary_log, client_log, sequences):
+    primary = primary_log.read_text(encoding="utf-8", errors="replace")
+    client = client_log.read_text(encoding="utf-8", errors="replace")
+    authorized = re.findall(r"M6_RELEASE_AUTHORIZED sequence=(\d+)\b", primary)
+    observed = re.findall(r"(Release witness received|Committed effect observed) sequence=(\d+)\b", client)
+    expected = [(event, sequence) for sequence in sequences
+                for event in ("Release witness received", "Committed effect observed")]
+    if authorized != sequences or observed != expected:
+        raise RuntimeError(f"Each effect batch requires its matching release witness first. See {client_log}")
 
 
 def verify_serial_delivery(primary_log, proxy_log, client_log):
@@ -779,8 +777,6 @@ def verify_serial_delivery(primary_log, proxy_log, client_log):
     proxy = proxy_log.read_text(encoding="utf-8", errors="replace")
     client = client_log.read_text(encoding="utf-8", errors="replace")
     permits = re.findall(r"M6_PROXY_RELEASE_GRANTED sequence=(\d+)", proxy)
-    auth = re.findall(r"M6_RELEASE_AUTHORIZED unixMillis=(\d+) sequence=(\d+)", primary)
-    observed = re.findall(r"Serial effect observed sequence=(\d+) unixMillis=(\d+)", client)
     verified = re.findall(r"Serial transfer verified sequence=(\d+)", client)
     decisions = re.findall(r"(M6_PAPER_ARTIFACT_COMMITTED|M6_SQL_REPLY_LOST|M6_SQL_DECISION_READBACK) sequence=(\d+)",
                            primary)
@@ -788,11 +784,10 @@ def verify_serial_delivery(primary_log, proxy_log, client_log):
                      ("M6_SQL_DECISION_READBACK", "2"), ("M6_PAPER_ARTIFACT_COMMITTED", "2")]:
         raise RuntimeError(f"Second transfer did not reconcile the lost SQL reply. See {primary_log}")
     if (permits != ["1", "2"] or verified != permits
-            or [sequence for _, sequence in auth] != permits or [sequence for sequence, _ in observed] != permits
             or primary.count("M6_CLIENT_CLICK_REJECTED scope=offered") != 2
-            or primary.count("M6_CLIENT_CLICK_REJECTED scope=consumed held=true") != 2
-            or any(int(observed_time) < int(auth_time) for (auth_time, _), (_, observed_time) in zip(auth, observed))):
+            or primary.count("M6_CLIENT_CLICK_REJECTED scope=consumed held=true") != 2):
         raise RuntimeError(f"Each transfer requires its own input rejections and signed permit. See {client_log}")
+    verify_release_order(primary_log, client_log, permits)
 
 
 def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False, serial=False):

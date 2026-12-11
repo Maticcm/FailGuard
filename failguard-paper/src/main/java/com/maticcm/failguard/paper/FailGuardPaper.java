@@ -2,6 +2,8 @@ package com.maticcm.failguard.paper;
 
 import com.maticcm.failguard.common.diagnostics.FetchDisplay;
 import com.maticcm.failguard.common.diagnostics.LocalStatus;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
 import io.papermc.paper.ServerBuildInfo;
 import java.net.InetSocketAddress;
 import java.security.PublicKey;
@@ -32,12 +34,22 @@ public final class FailGuardPaper extends JavaPlugin {
      */
     public ProtectedCommitService protectedCommitService(DataSource database, SSLContext peerTls,
                                                           InetSocketAddress standby, PublicKey standbyProofKey) {
+        requirePinnedPaper();
+        return new ProtectedCommitService(database, peerTls, standby, standbyProofKey);
+    }
+
+    /** Composes the output fence for the pinned play encoder selected by the native adapter. */
+    public EncodedOutputHold protectedOutputHold(Channel channel, ChannelHandler playEncoder) {
+        requirePinnedPaper();
+        return new EncodedOutputHold(getLogger(), channel, playEncoder);
+    }
+
+    private void requirePinnedPaper() {
         var build = ServerBuildInfo.buildInfo();
         if (!isEnabled() || !build.brandId().equals(ServerBuildInfo.BRAND_PAPER_ID)
                 || !build.minecraftVersionId().equals("26.3") || build.buildNumber().orElse(-1) != 273) {
-            throw new IllegalStateException("Protected commit requires stock Paper 26.3 build 273");
+            throw new IllegalStateException("Protected runtime requires stock Paper 26.3 build 273");
         }
-        return new ProtectedCommitService(database, peerTls, standby, standbyProofKey);
     }
 
     LocalStatus localStatus() {

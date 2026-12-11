@@ -84,7 +84,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | NATIVE-01 | 🧪 | Bounded chest transfer after-images | Both directions recover the correct slots, item components and progression across two stock Paper processes. A connected client verifies the read-only result. Broader state coverage and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| NATIVE-02 | 🧪 | Authoritative packet tracing and gating | The bounded fixture arms its hold before dispatch, verifies signed release and independently checks inventory, advancement and recipe order through Velocity. Other gameplay and multi-client effect boundaries remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NATIVE-02 | 🧪 | Authoritative packet tracing and gating | The fixture arms the shipped Paper output fence before dispatch and verifies signed release. Independent clients require the matching release witness before inventory, advancement and recipe effects on the same connection. Other gameplay and multi-client effect boundaries remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-03 | 🧪 | Native advancement and recipe state closure | The pinned fixture restores the captured persistent advancement and recipe subtrees on another Paper JVM and observes the client projection. Arbitrary plugin and datapack rewards remain unqualified. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-04 | [ ] | Restore-before-simulation activation | Build a safe restore barrier for candidate state, native schedulers, transient state and outbound serialization. |
 
@@ -226,7 +226,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | NET-01 | [ ] | Reconnect, retry and durable transfer resume | Distinguish late/duplicate acknowledgements, preserve credit and recover only from trusted replicas. |
-| NET-02 | 🧪 | Fault-aware healing and degraded operation | The connected fixture withholds effects after interrupted prepare or one-way receipt loss. Separate connected controls verify fail-closed count and byte limits and a native play-to-configuration transition, then recover committed read-only state after primary death. Production healing, representative memory qualification and full fault coverage remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NET-02 | 🧪 | Fault-aware healing and degraded operation | The shipped Paper output fence closes at count or byte limits and on a native play-to-configuration transition. Connected clients check the release witness before the exact batch in full, prefix and serial delivery. Production healing, representative memory qualification and full fault coverage remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 
 ## Setup wizard and administrative commands
 
