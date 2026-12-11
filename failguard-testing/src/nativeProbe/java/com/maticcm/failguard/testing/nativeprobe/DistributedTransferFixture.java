@@ -34,6 +34,8 @@ import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.PublicKey;
+import java.sql.Connection;
+import java.sql.SQLRecoverableException;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
@@ -45,6 +47,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import javax.net.ssl.KeyManagerFactory;
@@ -52,6 +55,7 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManagerFactory;
+import javax.sql.DataSource;
 import net.kyori.adventure.text.Component;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
@@ -470,13 +474,29 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             long payloadEncoded = System.nanoTime();
             long receiptVerified;
             long committed;
-            if ("proxy-serial-transfers".equals(boundary) || "proxy-drain".equals(boundary)) {
+            if (serialTransfers || "proxy-drain".equals(boundary) || ambiguousCommit || rollbackDatabaseCrash) {
+                DataSource decisionSource = database;
+                if (ambiguousCommit || (rollbackDatabaseCrash && !baseline)) {
+                    decisionSource = interceptCommit(database, connection -> {
+                        if (rollbackDatabaseCrash) {
+                            plugin.getLogger().info("M6_SQL_TRANSACTION_OPEN");
+                        } else {
+                            connection.commit();
+                            plugin.getLogger().info("M6_SQL_REPLY_HELD");
+                        }
+                        new CountDownLatch(1).await(12, TimeUnit.SECONDS);
+                        throw new SQLException("Fixture did not terminate primary");
+                    });
+                } else if (serialTransfers && sequence == 2) {
+                    decisionSource = loseCommitReply(database, sequence);
+                }
                 var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
                 var service = Objects.requireNonNull(installed).protectedCommitService(
-                        database, tls, new InetSocketAddress("127.0.0.1", transportPort), proofKey);
+                        decisionSource, tls, new InetSocketAddress("127.0.0.1", transportPort), proofKey);
                 if (service.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
                     throw new IllegalStateException("Protected commit service was not loaded from the Paper plugin");
                 }
+                plugin.getLogger().info("M6_PAPER_ARTIFACT_COMMIT_STARTED sequence=" + sequence);
                 var timing = service.commit(fence, mutation);
                 receiptVerified = timing.receiptVerifiedNanos();
                 committed = timing.committedNanos();
@@ -516,8 +536,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             return;
                         }
                     }
-                    boolean holdSql = ambiguousCommit || (rollbackDatabaseCrash && !baseline);
-                    var commits = new CommitStore(holdSql ? stopAtCommit(database) : database, proofKey);
+                    var commits = new CommitStore(database, proofKey);
                     if ("stale-owner".equals(boundary)) {
                         awaitMarker("replacement-elected");
                         try {
@@ -1152,26 +1171,40 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
     }
 
-    private javax.sql.DataSource stopAtCommit(javax.sql.DataSource database) {
-        return (javax.sql.DataSource) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
-                new Class<?>[] {javax.sql.DataSource.class}, (proxy, method, arguments) -> {
+    private DataSource loseCommitReply(DataSource database, long sequence) {
+        var committedConnections = new AtomicInteger();
+        return interceptCommit(database, connection -> {
+            connection.commit();
+            switch (committedConnections.incrementAndGet()) {
+                case 1 -> {
+                    plugin.getLogger().info("M6_SQL_REPLY_LOST sequence=" + sequence);
+                    throw new SQLRecoverableException("Fixture lost the SQL COMMIT reply", "08007");
+                }
+                case 2 -> plugin.getLogger().info("M6_SQL_DECISION_READBACK sequence=" + sequence);
+                default -> throw new IllegalStateException("Decision readback retried unexpectedly");
+            }
+        });
+    }
+
+    @FunctionalInterface
+    private interface CommitControl {
+        void commit(Connection connection) throws Exception;
+    }
+
+    private DataSource interceptCommit(DataSource database, CommitControl control) {
+        return (DataSource) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[] {DataSource.class}, (proxy, method, arguments) -> {
                     Object result = invoke(database, method, arguments);
-                    if (!(result instanceof java.sql.Connection connection)) {
+                    if (!(result instanceof Connection connection)) {
                         return result;
                     }
                     return java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
-                            new Class<?>[] {java.sql.Connection.class}, (wrapper, call, parameters) -> {
+                            new Class<?>[] {Connection.class}, (wrapper, call, parameters) -> {
                                 if (!"commit".equals(call.getName())) {
                                     return invoke(connection, call, parameters);
                                 }
-                                if (rollbackDatabaseCrash) {
-                                    plugin.getLogger().info("M6_SQL_TRANSACTION_OPEN");
-                                } else {
-                                    invoke(connection, call, parameters);
-                                    plugin.getLogger().info("M6_SQL_REPLY_HELD");
-                                }
-                                new java.util.concurrent.CountDownLatch(1).await(12, TimeUnit.SECONDS);
-                                throw new java.sql.SQLException("Fixture did not terminate primary");
+                                control.commit(connection);
+                                return null;
                             });
                 });
     }

@@ -421,6 +421,12 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                         "proxy-restart": "M6_COMMITTED", "proxy-repeat-restart": "M6_COMMITTED",
                     }[boundary]
                     wait_for_start(primary, primary_log, marker)
+                    if boundary in ("proxy-ambiguous", "proxy-ambiguous-database", "proxy-rollback-database"):
+                        sequence = 2 if rollback_database_crash else 1
+                        contents = primary_log.read_text(encoding="utf-8", errors="replace")
+                        start = f"M6_PAPER_ARTIFACT_COMMIT_STARTED sequence={sequence}"
+                        if start not in contents.partition(marker)[0]:
+                            raise RuntimeError(f"The shipped Paper service did not reach {marker}. See {primary_log}")
                     if primary_client.poll() is not None:
                         raise RuntimeError(f"Client disconnected while the transaction's effects were held. See {client_log}")
                     (case / "kill-held-primary").touch(exist_ok=False)
@@ -776,6 +782,11 @@ def verify_serial_delivery(primary_log, proxy_log, client_log):
     auth = re.findall(r"M6_RELEASE_AUTHORIZED unixMillis=(\d+) sequence=(\d+)", primary)
     observed = re.findall(r"Serial effect observed sequence=(\d+) unixMillis=(\d+)", client)
     verified = re.findall(r"Serial transfer verified sequence=(\d+)", client)
+    decisions = re.findall(r"(M6_PAPER_ARTIFACT_COMMITTED|M6_SQL_REPLY_LOST|M6_SQL_DECISION_READBACK) sequence=(\d+)",
+                           primary)
+    if decisions != [("M6_PAPER_ARTIFACT_COMMITTED", "1"), ("M6_SQL_REPLY_LOST", "2"),
+                     ("M6_SQL_DECISION_READBACK", "2"), ("M6_PAPER_ARTIFACT_COMMITTED", "2")]:
+        raise RuntimeError(f"Second transfer did not reconcile the lost SQL reply. See {primary_log}")
     if (permits != ["1", "2"] or verified != permits
             or [sequence for _, sequence in auth] != permits or [sequence for sequence, _ in observed] != permits
             or primary.count("M6_CLIENT_CLICK_REJECTED scope=offered") != 2
