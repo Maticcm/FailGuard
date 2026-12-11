@@ -80,6 +80,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private static final long NBT_LIMIT = 1024 * 1024L;
     private static final int PREPARE_REQUEST_V1 = 0x46475031;
 
+    private record PendingCapture(ServerPlayer player, Channel channel, long inputNanos) { }
+
     private final JavaPlugin plugin;
     private final ExecutorService io;
     private final boolean standby;
@@ -113,7 +115,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private ChestBlockEntity chest;
     private boolean clicked;
     private boolean baselineReady;
-    private boolean capturedDuringTick;
+    private PendingCapture pendingCapture;
     private LiveOutputHold gate;
     private SSLContext primaryTls;
     private PublicKey standbyProofKey;
@@ -270,7 +272,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             if (rollbackFixture) {
                                 try {
                                     DistributedTransferState.verifyCounts(player, chest, !deposit);
-                                    var baseline = capture(player);
+                                    int sourceTick = plugin.getServer().getCurrentTick();
+                                    var baseline = capture(player, sourceTick);
+                                    plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=baseline paperTick=" + sourceTick);
                                     io.execute(() -> commit(baseline, System.nanoTime(), true, channel));
                                 } catch (Exception failure) {
                                     fail(failure);
@@ -302,8 +306,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal("FAILGUARD_INPUT_READY"));
     }
 
-    private CompoundTag capture(ServerPlayer player) throws Exception {
+    private CompoundTag capture(ServerPlayer player, int sourceTick) throws Exception {
         var snapshot = new CompoundTag();
+        snapshot.putInt("sourceTick", sourceTick);
         snapshot.put("state", DistributedTransferState.capture(player, chest));
         snapshot.putLong("chestPosition", chest.getBlockPos().asLong());
         var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
@@ -324,44 +329,48 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             return;
         }
         clicked = true;
-        long inputNanos = System.nanoTime();
         var player = ((CraftPlayer) event.getWhoClicked()).getHandle();
-        Channel channel = player.connection.connection.channel;
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
-            try {
-                long allocationStart = NativeTransferProbe.allocatedBytes();
-                long captureStart = System.nanoTime();
-                DistributedTransferState.verifyCounts(player, chest, deposit);
-                CompoundTag snapshot = capture(player);
-                long captureElapsed = System.nanoTime() - captureStart;
-                long capturedBytes = NativeTransferProbe.allocatedBytes() - allocationStart;
-                capturedDuringTick = true;
-                plugin.getLogger().info("M6_LIVE_CAPTURE nanos=" + captureElapsed + " bytes=" + capturedBytes);
-                channel.eventLoop().execute(() -> {
-                    if (gate.size() == 0) {
-                        fail(new IllegalStateException("No authoritative output reached the live hold"));
-                    } else {
-                        plugin.getLogger().info("M6_CLICK_HELD packets=" + gate.size());
-                        if (!"before-prepare".equals(boundary)) {
-                            io.execute(() -> commit(snapshot, inputNanos, false, channel));
-                        }
-                    }
-                });
-            } catch (Exception failure) {
-                fail(failure);
-                channel.close();
-            }
-        });
+        pendingCapture = new PendingCapture(player, player.connection.connection.channel, System.nanoTime());
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR)
     public void captureTickEnded(ServerTickEndEvent event) {
+        var pending = pendingCapture;
+        pendingCapture = null;
+        if (pending != null) {
+            captureAtTickBoundary(pending, event.getTickNumber(), event.getTickDuration());
+        }
         if (healthWorker != null) {
             completedTicks.incrementAndGet();
         }
-        if (capturedDuringTick) {
-            capturedDuringTick = false;
-            plugin.getLogger().info("M6_CAPTURE_TICK tick=" + event.getTickNumber() + " millis=" + event.getTickDuration());
+    }
+
+    private void captureAtTickBoundary(PendingCapture pending, int sourceTick, double tickBeforeCaptureMillis) {
+        Channel channel = pending.channel();
+        try {
+            long allocationStart = NativeTransferProbe.allocatedBytes();
+            long captureStart = System.nanoTime();
+            DistributedTransferState.verifyCounts(pending.player(), chest, deposit);
+            CompoundTag snapshot = capture(pending.player(), sourceTick);
+            long captureElapsed = System.nanoTime() - captureStart;
+            long capturedBytes = NativeTransferProbe.allocatedBytes() - allocationStart;
+            long inputNanos = pending.inputNanos();
+            plugin.getLogger().info("M6_LIVE_CAPTURE nanos=" + captureElapsed + " bytes=" + capturedBytes);
+            plugin.getLogger().info("M6_CAPTURE_TICK tick=" + sourceTick + " beforeCaptureMillis=" + tickBeforeCaptureMillis);
+            plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=transfer paperTick=" + sourceTick);
+            channel.eventLoop().execute(() -> {
+                if (gate.size() == 0) {
+                    fail(new IllegalStateException("No authoritative output reached the live hold"));
+                } else {
+                    plugin.getLogger().info("M6_CLICK_HELD packets=" + gate.size());
+                    if (!"before-prepare".equals(boundary)) {
+                        io.execute(() -> commit(snapshot, inputNanos, false, channel));
+                    }
+                }
+            });
+        } catch (Exception failure) {
+            fail(failure);
+            channel.close();
         }
     }
 
@@ -745,6 +754,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     var checkpoint = replay.getFirst();
                     recovered = NbtIo.readCompressed(new ByteArrayInputStream(checkpoint.payload()),
                             NbtAccounter.create(NBT_LIMIT));
+                    int sourceTick = recovered.getInt("sourceTick").orElseThrow();
+                    plugin.getLogger().info("M6_RECOVERY_PROVENANCE paperTick=" + sourceTick
+                            + " sequence=" + checkpoint.tick() + " epoch=" + checkpoint.epoch());
                     var stagedFiles = stagePlayerFiles(recovered);
                     stageChest();
                     owner = acquired.get();

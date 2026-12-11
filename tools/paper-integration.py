@@ -487,7 +487,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     primary_client.wait(timeout=10)
         revoked = time.monotonic()
         if restart_recovery:
-            verify_restart_after_staging(proxy, replacement, standby_runtime, client, direction, item,
+            verify_restart_after_staging(proxy, replacement, primary_log, standby_runtime, client, direction, item,
                                          tampered_restart, repeated_restart)
             return
         if live_revocation:
@@ -499,6 +499,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             wait_for_log(proxy, proxy_log, "M6_PROXY_READINESS_DENIED")
             (case / "resume-readiness").touch(exist_ok=False)
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+        verify_recovered_source_tick(primary_log, standby_log, baseline=rollback)
         if live_primary:
             (case / "retry-stale-drain").touch(exist_ok=False)
             paused.close()
@@ -617,6 +618,7 @@ def verify_active_proxy_restart(original, replacement, primary_runtime, standby_
         wait_for_log(proxy, log, "M6_PROXY_SUCCESSOR_ROUTE_CLOSED")
         wait_for_start(standby, standby_log, "M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED")
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+        verify_recovered_source_tick(primary_log, standby_log)
         (case / "retry-stale-drain").touch(exist_ok=False)
         wait_for_start(primary, primary_log, "M6_REVOKED_DRAIN_REJECTED oldEpoch=1 currentEpoch=2")
         wait_for_log(proxy, log, "M6_PROXY_STANDBY_ROUTE")
@@ -628,7 +630,8 @@ def verify_active_proxy_restart(original, replacement, primary_runtime, standby_
     print(f"{direction} read-only recovery verified {elapsed:.2f}s after the serving proxy died", flush=True)
 
 
-def verify_restart_after_staging(original, replacement, standby_runtime, client, direction, item, tampered, repeated):
+def verify_restart_after_staging(original, replacement, primary_log, standby_runtime, client, direction, item,
+                                 tampered, repeated):
     standby, standby_log, _ = standby_runtime
     case = item.parent
     wait_for_start(standby, standby_log, "M6_RESTART_RECOVERY_STAGED")
@@ -673,6 +676,7 @@ def verify_restart_after_staging(original, replacement, standby_runtime, client,
         if repeated:
             wait_for_start(standby, standby_log, "M6_STANDBY_LATEST_BOOT_VERIFIED")
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+        verify_recovered_source_tick(primary_log, standby_log)
         wait_for_log(proxy, log, "M6_PROXY_STANDBY_ROUTE")
         run(client_command(client, port, direction, "recover", item), case, 35, case / "standby-client.log")
         wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
@@ -701,6 +705,20 @@ def read_time_marker(log, marker):
     if match is None:
         raise RuntimeError(f"Missing {marker}. See {log}")
     return int(match.group(1))
+
+
+def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False):
+    source = primary_log.read_text(encoding="utf-8", errors="replace")
+    restored = standby_log.read_text(encoding="utf-8", errors="replace")
+    expected_kind = "baseline" if baseline else "transfer"
+    expected = re.findall(rf"M6_CAPTURE_PROVENANCE kind={expected_kind} paperTick=(-?\d+)", source)
+    if baseline:
+        speculative = re.findall(r"M6_CAPTURE_PROVENANCE kind=transfer paperTick=(-?\d+)", source)
+        if len(speculative) != 1 or speculative == expected:
+            raise RuntimeError(f"Expected a distinct uncommitted capture. See {primary_log}")
+    observed = re.findall(r"M6_RECOVERY_PROVENANCE paperTick=(-?\d+) sequence=(\d+) epoch=(\d+)", restored)
+    if len(expected) != 1 or observed != [(expected[0], "1", "1")]:
+        raise RuntimeError(f"Recovered checkpoint did not carry the original Paper tick. See {primary_log} and {standby_log}")
 
 
 def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None,
@@ -817,6 +835,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                 case, 35, case / "standby-client.log")
         else:
             wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
+            verify_recovered_source_tick(primary_log, standby_log, baseline=boundary == "baseline-rollback")
             mode = "recover-baseline" if boundary == "baseline-rollback" else "recover"
             run(client_command(client, standby_port, direction, mode, item),
                 case, 35, case / "standby-client.log")

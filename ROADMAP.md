@@ -94,7 +94,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | TICK-01 | [x] | Immutable tick identity and bounded deterministic codec | Standalone tests verify deterministic bytes and record immutability. [Journal](docs/JOURNAL.md) |
 | TICK-02 | 🔴 | Pipelined native tick capture and after-image propagation | Requires proven mutation coverage, ordering and complete effect gating. |
-| TICK-03 | 🧪 | Checkpoint-bound replay and protected degraded mode | The bounded fixture restores the verified committed prefix and rejects stale menu revisions and identical input replay while effects are held. Continued protected gameplay, general simulation boundaries and production degraded-mode policy remain open. [Consistency model](docs/CONSISTENCY_MODEL.md) |
+| TICK-03 | 🧪 | Checkpoint-bound replay and protected degraded mode | The bounded fixture preserves the captured Paper tick and restores the verified committed prefix. It rejects stale menu revisions and identical input replay while effects are held. Continued protected gameplay, general simulation boundaries and production degraded-mode policy remain open. [Consistency model](docs/CONSISTENCY_MODEL.md) |
 
 ## Durable transaction journals
 
