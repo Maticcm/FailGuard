@@ -49,3 +49,9 @@ rmdir "$snapshot_benchmark_dir"
 ```
 
 On Zorin OS 18.2, Temurin 25.0.5.1 and an Intel Core i7-5500U, five warm-cache samples observed 82.98–113.91 MiB/s of verified content, with an 88.55 MiB/s median. Each sample verified the same 128 MiB seeded file after three warmups. CPU time varied from 1.11–1.52 s and allocated bytes were about 12.65 MB per sample. The JVM used a 64 MiB heap and the reader used a 64 KiB buffer per operation. CPU and throughput samples include concurrent development work. Heap occupancy, cold disk throughput and live-server impact remain unmeasured.
+
+## Background hash worker
+
+A dedicated worker accepts immutable snapshot-read requests without inspecting the filesystem on submission. Worker count, queued requests, file size and shutdown deadline are bounded. Saturation rejects the new request. Cancellation removes queued work immediately and interrupts active reads. Shutdown interrupts outstanding work and waits off the simulation thread. A stopped pool rejects submissions.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified a real asynchronous snapshot read and file-size rejection. A controlled worker fixture verified saturation, queue release on cancellation, interruption, shutdown and refusal of new work after shutdown. Persistent content reuse still requires verified content identity.
