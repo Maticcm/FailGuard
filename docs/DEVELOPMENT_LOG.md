@@ -16,6 +16,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added bounded revisioned world/dimension protections for PRUNE-02. Gradle storage tests verified durable readback, stale and corrupt updates, and retention when a protected chunk otherwise matched the independent preview evidence.
+
 - AGENT-02 measured fixed and rolling deltas against two stopped stock Paper Anvil/NBT revisions. For the region, 512-byte deltas used roughly 131 kB; full JDK zlib output used about 79 kB. Both 4 KiB planners chose full transfer. Every reconstruction matched the independent target bytes. [Native delta measurement](FIXED_BLOCK_DELTAS.md#native-paper-block-change-sample)
 - AGENT-02 compared rolling and fixed deltas for DELTA-02. The storage suite passed including the explicit weak-checksum collision control. The rolling one-byte insertion selected 2,390 estimated bytes versus 1,048,577 for the fixed full-extent fallback. [Rolling comparison](FIXED_BLOCK_DELTAS.md#rolling-window-comparison)
 

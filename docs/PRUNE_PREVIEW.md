@@ -9,3 +9,9 @@ Complete caller-supplied evidence surfaces the candidate for equivalence review 
 ## Verification
 
 On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified unknown status, absent comparisons, each omitted semantic field independently, context and state divergence, and active load, protection and retention barriers. The positive input is a synthetic review case. No world was changed.
+
+## Protected area catalog
+
+The standalone preview can consume administrative protection from a private revisioned catalog. Areas are bounded rectangles keyed by world identity and dimension. A protected coordinate remains retained even when the detached state comparison otherwise matches. Compare-and-replace refuses a stale protection revision. The catalog checks record identity, validity and integrity before returning a snapshot, and refuses edits on corrupt input.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified durable scoped rules, negative and boundary coordinates, retained results on matching samples, stale updates and corrupt-catalog refusal. Future execution must re-read this policy under the retention and activation gates. This catalog edits protection metadata alone.
