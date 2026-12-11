@@ -9,10 +9,6 @@
 | Adventure API 5.2.0 | Compile-only diagnostics components and formatting tests | Paper and Velocity supply Adventure. The plugin JARs package the shared FailGuard renderer and SVG only. |
 | JUnit 5.13.4 | Test-only | Not bundled |
 
-No runtime libraries are shaded in the foundation. Candidate Connector/J, HikariCP, Netty, BLAKE3, Zstandard, protocol-client and adapter dependencies need per-version provenance, compatibility, license and vulnerability review before adoption.
+Bouncy Castle bcprov-jdk18on 1.87 supplies BLAKE3 to the storage module packaged with the experimental Paper commit service. The Paper JAR includes the upstream `META-INF/LICENSE.md` and the multi-release classes. The original signed-archive metadata applies to the upstream JAR and is excluded when repackaging.
 
-
-Bouncy Castle bcprov-jdk18on 1.87 supplies BLAKE3 to the standalone storage module. Its published license and notices will need to accompany any future plugin packaging. It is not currently bundled in a plugin JAR.
-
-
-MariaDB Connector/J 3.5.7 is pinned for the database integration fixture. It is not currently bundled in a plugin JAR.
+MariaDB Connector/J 3.5.7 is pinned and packaged in the database integration probes. The shipped Paper service accepts a configured `DataSource`. The shipped Paper and Velocity JARs omit Connector/J. Commercial distribution requires per-version provenance, compatibility, license and vulnerability review of the packaged dependencies.

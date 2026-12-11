@@ -4,14 +4,18 @@ plugins {
 
 dependencies {
     implementation(project(":failguard-common"))
+    implementation(project(":failguard-database"))
+    implementation(project(":failguard-storage"))
     compileOnly("io.papermc.paper:paper-api:26.3.build.273-stable")
 }
 
 tasks.jar {
     archiveBaseName.set("FailGuard-Paper")
+    manifest.attributes("Multi-Release" to "true")
     dependsOn(configurations.runtimeClasspath)
     from(configurations.runtimeClasspath.map { files -> files.map(::zipTree) }) {
-        exclude("META-INF/MANIFEST.MF")
+        exclude("META-INF/MANIFEST.MF", "META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA",
+            "**/module-info.class")
     }
 }
 

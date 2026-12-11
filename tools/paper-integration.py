@@ -458,6 +458,12 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     else:
                         wait_for_start(primary, primary_log, "M6_PRIMARY_DRAINED")
                         wait_for_log(primary_client, client_log, f"Connected {direction} verified")
+                    if boundary in ("proxy-drain", "proxy-serial-transfers"):
+                        expected = ["1", "2"] if mode == "serial" else ["1"]
+                        observed = re.findall(r"M6_PAPER_ARTIFACT_COMMITTED sequence=(\d+)\b",
+                                              primary_log.read_text(encoding="utf-8", errors="replace"))
+                        if observed != expected:
+                            raise RuntimeError(f"Expected Paper artifact decisions {expected}, got {observed}. See {primary_log}")
                     if mode == "serial":
                         verify_serial_delivery(primary_log, proxy_log, client_log)
                     else:

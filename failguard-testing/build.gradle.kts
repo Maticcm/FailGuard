@@ -54,8 +54,9 @@ if (nativePaperHome.isPresent) {
         add(nativeProbe.compileOnlyConfigurationName, fileTree(home.resolve("libraries")) { include("**/*.jar") })
     }
     dependencies {
-        add(nativeProbe.implementationConfigurationName, project(":failguard-database"))
-        add(nativeProbe.implementationConfigurationName, project(":failguard-storage"))
+        add(nativeProbe.compileOnlyConfigurationName, project(":failguard-paper"))
+        add(nativeProbe.compileOnlyConfigurationName, project(":failguard-database"))
+        add(nativeProbe.compileOnlyConfigurationName, project(":failguard-storage"))
         add(nativeProbe.implementationConfigurationName, "org.mariadb.jdbc:mariadb-java-client:3.5.7")
     }
     tasks.register<Jar>("nativeProbeJar") {

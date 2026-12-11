@@ -10,6 +10,7 @@ import com.maticcm.failguard.database.RouteReleaseStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
+import com.maticcm.failguard.paper.FailGuardPaper;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.PrepareProtocol;
@@ -167,7 +168,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                         "V001__ownership.sql", "V002__committed_ticks.sql", "V003__route_closures.sql",
                         "V004__route_readiness.sql", "V005__release_permits.sql", "V006__simulation_health.sql",
                         "V007__proxy_boot.sql", "V008__proxy_successor_closures.sql"}) {
-                    try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream("/db/" + migration))) {
+                    try (InputStream input = Objects.requireNonNull(
+                            CommitStore.class.getResourceAsStream("/db/" + migration), migration)) {
                         statement.execute(new String(input.readAllBytes(), StandardCharsets.UTF_8));
                     }
                 }
@@ -466,98 +468,113 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), sequence, sequence - 1,
                     payload.toByteArray());
             long payloadEncoded = System.nanoTime();
-            try (var socket = (SSLSocket) tls.getSocketFactory().createSocket()) {
-                socket.connect(new InetSocketAddress("127.0.0.1", transportPort), 3000);
-                var parameters = socket.getSSLParameters();
-                parameters.setEndpointIdentificationAlgorithm("HTTPS");
-                socket.setSSLParameters(parameters);
-                if ("interrupted-prepare".equals(boundary)) {
-                    sendTruncatedPrepare(socket, mutation);
-                    return;
+            long receiptVerified;
+            long committed;
+            if ("proxy-serial-transfers".equals(boundary) || "proxy-drain".equals(boundary)) {
+                var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
+                var service = Objects.requireNonNull(installed).protectedCommitService(
+                        database, tls, new InetSocketAddress("127.0.0.1", transportPort), proofKey);
+                if (service.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                    throw new IllegalStateException("Protected commit service was not loaded from the Paper plugin");
                 }
-                DurabilityReceipt receipt;
-                try {
-                    receipt = PrepareProtocol.send(socket, mutation, proofKey);
-                } catch (EOFException closedWithoutReceipt) {
-                    if (!standbyDiskFull || baseline) {
-                        throw closedWithoutReceipt;
-                    }
-                    plugin.getLogger().info("M6_PRIMARY_NO_STORAGE_RECEIPT");
-                    return;
-                } catch (java.net.SocketTimeoutException timeout) {
-                    if (!"receipt-return-partition".equals(boundary)
-                            || !Files.exists(directory.resolve("receipt-lane-cut"))) {
-                        throw timeout;
-                    }
-                    channel.eventLoop().execute(() -> plugin.getLogger().info("M6_RECEIPT_RETURN_TIMED_OUT "
-                            + gate.metrics()));
-                    return;
-                }
-                long receiptVerified = System.nanoTime();
-                if (!baseline) {
-                    plugin.getLogger().info("M6_RECEIPT_VERIFIED");
-                    if ("after-prepare".equals(boundary) || (rollbackFixture && !rollbackDatabaseCrash)) {
+                var timing = service.commit(fence, mutation);
+                receiptVerified = timing.receiptVerifiedNanos();
+                committed = timing.committedNanos();
+                plugin.getLogger().info("M6_PAPER_ARTIFACT_COMMITTED sequence=" + sequence);
+            } else {
+                try (var socket = (SSLSocket) tls.getSocketFactory().createSocket()) {
+                    socket.connect(new InetSocketAddress("127.0.0.1", transportPort), 3000);
+                    var parameters = socket.getSSLParameters();
+                    parameters.setEndpointIdentificationAlgorithm("HTTPS");
+                    socket.setSSLParameters(parameters);
+                    if ("interrupted-prepare".equals(boundary)) {
+                        sendTruncatedPrepare(socket, mutation);
                         return;
                     }
-                }
-                boolean holdSql = ambiguousCommit || (rollbackDatabaseCrash && !baseline);
-                var commits = new CommitStore(holdSql ? stopAtCommit(database) : database, proofKey);
-                if ("stale-owner".equals(boundary)) {
-                    awaitMarker("replacement-elected");
+                    DurabilityReceipt receipt;
+                    try {
+                        receipt = PrepareProtocol.send(socket, mutation, proofKey);
+                    } catch (EOFException closedWithoutReceipt) {
+                        if (!standbyDiskFull || baseline) {
+                            throw closedWithoutReceipt;
+                        }
+                        plugin.getLogger().info("M6_PRIMARY_NO_STORAGE_RECEIPT");
+                        return;
+                    } catch (java.net.SocketTimeoutException timeout) {
+                        if (!"receipt-return-partition".equals(boundary)
+                                || !Files.exists(directory.resolve("receipt-lane-cut"))) {
+                            throw timeout;
+                        }
+                        channel.eventLoop().execute(() -> plugin.getLogger().info("M6_RECEIPT_RETURN_TIMED_OUT "
+                                + gate.metrics()));
+                        return;
+                    }
+                    receiptVerified = System.nanoTime();
+                    if (!baseline) {
+                        plugin.getLogger().info("M6_RECEIPT_VERIFIED");
+                        if ("after-prepare".equals(boundary) || (rollbackFixture && !rollbackDatabaseCrash)) {
+                            return;
+                        }
+                    }
+                    boolean holdSql = ambiguousCommit || (rollbackDatabaseCrash && !baseline);
+                    var commits = new CommitStore(holdSql ? stopAtCommit(database) : database, proofKey);
+                    if ("stale-owner".equals(boundary)) {
+                        awaitMarker("replacement-elected");
+                        try {
+                            commits.commit(fence, mutation, receipt);
+                        } catch (IllegalStateException stale) {
+                            if (!"Commit attempted without current ownership".equals(stale.getMessage())) {
+                                throw stale;
+                            }
+                            plugin.getLogger().info("M6_STALE_REJECTED");
+                            return;
+                        }
+                        throw new IllegalStateException("A stale live owner committed");
+                    }
                     try {
                         commits.commit(fence, mutation, receipt);
-                    } catch (IllegalStateException stale) {
-                        if (!"Commit attempted without current ownership".equals(stale.getMessage())) {
-                            throw stale;
+                    } catch (java.sql.SQLException failure) {
+                        if (commits.decide(mutation) != CommitStore.Outcome.COMMITTED) {
+                            throw failure;
                         }
-                        plugin.getLogger().info("M6_STALE_REJECTED");
-                        return;
-                    }
-                    throw new IllegalStateException("A stale live owner committed");
-                }
-                try {
-                    commits.commit(fence, mutation, receipt);
-                } catch (java.sql.SQLException failure) {
-                    if (commits.decide(mutation) != CommitStore.Outcome.COMMITTED) {
-                        throw failure;
                     }
                 }
-                if (baseline) {
-                    plugin.getLogger().info("M6_BASELINE_COMMITTED");
-                    if (rollbackDatabaseCrash) {
-                        awaitMarker("begin-open-sql-trial");
+                committed = System.nanoTime();
+            }
+            if (baseline) {
+                plugin.getLogger().info("M6_BASELINE_COMMITTED");
+                if (rollbackDatabaseCrash) {
+                    awaitMarker("begin-open-sql-trial");
+                }
+                plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    var player = plugin.getServer().getPlayerExact(CLIENT);
+                    if (player != null && ((CraftPlayer) player).getHandle().connection.connection.channel == channel) {
+                        baselineReady = true;
+                        signalInputReady(((CraftPlayer) player).getHandle());
                     }
-                    plugin.getServer().getScheduler().runTask(plugin, () -> {
-                        var player = plugin.getServer().getPlayerExact(CLIENT);
-                        if (player != null && ((CraftPlayer) player).getHandle().connection.connection.channel == channel) {
-                            baselineReady = true;
-                            signalInputReady(((CraftPlayer) player).getHandle());
-                        }
-                    });
-                } else {
-                    long committed = System.nanoTime();
-                    plugin.getLogger().info("M6_COMMIT_PHASE_MICROS inputToWorker=" + micros(workerStarted - inputNanos)
-                            + " renew=" + micros(leaseRenewed - workerStarted)
-                            + " credentials=" + micros(credentialsResolved - leaseRenewed)
-                            + " encodeNbt=" + micros(payloadEncoded - credentialsResolved)
-                            + " prepareAndVerify=" + micros(receiptVerified - payloadEncoded)
-                            + " decision=" + micros(committed - receiptVerified));
-                    plugin.getLogger().info("M6_COMMITTED millis="
-                            + TimeUnit.NANOSECONDS.toMillis(committed - inputNanos));
-                    switch (boundary) {
-                        case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
-                             "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
-                             "proxy-active-restart", "proxy-prefix-restart", "proxy-preownership-restart",
-                             "proxy-preclosure-restart", "proxy-serial-transfers" ->
-                                requestDrain(database, owners, fence, mutation, channel);
-                        case "proxy-unreleased-restart" ->
-                                awaitRestartWithoutPermit(database, owners, fence, mutation, channel);
-                        case "hold-count-budget", "hold-byte-budget" ->
-                                channel.eventLoop().execute(() -> queuePressureControl(channel));
-                        case "hold-protocol-transition" ->
-                                channel.writeAndFlush(ClientboundStartConfigurationPacket.INSTANCE);
-                        default -> { }
-                    }
+                });
+            } else {
+                plugin.getLogger().info("M6_COMMIT_PHASE_MICROS inputToWorker=" + micros(workerStarted - inputNanos)
+                        + " renew=" + micros(leaseRenewed - workerStarted)
+                        + " credentials=" + micros(credentialsResolved - leaseRenewed)
+                        + " encodeNbt=" + micros(payloadEncoded - credentialsResolved)
+                        + " prepareAndVerify=" + micros(receiptVerified - payloadEncoded)
+                        + " decision=" + micros(committed - receiptVerified));
+                plugin.getLogger().info("M6_COMMITTED millis="
+                        + TimeUnit.NANOSECONDS.toMillis(committed - inputNanos));
+                switch (boundary) {
+                    case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
+                         "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
+                         "proxy-active-restart", "proxy-prefix-restart", "proxy-preownership-restart",
+                         "proxy-preclosure-restart", "proxy-serial-transfers" ->
+                            requestDrain(database, owners, fence, mutation, channel);
+                    case "proxy-unreleased-restart" ->
+                            awaitRestartWithoutPermit(database, owners, fence, mutation, channel);
+                    case "hold-count-budget", "hold-byte-budget" ->
+                            channel.eventLoop().execute(() -> queuePressureControl(channel));
+                    case "hold-protocol-transition" ->
+                            channel.writeAndFlush(ClientboundStartConfigurationPacket.INSTANCE);
+                    default -> { }
                 }
             }
         } catch (Exception failure) {

@@ -37,6 +37,21 @@ class PluginPackagingTest {
     }
 
     @Test
+    void paperJarContainsProtectedCommitAndBundledCodecLicense() throws IOException {
+        try (JarFile paper = new JarFile(System.getProperty("failguard.paperJar"))) {
+            assertNotNull(paper.getEntry("com/maticcm/failguard/paper/ProtectedCommitService.class"));
+            assertNotNull(paper.getEntry("com/maticcm/failguard/database/CommitStore.class"));
+            assertNotNull(paper.getEntry("db/V001__ownership.sql"));
+            assertNotNull(paper.getEntry("db/V008__proxy_successor_closures.sql"));
+            assertNotNull(paper.getEntry("org/bouncycastle/crypto/digests/Blake3Digest.class"));
+            assertTrue(new String(read(paper, "META-INF/LICENSE.md"), StandardCharsets.UTF_8)
+                    .contains("Bouncy Castle"));
+            assertNull(paper.getEntry("org/mariadb/jdbc/MariaDbDataSource.class"));
+            assertNull(paper.getEntry("com/maticcm/failguard/testing/nativeprobe/DistributedTransferFixture.class"));
+        }
+    }
+
+    @Test
     void velocityJarContainsGeneratedMetadataAndEntrypoint() throws IOException {
         try (JarFile jar = new JarFile(System.getProperty("failguard.velocityJar"))) {
             assertEntrypoint(jar, "velocity-plugin.json", "com.maticcm.failguard.velocity.FailGuardVelocity");

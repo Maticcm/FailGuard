@@ -33,6 +33,8 @@ The standby journal withholds its signed receipt on Linux ENOSPC. Reopen repairs
 
 M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for signed route closure, staged recovery, client evidence and the open fault envelope.
 
+The installed Paper JAR composes the pinned standby prepare and fenced SQL decision service for connected full-drain and serial transfers. Runtime admission, capture, effect fencing, proxy authorization and recovery still require qualification through shipped entry points. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
+
 The stock play-to-configuration terminal packet changes the encoder during a held operation. The connected fixture closes the socket with the transition and held effects withheld, then independently verifies committed recovery in both transfer directions. [Fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 
 M6 performance evidence includes phase-separated connected transactions over loopback and controlled delay. See [benchmarks](BENCHMARKS.md) for the cold measurements and the remaining workload qualification.
