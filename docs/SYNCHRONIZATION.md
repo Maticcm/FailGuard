@@ -60,7 +60,7 @@ A dedicated worker accepts immutable snapshot-read requests without inspecting t
 
 `./gradlew --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --rerun-tasks --warning-mode fail` verified native Linux symbolic-link rejection, same-size same-timestamp approval rejection, and independently scoped roots. The linked native workflow runs the corresponding NTFS junction case on Windows. The test creates a real junction through `mklink /J` and confirms that it reaches its independent target before checking inventory and exact-byte approval refusal. The Linux symlink case uses a real symbolic link.
 
-The platform jobs generate a disposable directory with the existing pinned stock Paper connected fixture. They set `FAILGUARD_TEST_PAPER_ROOT` to the stopped server root and assert observed categories for its host settings, logs, plugin JAR and world members. The roadmap will retain partial status until those platform jobs pass after the manifest integration.
+The platform jobs generate a disposable directory with the existing pinned stock Paper connected fixture. They set `FAILGUARD_TEST_PAPER_ROOT` to the stopped server root and assert observed categories for its host settings, logs, plugin JAR and world members. The platform jobs passed after manifest integration.
 
 In [native run 48629293664](https://github.com/Maticcm/FailGuard/actions/runs/48629293664), Linux passed all applicable controls. Windows classified the stopped stock Paper root successfully. The two Windows temporary-directory controls were rejected at root validation because the runner's temp path resolves through an alias. The fixture now uses the real directory before introducing the controlled junction. The policy still rejects redirected roots.
 
@@ -148,3 +148,5 @@ unshare --user --map-root-user --mount --propagation private bash -c '
   FAILGUARD_TEST_STAGING_TMPFS="$1" ./gradlew --no-daemon clean test --warning-mode fail
 ' _ "$staging_tmpfs"
 ```
+
+After integrating #3, native run [48772250830](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) at `ae7740f` passed nine manifest tests and three applicable file-policy tests per operating system. Each platform skipped the other operating system’s link test. The tests forced two simultaneous publications and covered existing valid, absent and corrupt destination outcomes. The run qualifies FILES-01 for offline inventory and approvals. Activation and authoritative checkpoint association retain their own gates.
