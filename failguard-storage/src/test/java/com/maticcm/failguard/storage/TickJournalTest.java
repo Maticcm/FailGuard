@@ -9,12 +9,14 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.security.KeyPairGenerator;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 
 class TickJournalTest {
@@ -53,6 +55,54 @@ class TickJournalTest {
                 probe.destroyForcibly();
                 assertTrue(probe.waitFor(10, TimeUnit.SECONDS));
             }
+        }
+    }
+
+    @Test
+    @EnabledIfEnvironmentVariable(named = "FAILGUARD_TEST_JOURNAL_TMPFS", matches = ".+")
+    void realDiskExhaustionWithholdsReceiptAndPreservesCommittedPrefix() throws Exception {
+        int capacity = 2 * 1024 * 1024;
+        var filesystem = Path.of(System.getenv("FAILGUARD_TEST_JOURNAL_TMPFS")).toRealPath();
+        var space = Files.getFileStore(filesystem);
+        assertEquals("tmpfs", space.type());
+        assertEquals(capacity, space.getTotalSpace());
+        assertEquals(capacity, space.getUsableSpace());
+        try (var members = Files.list(filesystem)) {
+            assertEquals(0, members.count());
+        }
+        var path = filesystem.resolve("journal.wal");
+        var pressure = filesystem.resolve("test-pressure");
+        var baseline = transfer(1, 1, 0, 7, 3);
+        var next = new TickMutation(STREAM, new UUID(0, 12), 1, 2, 1, new byte[16 * 1024]);
+        var signingKeys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        byte[] committed;
+        try {
+            try (var journal = open(path)) {
+                journal.adoptEpoch(1);
+                var standby = new StandbyPrepare(journal, signingKeys.getPrivate());
+                assertTrue(standby.prepare(baseline).verifies(baseline, signingKeys.getPublic()));
+                journal.recordDecision(1, baseline.operation(), COMMITTED);
+                committed = Files.readAllBytes(path);
+                assertThrows(IOException.class, () -> Files.write(pressure, new byte[capacity],
+                        StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE));
+                assertEquals(0, space.getUsableSpace());
+                assertThrows(IOException.class, () -> standby.prepare(next));
+                assertTrue(Files.size(path) > committed.length, "Expected a partially written journal frame");
+                assertThrows(IllegalStateException.class, journal::pending);
+            }
+            try (var reopened = open(path)) {
+                assertArrayEquals(committed, Files.readAllBytes(path));
+                assertEquals(List.of(baseline), reopened.replayAfter(0));
+                assertTrue(reopened.pending().isEmpty());
+            }
+        } finally {
+            Files.deleteIfExists(pressure);
+        }
+        try (var reopened = open(path)) {
+            var receipt = new StandbyPrepare(reopened, signingKeys.getPrivate()).prepare(next);
+            assertTrue(receipt.verifies(next, signingKeys.getPublic()));
+            assertEquals(next, reopened.pending().orElseThrow());
+            assertEquals(List.of(baseline), reopened.replayAfter(0));
         }
     }
 

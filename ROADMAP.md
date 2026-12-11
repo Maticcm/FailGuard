@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **18.1%**
 
-**15/83** verified requirements · **18** partial · **15** experimental · **2** blocked · **33** not implemented
+**15/83** verified requirements · **18** partial · **16** experimental · **2** blocked · **32** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -25,7 +25,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Paper and Velocity integration | 2/4 | 50.0% | 0 | 1 | 0 | 1 |
 | Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 3 | 0 | 1 |
 | Tick-accurate replication | 1/3 | 33.3% | 0 | 1 | 1 | 0 |
-| Durable transaction journals | 1/3 | 33.3% | 0 | 0 | 0 | 2 |
+| Durable transaction journals | 1/3 | 33.3% | 0 | 1 | 0 | 1 |
 | Distributed commit protocol | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Player inventory and entity synchronization | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
@@ -102,7 +102,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | WAL-01 | [x] | Local forced journal with bounded worker | Process-kill, torn-tail, corruption, ordering, backpressure and replay tests. An independent process verified that same-JVM duplicate opens preserve writer custody on Linux and Windows. [Journal](docs/JOURNAL.md) |
 | WAL-02 | [ ] | Retention, segmentation and compaction | Pin referenced frames and snapshots before compaction. Implement atomic lineage replacement and safe cleanup. |
-| WAL-03 | [ ] | Storage durability qualification | Test file and directory provisioning, restart, I/O errors, disk exhaustion and platform storage semantics. |
+| WAL-03 | 🧪 | Storage durability qualification | A real Linux filesystem exhaustion test prevents a standby receipt after a partial journal write, preserves the committed prefix and verifies retry after reopen. Connected fault, I/O error and power-loss qualification remain open. [Journal](docs/JOURNAL.md) |
 
 ## Distributed commit protocol
 

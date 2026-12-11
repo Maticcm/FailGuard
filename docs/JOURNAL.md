@@ -23,3 +23,20 @@ Windows x64, Intel Core i7-7700, Temurin 25, local workspace volume. One process
 | Decision and force | 1.179 ms | 1.786 ms | 5.027 ms |
 
 The codec allocated 17,520 bytes on average per measured iteration by JDK thread allocation accounting. Total retained heap and production tick overhead were outside this benchmark. Run `gradlew.bat :failguard-storage:journalBenchmark -PbenchmarkJournal=.local/new-benchmark.wal` with a fresh path.
+## Real filesystem exhaustion
+
+The isolated Linux fixture fills a private 2 MiB tmpfs after forcing a committed baseline. The next prepare appends a partial frame before the kernel rejects the write. The standby returns no durability receipt and its failed journal handle requires reopen. The test reopens while the filesystem is still full, compares the restored bytes to the exact baseline and verifies an empty pending slot. After space is reclaimed, the same mutation can be prepared and its receipt verifies against the signing identity. It remains pending until a separate authoritative decision.
+
+```bash
+journal_tmpfs=$(mktemp -d)
+trap 'rmdir "$journal_tmpfs"' EXIT
+export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
+unshare --user --map-root-user --mount --propagation private bash -c '
+  set -eu
+  mount -t tmpfs -o size=2m,nosuid,nodev,noexec tmpfs "$1"
+  trap '\''umount "$1"'\'' EXIT
+  FAILGUARD_TEST_JOURNAL_TMPFS="$1" ./gradlew --no-daemon :failguard-storage:test --tests "*TickJournalTest" --warning-mode fail
+' _ "$journal_tmpfs"
+```
+
+Ubuntu on WSL with Temurin 25.0.1 passed all eight journal tests. This exercises the standby prepare worker and local journal. The connected cluster, disk device failures and power loss require additional evidence.
