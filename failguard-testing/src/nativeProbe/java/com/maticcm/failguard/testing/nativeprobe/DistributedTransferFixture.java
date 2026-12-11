@@ -90,7 +90,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final Path playerData;
     private final Path playerAdvancements;
     private final String boundary = System.getProperty("failguard.fixture.boundary");
-    private final boolean rollbackFixture = "baseline-rollback".equals(boundary) || "proxy-rollback".equals(boundary);
+    private final boolean rollbackDatabaseCrash = "proxy-rollback-database".equals(boundary);
+    private final boolean rollbackFixture = "baseline-rollback".equals(boundary)
+            || "proxy-rollback".equals(boundary) || rollbackDatabaseCrash;
     private final boolean ambiguousDatabaseCrash = "proxy-ambiguous-database".equals(boundary);
     private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary)
             || "proxy-ambiguous".equals(boundary) || ambiguousDatabaseCrash;
@@ -98,7 +100,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean processStallFixture = "proxy-process-stall".equals(boundary);
     private final boolean linkPartitionFixture = "proxy-link-partition".equals(boundary);
     private final boolean databaseOutageFixture = "proxy-database-outage".equals(boundary);
-    private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary) || ambiguousDatabaseCrash;
+    private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary)
+            || ambiguousDatabaseCrash || rollbackDatabaseCrash;
     private final boolean prefixRestartFixture = "proxy-prefix-restart".equals(boundary);
     private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary) || prefixRestartFixture;
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
@@ -402,12 +405,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 long receiptVerified = System.nanoTime();
                 if (!baseline) {
                     plugin.getLogger().info("M6_RECEIPT_VERIFIED");
-                    if ("after-prepare".equals(boundary) || rollbackFixture) {
+                    if ("after-prepare".equals(boundary) || (rollbackFixture && !rollbackDatabaseCrash)) {
                         return;
                     }
                 }
-                var commits = new CommitStore(ambiguousCommit
-                        ? stopBeforeCommitReturns(database) : database, proofKey);
+                boolean holdSql = ambiguousCommit || (rollbackDatabaseCrash && !baseline);
+                var commits = new CommitStore(holdSql ? stopAtCommit(database) : database, proofKey);
                 if ("stale-owner".equals(boundary)) {
                     awaitMarker("replacement-elected");
                     try {
@@ -430,6 +433,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 }
                 if (baseline) {
                     plugin.getLogger().info("M6_BASELINE_COMMITTED");
+                    if (rollbackDatabaseCrash) {
+                        awaitMarker("begin-open-sql-trial");
+                    }
                     plugin.getServer().getScheduler().runTask(plugin, () -> {
                         var player = plugin.getServer().getPlayerExact(CLIENT);
                         if (player != null && ((CraftPlayer) player).getHandle().connection.connection.channel == channel) {
@@ -830,7 +836,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
     }
 
-    private javax.sql.DataSource stopBeforeCommitReturns(javax.sql.DataSource database) {
+    private javax.sql.DataSource stopAtCommit(javax.sql.DataSource database) {
         return (javax.sql.DataSource) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {javax.sql.DataSource.class}, (proxy, method, arguments) -> {
                     Object result = invoke(database, method, arguments);
@@ -839,14 +845,17 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     }
                     return java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
                             new Class<?>[] {java.sql.Connection.class}, (wrapper, call, parameters) -> {
-                                Object response = invoke(connection, call, parameters);
-                                if ("commit".equals(call.getName())) {
-                                    plugin.getLogger().info("M6_SQL_REPLY_HELD");
-                                    if (!new java.util.concurrent.CountDownLatch(1).await(12, TimeUnit.SECONDS)) {
-                                        throw new java.sql.SQLException("Fixture did not terminate primary");
-                                    }
+                                if (!"commit".equals(call.getName())) {
+                                    return invoke(connection, call, parameters);
                                 }
-                                return response;
+                                if (rollbackDatabaseCrash) {
+                                    plugin.getLogger().info("M6_SQL_TRANSACTION_OPEN");
+                                } else {
+                                    invoke(connection, call, parameters);
+                                    plugin.getLogger().info("M6_SQL_REPLY_HELD");
+                                }
+                                new java.util.concurrent.CountDownLatch(1).await(12, TimeUnit.SECONDS);
+                                throw new java.sql.SQLException("Fixture did not terminate primary");
                             });
                 });
     }

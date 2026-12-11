@@ -60,7 +60,8 @@ public final class ProxyRouteFixture {
     private final boolean watchHealth = "proxy-stall".equals(boundary) || "proxy-process-stall".equals(boundary);
     private final boolean watchLink = "proxy-link-partition".equals(boundary);
     private final boolean watchAuthority = "proxy-database-outage".equals(boundary)
-            || "shared-database-outage".equals(boundary) || "proxy-ambiguous-database".equals(boundary);
+            || "shared-database-outage".equals(boundary) || "proxy-ambiguous-database".equals(boundary)
+            || "proxy-rollback-database".equals(boundary);
     private final boolean activeRestart = "proxy-active-restart".equals(boundary) || "proxy-prefix-restart".equals(boundary);
     private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary);
     private OwnershipStore ownership;

@@ -109,7 +109,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | COMMIT-01 | [x] | Standalone authenticated prepare and MariaDB marker | Nine real MariaDB tests passed with the buffered v1 exchange, including mutual TLS, forced prepare, receipt verification, ambiguous COMMIT readback and replay. [Database evidence](docs/DATABASE_OWNERSHIP.md) |
-| COMMIT-02 | 🧪 | Complete distributed gameplay commit | Stock Velocity signs the exact committed operation for release, and Paper verifies it before drain. Pre-release crashes through the proxy verify both rollback to the starting checkpoint and recovery of a committed decision with a lost SQL reply. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| COMMIT-02 | 🧪 | Complete distributed gameplay commit | Stock Velocity signs the exact committed operation for release, and Paper verifies it before drain. Abrupt MariaDB restarts verified both rollback to the starting checkpoint with a second SQL transaction open and recovery of the new checkpoint with its COMMIT reply withheld. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | COMMIT-03 | 🟡 | Checkpoint reconciliation and receipt key lifecycle | Detached recovery verifies the journal against the SQL head and resolves older prepares. MariaDB readback exposes an immutable, digest-checked checkpoint identity to synchronization. Retention pinning, general plugin application and peer-key rotation remain open. [Evidence](docs/DATABASE_OWNERSHIP.md#committed-checkpoint-reference) |
 
 ## MariaDB integration and ownership fencing
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. An expired lease alone cannot authorize recovery. Disposable MariaDB restarts verified read-only recovery with release held and with the COMMIT reply withheld from the source. Database death before COMMIT takes effect, storage faults and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. An expired lease alone cannot authorize recovery. Disposable MariaDB restarts verified read-only recovery before SQL commitment, with the COMMIT reply withheld and with a confirmed release held. Storage faults and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

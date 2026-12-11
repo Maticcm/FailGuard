@@ -13,6 +13,7 @@ param(
     [switch]$SharedDatabaseOutage,
     [switch]$SharedDatabaseProcessCrash,
     [switch]$AmbiguousDatabaseProcessCrash,
+    [switch]$RollbackDatabaseProcessCrash,
     [switch]$ProxyRestart,
     [switch]$ProxyActiveRestart,
     [switch]$ProxyPrefixRestart,
@@ -23,7 +24,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$superviseCrash = $SharedDatabaseProcessCrash -or $AmbiguousDatabaseProcessCrash
+$superviseCrash = $SharedDatabaseProcessCrash -or $AmbiguousDatabaseProcessCrash -or $RollbackDatabaseProcessCrash
 if ($superviseCrash -and (!$Distributed -or !$ProxyFence)) {
     throw 'The database crash control requires -Distributed and -ProxyFence.'
 }
@@ -92,6 +93,7 @@ try {
         if ($ProxyDatabaseOutage) { $options += '--proxy-database-outage' }
         if ($SharedDatabaseOutage -or $SharedDatabaseProcessCrash) { $options += '--shared-database-outage' }
         if ($AmbiguousDatabaseProcessCrash) { $options += '--ambiguous-database-crash' }
+        if ($RollbackDatabaseProcessCrash) { $options += '--rollback-database-crash' }
         if ($ProxyRestart) { $options += '--proxy-restart' }
         if ($ProxyActiveRestart) { $options += '--proxy-active-restart' }
         if ($ProxyPrefixRestart) { $options += '--proxy-prefix-restart' }
