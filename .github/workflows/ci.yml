@@ -29,6 +29,15 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
+          cache-dependency-path: &gradle-dependency-paths |
+            **/*.gradle*
+            **/gradle.properties
+            **/gradle-wrapper.properties
+            buildSrc/**/Versions.kt
+            buildSrc/**/Dependencies.kt
+            gradle/*.versions.toml
+            **/versions.properties
+            gradlew
       - run: python3 tools/gradle_ci.py --log build/ci-gradle.log build
       - run: python3 -m unittest discover -s tools -p 'test_*.py'
 
@@ -46,6 +55,7 @@ jobs:
             failguard-velocity/build/libs/*.jar
 
   mariadb:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 12
     services:
@@ -75,6 +85,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
+          cache-dependency-path: *gradle-dependency-paths
       - name: Run real MariaDB integration tests
         env:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
@@ -96,6 +107,7 @@ jobs:
             failguard-database/build/reports/tests/mariadbTest/
 
   connected-paper:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -135,6 +147,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
+          cache-dependency-path: *gradle-dependency-paths
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26.12.1'
