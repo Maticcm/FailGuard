@@ -171,7 +171,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FILES-01 | 🟡 | File inventory and deployment policy | Standalone inventory passed Linux policy tests, including the pinned Paper player-data layout. Exact-byte approval, native Windows qualification and deployment integration remain open. [Synchronization](docs/SYNCHRONIZATION.md) |
+| FILES-01 | 🟡 | File inventory and deployment policy | Standalone inventory passed Linux policy and exact-byte approval tests, including the pinned Paper player-data layout. Native Windows qualification and deployment integration remain open. [Synchronization](docs/SYNCHRONIZATION.md) |
 | FILES-02 | [ ] | Staged install, deletions and revision control | Validate destinations, allowlists, manifests, restarts, licensing and rollback. Prevent stale resurrection. |
 | FILES-03 | [ ] | Stable updates and reconciliation | Track revisions/watch signals and reconcile deletion, restart, exceptions and unsupported artifacts. |
 
@@ -180,7 +180,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
-| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Streaming BLAKE3 observation verifies two reads from private snapshot inputs and rejects changed bytes. Manifests, persistent indexing and candidate lineage remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) |
+| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned local deployment manifests validate direct lineage, exact-byte artifact approvals and deletion tombstones through directory-to-file replacements. Abrupt-process publication tests passed. Authoritative checkpoint binding and activation remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) |
 | HASH-03 | [ ] | Merkle indexes | Qualify incremental comparisons against a baseline and implement when workloads justify them. |
 
 ## Incremental synchronization and binary deltas
