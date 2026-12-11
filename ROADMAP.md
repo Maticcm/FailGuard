@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **18** partial · **14** experimental · **2** blocked · **35** not implemented
+**14/83** verified requirements · **18** partial · **15** experimental · **2** blocked · **34** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -38,7 +38,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
-| Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
+| Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
 | World pruning and storage management | 0/3 | 0.0% | 1 | 1 | 0 | 1 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
 | Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
@@ -202,7 +202,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | CACHE-01 | 🟡 | Explainable chunk scoring | Standalone tier, numeric weight, reason and aged-budget tests passed. Required work bypasses background scores. Persistent observations and runtime integration remain open. [Chunk priority](docs/CHUNK_PRIORITY.md) |
-| CACHE-02 | [ ] | Bounded candidate prefetch | Predict movement and known destinations while preserving checkpoint priority and resource limits. |
+| CACHE-02 | 🧪 | Bounded candidate prefetch | Deterministic motion and destination planning passed budget, cancellation and synthetic accuracy tests. Cache execution and authoritative integration remain open. [Prefetch experiment](docs/CHUNK_PREFETCH.md) |
 
 ## World pruning and storage management
 

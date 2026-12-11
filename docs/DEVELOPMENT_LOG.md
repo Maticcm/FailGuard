@@ -16,6 +16,9 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added explainable chunk scoring and bounded batch selection for CACHE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified dwell thresholds, reasons, required-order refusal, surplus capacity for aged jobs, duplicate handling and deterministic shuffled inputs. [Chunk priority evidence](CHUNK_PRIORITY.md)
+- AGENT-02 measured a deterministic prefetch experiment for CACHE-02. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified budget and cancellation controls. Synthetic one-step samples hit 97 of 97 straight visits and 85 of 97 mostly straight visits. The two-direction confidence rule skipped all 97 zigzag predictions. [Prefetch evidence](CHUNK_PREFETCH.md)
+
 - AGENT-02 added detached deployment staging for FILES-02. The storage test suite verified policy limits, strict membership and dropped or altered payloads. Two forcibly terminated worker JVMs exercised pre-publication retry and post-publication verification. [Staging evidence](SYNCHRONIZATION.md#detached-staging)
 - AGENT-02 added exact staged membership and achieved durability to detached FILES-02 evidence. The storage suite passed first publication, immutable evidence and readback that reports verification without claiming a fresh file force.
 
