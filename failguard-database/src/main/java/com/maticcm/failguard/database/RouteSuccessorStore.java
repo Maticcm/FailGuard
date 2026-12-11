@@ -1,11 +1,11 @@
 package com.maticcm.failguard.database;
 
 import com.maticcm.failguard.database.OwnershipStore.Fence;
+import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
-import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
@@ -34,7 +34,7 @@ public final class RouteSuccessorStore {
             """;
 
     private record Closure(Fence owner, UUID predecessor, UUID successor, long generation,
-                           CommitStore.Head head, byte[] signature) {
+                           CommittedHead head, byte[] signature) {
     }
 
     private final OwnershipStore ownership;
@@ -114,12 +114,10 @@ public final class RouteSuccessorStore {
                 && matches(closure, boots.readVerified(connection, stream), CommitStore.readHead(connection, stream));
     }
 
-    private boolean matches(Closure closure, ProxyBootStore.Proof boot, CommitStore.Head head) throws SQLException {
-        return boot != null && head != null && boot.generation() == closure.generation()
+    private boolean matches(Closure closure, ProxyBootStore.Proof boot, CommittedHead head) throws SQLException {
+        return boot != null && boot.generation() == closure.generation()
                 && boot.predecessor().equals(predecessor) && boot.session().equals(successor)
-                && head.epoch() == closure.owner().epoch() && head.tick() == closure.head().tick()
-                && head.operation().equals(closure.head().operation())
-                && MessageDigest.isEqual(head.digest(), closure.head().digest()) && verifies(closure);
+                && closure.head().equals(head) && verifies(closure);
     }
 
     static boolean hasStoredClosure(Connection connection, Fence owner) throws SQLException {
@@ -134,7 +132,7 @@ public final class RouteSuccessorStore {
                     return null;
                 }
                 var owner = new Fence(stream, readId(row.getBytes(1)), epoch);
-                var head = new CommitStore.Head(readId(row.getBytes(5)), row.getLong(6), epoch, row.getBytes(7));
+                var head = new CommittedHead(stream, readId(row.getBytes(5)), epoch, row.getLong(6), row.getBytes(7));
                 return new Closure(owner, readId(row.getBytes(2)), readId(row.getBytes(3)), row.getLong(4),
                         head, row.getBytes(8));
             }
@@ -161,7 +159,7 @@ public final class RouteSuccessorStore {
         request.setLong(2, epoch);
     }
 
-    private static byte[] message(Fence owner, UUID predecessor, UUID successor, long generation, CommitStore.Head head) {
+    private static byte[] message(Fence owner, UUID predecessor, UUID successor, long generation, CommittedHead head) {
         return ByteBuffer.allocate(DOMAIN.length + 5 * 16 + 3 * Long.BYTES + DurabilityReceipt.DIGEST_BYTES)
                 .put(DOMAIN).put(OwnershipStore.id(owner.stream())).putLong(owner.epoch())
                 .put(OwnershipStore.id(owner.session())).put(OwnershipStore.id(predecessor))

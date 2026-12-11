@@ -29,6 +29,7 @@ final class LiveTransferInput extends ChannelInboundHandlerAdapter {
     private Click allowedClick;
     private boolean offered;
     private boolean rejectedClick;
+    private boolean rejectedAfterAdmission;
 
     LiveTransferInput(Logger logger, LiveOutputHold output) {
         this.logger = logger;
@@ -53,7 +54,13 @@ final class LiveTransferInput extends ChannelInboundHandlerAdapter {
                 context.fireChannelRead(message);
                 return;
             }
-            if (!rejectedClick) {
+            if (offered && allowedClick == null) {
+                if (!rejectedAfterAdmission) {
+                    logger.info("M6_CLIENT_CLICK_REJECTED scope=consumed held="
+                            + Objects.requireNonNull(output).isArmed());
+                    rejectedAfterAdmission = true;
+                }
+            } else if (!rejectedClick) {
                 String scope = allowedClick == null ? "closed" : "offered";
                 logger.info("M6_CLIENT_CLICK_REJECTED scope=" + scope);
                 rejectedClick = true;
