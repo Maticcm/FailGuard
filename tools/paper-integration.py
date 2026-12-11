@@ -739,19 +739,25 @@ def verify_restart_after_staging(original, replacement, primary_log, standby_run
             payload = bytearray(blob.read_bytes())
             payload[-1] ^= 1
             blob.write_bytes(payload)
+        elif tampered == "chest":
+            (case / "damage-staged-chest").touch(exist_ok=False)
         elif tampered:
             tamper_staged_player(standby_log.parent, direction)
         (case / "verify-restart-readiness").touch(exist_ok=False)
         if tampered:
-            failure = ("Content object digest or length mismatch" if tampered == "pin"
-                       else "Staged native player files differ from the committed checkpoint")
+            target, failure = {
+                "pin": ("pinned lineage", "Content object digest or length mismatch"),
+                "chest": ("staged chest", "Staged chest differs from the committed checkpoint"),
+                "player": ("staged file", "Staged native player files differ from the committed checkpoint"),
+            }[tampered]
+            if tampered == "chest":
+                wait_for_log(standby, standby_log, "M6_STAGED_CHEST_DAMAGED")
             wait_for_log(standby, standby_log, "M6_STAGED_RECOVERY_REJECTED", failure)
             run(client_command(client, port, direction, "denied-readiness"),
                 case, 10, case / "proxy-restart-tampered-client.log")
             if ("M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace")
                     or "M6_PROXY_STANDBY_ROUTE" in log.read_text(encoding="utf-8", errors="replace")):
                 raise RuntimeError(f"Staged corruption opened a recovery route. See {standby_log}")
-            target = "pinned lineage" if tampered == "pin" else "staged file"
             print(f"{direction} restart: {target} corruption refused before client admission", flush=True)
             return
         if repeated:
@@ -834,8 +840,9 @@ def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False, se
 
 def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None,
                      tampered_restart=False, database_control_root=None, journal_directory=None):
-    label = (f"{boundary}-pin-tampered" if tampered_restart == "pin"
-             else f"{boundary}-tampered" if tampered_restart else boundary)
+    label = boundary
+    if tampered_restart:
+        label += "-tampered" if tampered_restart == "player" else f"-{tampered_restart}-tampered"
     if database_control_root is not None and boundary == "shared-database-outage":
         label = f"{boundary}-process-crash"
     database_control = (database_control_root / f"request-{uuid.uuid4()}"
@@ -1038,6 +1045,8 @@ def main():
                         help="restart the proxy and verify refusal of tampered staged player state")
     parser.add_argument("--proxy-restart-pin-tampered", action="store_true",
                         help="restart the proxy and verify refusal of a corrupted pinned recovery member")
+    parser.add_argument("--proxy-restart-chest-tampered", action="store_true",
+                        help="restart the proxy and verify refusal of a changed staged chest")
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
@@ -1082,7 +1091,8 @@ def main():
             not args.proxy_fence or args.proxy_drain):
         parser.error("Proxy loss fixtures require --proxy-fence and select their own cases")
     if (args.proxy_restart or args.proxy_repeat_restart or args.proxy_restart_tampered or args.proxy_restart_pin_tampered
-            or args.proxy_active_restart or args.proxy_prefix_restart or args.proxy_preownership_restart
+            or args.proxy_restart_chest_tampered or args.proxy_active_restart or args.proxy_prefix_restart
+            or args.proxy_preownership_restart
             or args.proxy_preclosure_restart or args.proxy_unreleased_restart) and (
             not args.proxy_fence or args.proxy_drain):
         parser.error("Proxy restart fixtures require --proxy-fence and select their own cases")
@@ -1164,7 +1174,8 @@ def run_fixtures(args, root, direct_boundaries):
             if args.proxy_unreleased_restart:
                 recovery_cases += ("proxy-unreleased-restart",)
             drain_cases = ("proxy-fence", "proxy-drain", "proxy-prefix") if args.proxy_drain else ("proxy-fence",)
-            tampering = args.proxy_restart_tampered or args.proxy_restart_pin_tampered
+            tampering = (args.proxy_restart_tampered or args.proxy_restart_pin_tampered
+                         or args.proxy_restart_chest_tampered)
             proxy_cases = recovery_cases or (() if tampering else drain_cases)
             if args.proxy_serial_transfers:
                 proxy_cases = (*proxy_cases, "proxy-serial-transfers") if args.proxy_drain or recovery_cases else (
@@ -1175,12 +1186,11 @@ def run_fixtures(args, root, direct_boundaries):
                                      args.database_crash_control if boundary in ("shared-database-outage",
                                                                                  "proxy-ambiguous-database",
                                                                                  "proxy-rollback-database") else None))
-            if args.proxy_restart_tampered:
-                distributed_case(root, java, paper, runtime, client, direction, "proxy-restart",
-                                 args.transport_delay_ms, velocity=velocity, tampered_restart=True)
-            if args.proxy_restart_pin_tampered:
-                distributed_case(root, java, paper, runtime, client, direction, "proxy-restart",
-                                 args.transport_delay_ms, velocity=velocity, tampered_restart="pin")
+            for enabled, target in ((args.proxy_restart_tampered, "player"), (args.proxy_restart_pin_tampered, "pin"),
+                                    (args.proxy_restart_chest_tampered, "chest")):
+                if enabled:
+                    distributed_case(root, java, paper, runtime, client, direction, "proxy-restart",
+                                     args.transport_delay_ms, velocity=velocity, tampered_restart=target)
             continue
         if args.distributed:
             for boundary in direct_boundaries:

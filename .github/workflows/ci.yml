@@ -206,6 +206,7 @@ jobs:
         run: >-
           python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
           --proxy-restart --proxy-repeat-restart --proxy-restart-tampered --proxy-restart-pin-tampered
+          --proxy-restart-chest-tampered
       - name: Verify stock Velocity restart around release and closure
         if: matrix.suite == 'proxy-release-restart'
         env:

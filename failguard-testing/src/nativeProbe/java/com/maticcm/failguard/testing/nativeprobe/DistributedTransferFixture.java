@@ -81,8 +81,6 @@ import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ProblemReporter;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.server.level.ServerPlayer;
@@ -119,6 +117,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final String proxySession = System.getProperty("failguard.fixture.proxySession");
     private final Path directory = Path.of(System.getProperty("failguard.fixture.directory"));
     private final Path recoveryWorld;
+    private final org.bukkit.World recoveryLevel;
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean standbyDiskFull = "standby-disk-full".equals(boundary);
     private final Path journalPath = Path.of(System.getProperty("failguard.fixture.journal",
@@ -176,6 +175,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 : null;
         var server = ((org.bukkit.craftbukkit.CraftServer) plugin.getServer()).getServer();
         recoveryWorld = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).getParent().getParent();
+        recoveryLevel = plugin.getServer().getWorlds().getFirst();
         io.execute(standby ? this::runStandby : this::preparePrimary);
     }
 
@@ -318,6 +318,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             }
             plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
                 try {
+                    if (standby) {
+                        var position = BlockPos.of(recovered.getLong("chestPosition").orElseThrow());
+                        if (!(player.level().getBlockEntity(position) instanceof ChestBlockEntity staged)) {
+                            throw new IllegalStateException("The recovered chest is unavailable to the client");
+                        }
+                        chest = staged;
+                    }
                     player.openMenu(chest).orElseThrow();
                     if (standby) {
                         DistributedTransferState.restoreCursor(player, recovered.getCompound("state").orElseThrow());
@@ -1086,8 +1093,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     Files.createDirectories(catalogDirectory);
                     try (var catalog = ContentCatalog.open(catalogDirectory, 4096,
                             TickMutation.MAX_PAYLOAD_BYTES + 64, TickJournal.DEFAULT_LIMIT);
-                            var staged = recovery.stage(acquired.get(), replay, deployment, catalog, recoveryWorld)) {
-                        stageChest();
+                            var staged = recovery.stage(acquired.get(), replay, deployment, catalog, recoveryWorld,
+                                    recoveryLevel)) {
                         owner = acquired.get();
                         if ("proxy-restart".equals(boundary) || repeatedRestart) {
                             plugin.getLogger().info("M6_RESTART_RECOVERY_STAGED");
@@ -1100,6 +1107,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                                 plugin.getLogger().info("M6_STANDBY_LATEST_BOOT_VERIFIED");
                             } else {
                                 awaitMarker("verify-restart-readiness");
+                                if (Files.exists(directory.resolve("damage-staged-chest"))) {
+                                    damageStagedChest();
+                                }
                             }
                         }
                         if (servingProxy != null && "proxy-fence".equals(boundary)) {
@@ -1107,7 +1117,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             awaitMarker("resume-readiness");
                         }
                         try {
-                            admission = staged.verifyAndPublish(servingProxy, this::verifyStagedChest);
+                            admission = staged.verifyAndPublish(servingProxy);
                         } catch (PaperRecoveryService.VerificationFailure invalid) {
                             if ("proxy-restart".equals(boundary) || repeatedRestart) {
                                 plugin.getLogger().log(java.util.logging.Level.WARNING,
@@ -1355,42 +1365,23 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
     }
 
-    private void stageChest() throws Exception {
-        onServerThread(() -> {
-            var world = (org.bukkit.craftbukkit.CraftWorld) plugin.getServer().getWorlds().getFirst();
-            var level = world.getHandle();
-            var position = BlockPos.of(recovered.getLong("chestPosition").orElseThrow());
-            level.setBlock(position, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
-            chest = (ChestBlockEntity) level.getBlockEntity(position);
-            DistributedTransferState.restoreChest(level, chest, recovered.getCompound("state").orElseThrow());
-        });
-    }
-
-    private void verifyStagedChest() throws Exception {
-        onServerThread(() -> {
-            var world = (org.bukkit.craftbukkit.CraftWorld) plugin.getServer().getWorlds().getFirst();
-            var level = world.getHandle();
-            var position = BlockPos.of(recovered.getLong("chestPosition").orElseThrow());
-            if (!level.getBlockState(position).equals(Blocks.CHEST.defaultBlockState())
-                    || !(level.getBlockEntity(position) instanceof ChestBlockEntity staged)) {
-                throw new IllegalStateException("The staged chest changed before proxy restart");
-            }
-            DistributedTransferState.verifyChest(level, staged, recovered.getCompound("state").orElseThrow());
-            chest = staged;
-        });
-    }
-
-    private void onServerThread(Runnable action) throws Exception {
-        var applied = new java.util.concurrent.CompletableFuture<Void>();
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
+    private void damageStagedChest() throws Exception {
+        var position = BlockPos.of(recovered.getLong("chestPosition").orElseThrow());
+        var damaged = new java.util.concurrent.CompletableFuture<Void>();
+        recoveryLevel.getChunkAtAsync(position.getX() >> 4, position.getZ() >> 4, false, chunk -> {
             try {
-                action.run();
-                applied.complete(null);
+                var level = ((org.bukkit.craftbukkit.CraftWorld) recoveryLevel).getHandle();
+                if (chunk == null || !(level.getBlockEntity(position) instanceof ChestBlockEntity staged)) {
+                    throw new IllegalStateException("The chest fault requires an already staged chest");
+                }
+                staged.setItem(0, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIRT));
+                plugin.getLogger().info("M6_STAGED_CHEST_DAMAGED");
+                damaged.complete(null);
             } catch (Exception failure) {
-                applied.completeExceptionally(failure);
+                damaged.completeExceptionally(failure);
             }
         });
-        applied.get(10, TimeUnit.SECONDS);
+        damaged.get(10, TimeUnit.SECONDS);
     }
 
     private MariaDbDataSource database() throws java.sql.SQLException {

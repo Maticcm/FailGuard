@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Hosted commit `bbc4253` passed all nine jobs. Exact-generation pin qualification recorded exit 0 for ten Windows and eight Ubuntu WSL connected cases. Both platforms refused corrupted pinned members before admission in both transfer directions. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48887033109) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: Hosted commit `bbc4253` passed all nine jobs. Shipped chest restoration recorded exit 0 for six Windows and ten Ubuntu WSL connected cases. Both platforms refused damaged chests before readiness in both transfer directions. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48887033109) · [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -86,7 +86,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | NATIVE-01 | 🧪 | Bounded chest transfer after-images | The installed Paper plugin captures the detached native checkpoint on its owning thread and encodes it on an I/O worker. The direct baseline test compares the full checkpoint against the original typed adapter. Connected clients verify read-only recovery of native item state in both directions. Broader state coverage and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-02 | 🧪 | Authoritative packet tracing and gating | The shipped Paper gate rejects seven quick-move mismatches and arms the output fence before forwarding the offered click. Independent clients require the matching release witness before inventory, advancement and recipe effects on the same connection. Other gameplay and multi-client effect boundaries remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-03 | 🧪 | Native advancement and recipe state closure | The installed Paper adapter captures persistent advancements and normalized recipe state. The pinned fixture restores them on another Paper JVM and observes the client projection. Arbitrary plugin and datapack rewards remain unqualified. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| NATIVE-04 | 🧪 | Restore-before-simulation activation | Shipped Paper verifies and pins the exact committed lineage, restores from the pinned head, verifies player files and the live chest, and rechecks custody and readiness at read-only admission. Full simulation barriers, deployment coverage and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NATIVE-04 | 🧪 | Restore-before-simulation activation | Shipped Paper verifies and pins the exact committed lineage, restores player files and the native chest from the pinned head, and rechecks custody and readiness at read-only admission. Full simulation barriers, deployment coverage and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 
 ## Tick-accurate replication
 

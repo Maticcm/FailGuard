@@ -57,8 +57,7 @@ public final class FailGuardPaper extends JavaPlugin {
                                                          PublicKey proxyKey, PrivateKey signingKey) {
         requirePinnedPaper();
         try {
-            return new PaperRecoveryService(getServer().getClass().getClassLoader(), database, standbyKey,
-                    proxyKey, signingKey);
+            return new PaperRecoveryService(this, database, standbyKey, proxyKey, signingKey);
         } catch (ReflectiveOperationException | LinkageError incompatible) {
             throw new IllegalStateException("Pinned Paper recovery bindings are unavailable", incompatible);
         }

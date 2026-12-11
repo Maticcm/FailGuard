@@ -42,24 +42,6 @@ final class DistributedTransferState {
         return tag;
     }
 
-    static void restoreChest(net.minecraft.server.level.ServerLevel level, Container chest, CompoundTag tag) {
-        var expected = tag.getCompound("container").orElseThrow();
-        var ops = RegistryOps.create(NbtOps.INSTANCE, level.registryAccess());
-        restore(chest, expected, ops);
-        verifyChestContents(chest, expected, ops);
-    }
-
-    static void verifyChest(net.minecraft.server.level.ServerLevel level, Container chest, CompoundTag tag) {
-        verifyChestContents(chest, tag.getCompound("container").orElseThrow(),
-                RegistryOps.create(NbtOps.INSTANCE, level.registryAccess()));
-    }
-
-    private static void verifyChestContents(Container chest, CompoundTag expected, RegistryOps<Tag> ops) {
-        if (!expected.equals(capture(chest, ops))) {
-            throw new IllegalStateException("Staged chest differs from the committed checkpoint");
-        }
-    }
-
     static void restoreCursor(ServerPlayer player, CompoundTag tag) {
         AbstractContainerMenu menu = player.containerMenu;
         menu.setCarried(tag.read("cursor", ItemStack.OPTIONAL_CODEC, ops(player)).orElseThrow());
@@ -78,9 +60,4 @@ final class DistributedTransferState {
         return captured;
     }
 
-    private static void restore(Container container, CompoundTag captured, RegistryOps<Tag> ops) {
-        for (int slot = 0; slot < container.getContainerSize(); slot++) {
-            container.setItem(slot, captured.read(Integer.toString(slot), ItemStack.OPTIONAL_CODEC, ops).orElseThrow());
-        }
-    }
 }

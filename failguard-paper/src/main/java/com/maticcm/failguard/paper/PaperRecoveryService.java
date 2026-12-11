@@ -30,6 +30,7 @@ import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.bukkit.Bukkit;
+import org.bukkit.World;
 
 /** Stages a fenced, exact native checkpoint while player admission is closed. */
 public final class PaperRecoveryService {
@@ -45,9 +46,11 @@ public final class PaperRecoveryService {
     private final Method writeCompressed;
     private final Method getCompound;
     private final Method getString;
+    private final PaperChestRecovery chestRecovery;
 
-    PaperRecoveryService(ClassLoader server, DataSource database, PublicKey standbyKey, PublicKey proxyKey,
+    PaperRecoveryService(FailGuardPaper plugin, DataSource database, PublicKey standbyKey, PublicKey proxyKey,
                          PrivateKey signingKey) throws ReflectiveOperationException {
+        var server = plugin.getServer().getClass().getClassLoader();
         this.database = database;
         this.standbyKey = standbyKey;
         this.proxyKey = proxyKey;
@@ -61,11 +64,12 @@ public final class PaperRecoveryService {
         writeCompressed = method(io, "writeCompressed", void.class, compound, OutputStream.class);
         getCompound = method(compound, "getCompound", Optional.class, String.class);
         getString = method(compound, "getString", Optional.class, String.class);
+        chestRecovery = new PaperChestRecovery(server);
     }
 
     /** Caller holds admission closed and supplies the selected deployment and private standby world. */
     public Staged stage(Fence owner, List<TickMutation> lineage, String deployment, ContentCatalog catalog,
-                        Path worldRoot) throws Exception {
+                        Path worldRoot, World world) throws Exception {
         requireWorker();
         if (lineage.size() > MAX_LINEAGE) {
             throw new IllegalArgumentException("Recovery lineage exceeds the supported member count");
@@ -76,7 +80,7 @@ public final class PaperRecoveryService {
         requireDirectory(root);
         var custody = PaperRecoveryCustody.retain(catalog, head, deployment, records);
         try {
-            return stagePinned(owner, head, root, custody);
+            return stagePinned(owner, head, root, world, custody);
         } catch (Exception | Error failure) {
             try {
                 custody.close();
@@ -87,26 +91,30 @@ public final class PaperRecoveryService {
         }
     }
 
-    private Staged stagePinned(Fence owner, CommittedHead head, Path root, PaperRecoveryCustody custody) throws Exception {
+    private Staged stagePinned(Fence owner, CommittedHead head, Path root, World world, PaperRecoveryCustody custody)
+            throws Exception {
         var mutation = custody.verifyAndReadHead();
         byte[] payload = mutation.payload();
         Object snapshot = read(new ByteArrayInputStream(payload));
-        UUID player = UUID.fromString((String) required(getString, required(getCompound, snapshot, "state"), "player"));
+        var state = required(getCompound, snapshot, "state");
+        UUID player = UUID.fromString((String) required(getString, state, "player"));
         var nativePlayer = required(getCompound, snapshot, "playerData");
+        var chest = chestRecovery.target(world, snapshot, required(getCompound, state, "container"),
+                (String) required(getString, nativePlayer, "Dimension"));
         byte[] progress = ((String) required(getString, snapshot, "advancementFile")).getBytes(StandardCharsets.UTF_8);
         Path players = child(root, "players");
         Path dataFile = child(players, "data").resolve(player + ".dat");
         Path advancements = child(players, "advancements").resolve(player + ".json");
         replace(dataFile, out -> writeCompressed.invoke(null, nativePlayer, out));
         replace(advancements, out -> out.write(progress));
-        var staged = new Staged(owner, mutation, head, player, dataFile, advancements, nativePlayer, progress, custody);
+        var staged = new Staged(owner, mutation, head, player, dataFile, advancements, nativePlayer, progress,
+                chest, custody);
         staged.verifyFiles();
+        if (!commits.isCurrentHead(owner, head)) {
+            throw new IllegalStateException("Standby lost recovery ownership before applying the committed chest");
+        }
+        chestRecovery.restore(chest);
         return staged;
-    }
-
-    @FunctionalInterface
-    public interface WorldVerification {
-        void verify() throws Exception;
     }
 
     public static final class VerificationFailure extends IOException {
@@ -124,11 +132,13 @@ public final class PaperRecoveryService {
         private final Path advancements;
         private final Object nativePlayer;
         private final byte[] progress;
+        private final PaperChestRecovery.Target chest;
         private final PaperRecoveryCustody custody;
         private volatile boolean closed;
 
         private Staged(Fence owner, TickMutation mutation, CommittedHead head, UUID player, Path dataFile,
-                       Path advancements, Object nativePlayer, byte[] progress, PaperRecoveryCustody custody) {
+                       Path advancements, Object nativePlayer, byte[] progress, PaperChestRecovery.Target chest,
+                       PaperRecoveryCustody custody) {
             this.owner = owner;
             this.mutation = mutation;
             this.head = head;
@@ -137,18 +147,19 @@ public final class PaperRecoveryService {
             this.advancements = advancements;
             this.nativePlayer = nativePlayer;
             this.progress = progress;
+            this.chest = chest;
             this.custody = custody;
         }
 
-        public Admission verifyAndPublish(UUID proxySession, WorldVerification world) throws Exception {
+        public Admission verifyAndPublish(UUID proxySession) throws Exception {
             requireWorker();
             if (closed) {
                 throw new IllegalStateException("Recovery pin was closed before readiness");
             }
             try {
-                world.verify();
                 custody.verifyAndReadHead();
                 verifyFiles();
+                chestRecovery.verify(chest);
             } catch (Exception failure) {
                 throw new VerificationFailure(failure);
             }
