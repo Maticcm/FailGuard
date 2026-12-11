@@ -17,6 +17,7 @@
 ## Synchronization and storage
 
 - AGENT-02 reserved configurable admission slots for required recovery through storage headroom. Seven JDK 25 headroom tests passed on Linux with the private filesystem fixture enabled. Two simultaneous background reservations could not consume the last required slot. [Recovery headroom](RECOVERY_HEADROOM.md)
+- AGENT-02 charged the offline download allowance only for missing verified chunks. The targeted pipeline and transfer-plan tests passed on Linux with JDK 25, including a forced receiver stop followed by a zero-budget refusal and a successful one-byte retry. [Offline pipeline](OFFLINE_PIPELINE.md#integrated-verification)
 
 - AGENT-02 qualified FILES-01 after manifest integration. Native Windows and Linux each passed nine manifest tests and three file-policy checks. The synchronized same-ID publishers passed on both hosts. [Hosted evidence](https://github.com/Maticcm/FailGuard/actions/runs/48772250830)
 

@@ -187,7 +187,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | The offline pipeline resumed staging after receiver process death and verified final bytes. Authenticated transport, quotas and quarantine remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
+| DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | The offline pipeline resumed staging after receiver process death by spending its one-byte allowance on the missing data. It charged no new download bytes for previously verified chunks and verified final bytes. Authenticated transport, quotas and quarantine remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 | DELTA-02 | 🧪 | Binary delta evaluation and fallback | Fixed and rolling deltas measured seeded cases and two offline Paper Anvil/NBT revisions. Full compressed transfer beat the uncompressed deltas in the native sample. Native-record and content-defined comparisons remain open. [Fixed-block experiment](docs/FIXED_BLOCK_DELTAS.md) |
 
 ## Compression, deduplication and bandwidth optimization

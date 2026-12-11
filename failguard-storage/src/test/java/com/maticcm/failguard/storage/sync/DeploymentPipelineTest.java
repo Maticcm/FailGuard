@@ -82,7 +82,8 @@ class DeploymentPipelineTest {
         }
 
         write(source, PLUGIN, plugin);
-        var a = pipeline.stage(first.id(), null, List.of(first.id()), source, 999_999);
+        // The out-of-order chunk costs no download bytes. Include the additional artifact in the same allowance.
+        var a = pipeline.stage(first.id(), null, List.of(first.id()), source, CHUNK + 1 + data.length);
         assertArrayEquals(plugin, Files.readAllBytes(a.directory().resolve(PLUGIN.value())));
         assertArrayEquals(data, Files.readAllBytes(a.directory().resolve(OLD.value())));
         try (var resumed = ChunkTransfer.open(transfer, chunkPlan, plugin.length)) {
@@ -224,7 +225,14 @@ class DeploymentPipelineTest {
             assertEquals(List.of(0), partial.verifiedChunks());
         }
         var reopened = pipeline(singlePluginPolicy(), catalog, staged, transfer);
-        var ready = reopened.stage(id, null, List.of(id), source, plugin.length);
+        var exhausted = assertThrows(IOException.class,
+                () -> reopened.stage(id, null, List.of(id), source, 0));
+        assertEquals("Deployment exceeds the remaining download budget", exhausted.getMessage());
+        assertFalse(Files.exists(staged.resolve(id)));
+        try (var partial = ChunkTransfer.open(transfer, chunkPlan, plugin.length)) {
+            assertEquals(List.of(0), partial.verifiedChunks());
+        }
+        var ready = reopened.stage(id, null, List.of(id), source, 1);
         var checked = reopened.verify(id);
         assertEquals(ready.members(), checked.members());
         assertEquals(DeploymentStaging.Durability.FILES_FORCED_AND_ATOMICALLY_PUBLISHED, ready.durability());
