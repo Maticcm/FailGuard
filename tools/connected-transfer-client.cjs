@@ -9,6 +9,7 @@ const drains = mode === 'drain' || mode === 'prefix'
 const probingRoute = mode === 'link-hold'
 const heartbeatChannel = 'failguard:fixture_route_alive'
 const encodedHoldChannel = 'failguard:fixture_encoded_hold'
+const holdPressureChannel = 'failguard:fixture_hold_pressure'
 const holding = mode === 'hold' || mode === 'proxy-held' || probingRoute
 const primaryFixture = holding || drains
 const prefixKill = mode === 'prefix' ? path.join(path.dirname(itemPath), 'kill-after-prefix') : undefined
@@ -87,6 +88,9 @@ client.on('error', error => {
   if (error.code !== 'ECONNRESET' || (!confirmKilledPrimary() && !confirmClosedAdmission())) fail(error)
 })
 client.on('packet', (packet, metadata) => {
+  if (metadata.name === 'custom_payload' && packet.channel === holdPressureChannel) {
+    fail(new Error('Output pressure payload reached the client'))
+  }
   if (probingRoute && metadata.name === 'custom_payload' && packet.channel === heartbeatChannel) {
     fail(new Error('Internal backend probe reached the frontend'))
   }

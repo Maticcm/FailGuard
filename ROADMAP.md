@@ -226,7 +226,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | NET-01 | [ ] | Reconnect, retry and durable transfer resume | Distinguish late/duplicate acknowledgements, preserve credit and recover only from trusted replicas. |
-| NET-02 | 🧪 | Fault-aware healing and degraded operation | The connected fixture withholds effects after interrupted prepare or one-way receipt loss. Its encoded output hold closes the route at its 1,024-payload or 8 MiB limit. Production healing, representative memory qualification and full fault coverage remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NET-02 | 🧪 | Fault-aware healing and degraded operation | The connected fixture withholds effects after interrupted prepare or one-way receipt loss. Separate connected controls verify fail-closed count and byte limits, then recover the committed read-only state after the primary dies. Production healing, representative memory qualification and full fault coverage remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 
 ## Setup wizard and administrative commands
 

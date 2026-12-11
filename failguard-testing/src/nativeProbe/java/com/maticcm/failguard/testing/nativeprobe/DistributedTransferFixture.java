@@ -498,6 +498,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                              "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
                              "proxy-active-restart", "proxy-prefix-restart" ->
                                 requestDrain(database, owners, fence, mutation, channel);
+                        case "hold-count-budget", "hold-byte-budget" ->
+                                channel.eventLoop().execute(() -> queuePressureControl(channel));
                         default -> { }
                     }
                 }
@@ -505,6 +507,22 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         } catch (Exception failure) {
             fail(failure);
         }
+    }
+
+    private void queuePressureControl(Channel channel) {
+        var id = Identifier.fromNamespaceAndPath("failguard", "fixture_hold_pressure");
+        boolean byteControl = "hold-byte-budget".equals(boundary);
+        int payloadBytes = byteControl ? 256 * 1024 : 1;
+        var packet = new ClientboundCustomPayloadPacket(new DiscardedPayload(id, new byte[payloadBytes]));
+        int attempts = byteControl ? 33 : 1025;
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            var write = channel.write(packet);
+            if (write.isDone() && !write.isSuccess()) {
+                return;
+            }
+        }
+        fail(new IllegalStateException("Output pressure control did not reject a write"));
+        channel.close();
     }
 
     private static long micros(long nanos) {

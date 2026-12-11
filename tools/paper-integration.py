@@ -71,15 +71,16 @@ def install_client(directory):
     return directory / "node_modules" / "minecraft-protocol"
 
 
-def wait_for_start(process, server_log, marker=""):
-    wait_for_log(process, server_log, "Done (", "FailGuard Paper loaded.", marker)
+def wait_for_start(process, server_log, marker="", *, output_limit=None):
+    wait_for_log(process, server_log, "Done (", "FailGuard Paper loaded.", marker, output_limit=output_limit)
 
 
-def wait_for_log(process, server_log, *markers):
+def wait_for_log(process, server_log, *markers, output_limit=None):
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         output = server_log.read_text(encoding="utf-8", errors="replace")
-        if process.poll() is not None or any(failure in output for failure in (
+        rejection = re.search(r"M6_OUTPUT_REJECTED limit=(\w+)", output)
+        if (rejection and rejection[1] != output_limit) or process.poll() is not None or any(failure in output for failure in (
                 "Error occurred while enabling FailGuardNativeTransferProbe", "FAILGUARD_NATIVE_PROBE_FAIL", "M6_FIXTURE_FAILED")):
             raise RuntimeError(f"Fixture failed before reaching {markers}. See {server_log}")
         if all(marker in output for marker in markers):
@@ -92,6 +93,21 @@ def free_port():
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         return reservation.getsockname()[1]
+
+
+def verify_output_limit(process, log, limit):
+    marker = f"M6_OUTPUT_REJECTED limit={limit}"
+    wait_for_start(process, log, marker, output_limit=limit)
+    sample = re.search(rf"{marker} attemptedBytes=(\d+) packets=(\d+) bytes=(\d+)",
+                       log.read_text(encoding="utf-8", errors="replace"))
+    if not sample:
+        raise RuntimeError(f"Missing encoded hold metrics. See {log}")
+    attempted, count, retained = map(int, sample.groups())
+    byte_limit = 8 * 1024 * 1024
+    valid = (count == 1024 and 0 < attempted <= byte_limit - retained if limit == "count"
+             else count < 1024 and 0 <= byte_limit - retained < attempted)
+    if not valid:
+        raise RuntimeError(f"Rejected output at the wrong queue boundary. See {log}")
 
 
 @contextmanager
@@ -750,6 +766,8 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "stale-owner": "M6_RECEIPT_VERIFIED",
         "ambiguous-commit": "M6_SQL_REPLY_HELD",
         "after-commit": "M6_COMMITTED",
+        "hold-count-budget": "M6_COMMITTED",
+        "hold-byte-budget": "M6_COMMITTED",
         "proxy-fence": "M6_COMMITTED",
         "proxy-drain": "M6_COMMITTED",
         "proxy-prefix": "M6_COMMITTED",
@@ -768,6 +786,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "proxy-repeat-restart": "M6_COMMITTED",
     }[boundary]
     response_cut = case / "receipt-lane-cut" if boundary == "receipt-return-partition" else None
+    output_limit = {"hold-count-budget": "count", "hold-byte-budget": "bytes"}.get(boundary)
     link_cut = case / "proxy-backend-cut" if boundary == "proxy-link-partition" else None
     shared_cut = case / "shared-database-cut" if boundary == "shared-database-outage" else None
     authority_cut = case / "proxy-database-cut" if boundary == "proxy-database-outage" else shared_cut
@@ -801,12 +820,17 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                     client_command(client, primary_port, direction, "hold", item),
                     stdout=output, stderr=subprocess.STDOUT) as primary_client:
                 try:
-                    wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered")
-                    wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=consumed held=true")
+                    wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered", output_limit=output_limit)
+                    wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=consumed held=true",
+                                   output_limit=output_limit)
                     if boundary in ("before-durability", "interrupted-prepare", "before-receipt", "receipt-return-partition"):
                         wait_for_start(standby, standby_log, marker)
                     else:
-                        wait_for_start(primary, primary_log, marker)
+                        wait_for_start(primary, primary_log, marker, output_limit=output_limit)
+                    if output_limit:
+                        verify_output_limit(primary, primary_log, output_limit)
+                        if primary_client.wait(timeout=10) != 0 or primary.poll() is not None:
+                            raise RuntimeError(f"Expected client closure with the Paper JVM still alive. See {client_log}")
                     if response_cut is not None:
                         response_cut.touch(exist_ok=False)
                         wait_for_start(standby, standby_log, "M6_STANDBY_RECEIPT_SENT")
@@ -829,7 +853,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                         primary_client.kill()
                         primary_client.wait(timeout=10)
         (case / "primary-killed").touch(exist_ok=False)
-        if boundary not in ("after-commit", "ambiguous-commit", "baseline-rollback"):
+        if not output_limit and boundary not in ("after-commit", "ambiguous-commit", "baseline-rollback"):
             wait_for_start(standby, standby_log, "M6_UNCOMMITTED_REJECTED")
             run(client_command(client, standby_port, direction, "denied"),
                 case, 35, case / "standby-client.log")
@@ -877,7 +901,7 @@ def main():
     parser.add_argument("--distributed", action="store_true", help="run separated Paper crash and recovery cases")
     boundaries = ("receipt-return-partition", "after-commit", "ambiguous-commit", "after-prepare",
                   "before-receipt", "before-prepare", "stale-owner", "baseline-rollback",
-                  "before-durability", "interrupted-prepare")
+                  "before-durability", "interrupted-prepare", "hold-count-budget", "hold-byte-budget")
     parser.add_argument("--boundary", action="append", choices=boundaries)
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")

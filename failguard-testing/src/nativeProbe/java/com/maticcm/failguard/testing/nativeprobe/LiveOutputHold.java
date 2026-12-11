@@ -94,12 +94,16 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
             return;
         }
         if (failed || !sameEncoder(context) || !(message instanceof ByteBuf encoded) || !encoded.isReadable()) {
-            reject(context, message, promise, "Unsupported output while holding encoded packets");
+            reject(context, message, promise, "M6_FIXTURE_FAILED Unsupported output while holding encoded packets");
             return;
         }
         int length = encoded.readableBytes();
-        if (held.size() >= MAX_PACKETS || length > MAX_BYTES - heldBytes) {
-            reject(context, message, promise, "Encoded output hold exhausted");
+        if (held.size() >= MAX_PACKETS) {
+            reject(context, message, promise, "M6_OUTPUT_REJECTED limit=count attemptedBytes=" + length);
+            return;
+        }
+        if (length > MAX_BYTES - heldBytes) {
+            reject(context, message, promise, "M6_OUTPUT_REJECTED limit=bytes attemptedBytes=" + length);
             return;
         }
         long start = System.nanoTime();
@@ -122,7 +126,7 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
         boolean first = !failed;
         failed = true;
         if (first) {
-            logger.severe("M6_FIXTURE_FAILED " + reason + " at " + metrics());
+            logger.severe(reason + " " + metrics());
         }
         ReferenceCountUtil.release(message);
         promise.tryFailure(new IllegalStateException(reason));
