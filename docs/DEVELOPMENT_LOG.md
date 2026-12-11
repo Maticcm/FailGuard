@@ -16,6 +16,10 @@
 
 ## Synchronization and storage
 
+- AGENT-02 qualified FILES-01 after manifest integration. Native Windows and Linux each passed nine manifest tests and three file-policy checks. The synchronized same-ID publishers passed on both hosts. [Hosted evidence](https://github.com/Maticcm/FailGuard/actions/runs/48772250830)
+
+- AGENT-02 connected retained local content to offline transfer planning and detached staging. `./gradlew --no-daemon clean test --warning-mode fail` passed 65 tests. The integrated case refused a corrupt retained object, then staged two duplicate artifacts with zero download budget and preserved the durable reference. Hosted run `48633571767` verified all five pipeline cases up through this one on Linux and Windows. [Retained content](OFFLINE_PIPELINE.md#retained-content-reuse)
+
 - AGENT-02 added independent hosted Linux and Windows jobs for the existing offline pipeline integration suite. Each platform passed all four cases with zero failures or skips in hosted run `48632721739`. [Offline pipeline](OFFLINE_PIPELINE.md)
 - AGENT-02 verified the detached pipeline’s exact-member integrity receipt and distinct publication and recheck durability outcomes. `./gradlew --no-daemon clean test --warning-mode fail` passed 57 tests including 49 storage tests. [Offline pipeline](OFFLINE_PIPELINE.md)
 - AGENT-02 connected offline discovery, exact-byte approval, reconciliation, lineage planning, resumable transfer and verified staging. `./gradlew --no-daemon clean test --warning-mode fail` passed 55 tests, 47 in storage. The integrated child receiver was forcibly killed after one chunk, and a fresh pipeline published the exact staged bytes. [Offline pipeline evidence](OFFLINE_PIPELINE.md)

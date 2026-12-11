@@ -1,6 +1,7 @@
 package com.maticcm.failguard.storage.sync;
 
 import com.maticcm.failguard.storage.MutationCodec;
+import com.maticcm.failguard.storage.content.ContentCatalog;
 import com.maticcm.failguard.storage.reconcile.DirtyReconciliation;
 import com.maticcm.failguard.storage.transfer.ChunkTransfer;
 import java.io.EOFException;
@@ -138,8 +139,22 @@ public final class DeploymentPipeline {
         return stage(selectedId, installedId, extensionIds, privateSnapshot, downloadBudget, () -> {});
     }
 
+    /** Reuse already-retained local bytes. The caller holds its read pin until staging returns. */
+    public DeploymentStaging.Staged stageWithRetainedContent(String selectedId, String installedId,
+            List<String> extensionIds, Path privateSnapshot, long downloadBudget, ContentCatalog.ReadPin retained)
+            throws IOException {
+        return stage(selectedId, installedId, extensionIds, privateSnapshot, downloadBudget, () -> {},
+                Objects.requireNonNull(retained));
+    }
+
     DeploymentStaging.Staged stage(String selectedId, String installedId, List<String> extensionIds,
                                    Path privateSnapshot, long downloadBudget, Runnable afterChunk) throws IOException {
+        return stage(selectedId, installedId, extensionIds, privateSnapshot, downloadBudget, afterChunk, null);
+    }
+
+    private DeploymentStaging.Staged stage(String selectedId, String installedId, List<String> extensionIds,
+            Path privateSnapshot, long downloadBudget, Runnable afterChunk, ContentCatalog.ReadPin retained)
+            throws IOException {
         Path root = StableFileHash.requireRoot(privateSnapshot);
         checkSourceRoot(root);
         if (extensionIds.size() > 64) {
@@ -173,7 +188,9 @@ public final class DeploymentPipeline {
                 }
             }
         }
-        var plan = DeploymentTransferPlan.build(selectedId, installed, extension, observations, downloadBudget);
+        var retainedMembers = retained == null ? Map.<String, ContentCatalog.Blob>of() : retained.members();
+        var plan = DeploymentTransferPlan.build(selectedId, installed, extension, observations,
+                retainedMembers, downloadBudget);
         if (plan.hasDeferredContent()) {
             throw new IOException("Deployment exceeds the download budget");
         }
@@ -188,9 +205,13 @@ public final class DeploymentPipeline {
                 case ALREADY_VERIFIED, VERIFY_EXISTING -> StableFileHash.resolve(installedRoot, path);
                 case REUSE_INSTALLED, COPY_RENAME_SOURCE -> StableFileHash.resolve(installedRoot, op.source());
                 case REUSE_STAGED -> readable.get(op.source());
+                case REUSE_RETAINED -> null;
                 case DOWNLOAD_NEW, DOWNLOAD_MODIFIED, DOWNLOAD_REPAIR -> receive(root, path, artifact, afterChunk);
                 case DEFERRED -> throw new IOException("Deployment still has deferred content");
             };
+            if (op.action() == DeploymentTransferPlan.Action.REUSE_RETAINED) {
+                return retained.open(artifact.digest());
+            }
             if (received == null) {
                 throw new IOException("Deployment reuse source is unavailable");
             }

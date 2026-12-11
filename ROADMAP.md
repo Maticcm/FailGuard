@@ -15,9 +15,9 @@ The denominator counts individually tracked requirements. Only `[x]` contributes
 The [development coordination guide](docs/COORDINATION.md) records ownership of the authoritative gameplay and synchronization workstreams.
 
 <!-- roadmap-progress:start -->
-**Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
+**Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **18.1%**
 
-**14/83** verified requirements · **19** partial · **15** experimental · **2** blocked · **33** not implemented
+**15/83** verified requirements · **18** partial · **15** experimental · **2** blocked · **33** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -34,7 +34,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Automatic failover and failback | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
-| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 3 | 0 | 0 | 0 |
+| Plugin, configuration and server software synchronization | 1/3 | 33.3% | 2 | 0 | 0 | 0 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
@@ -171,7 +171,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FILES-01 | 🟡 | File inventory and deployment policy | Hosted Linux and Windows verified stopped stock Paper classification, exact-byte controls, separate roots, Linux symlinks and Windows NTFS junction rejection. The post-manifest integration check remains open. [Native file-policy qualification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) |
+| FILES-01 | [x] | File inventory and deployment policy | Post-manifest Linux and Windows jobs verified stopped stock Paper categories, separate roots, exact-byte approvals, native symlinks and NTFS junction refusal. [Verification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) · [Native qualification](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) |
 | FILES-02 | 🟡 | Staged install, deletions and revision control | Standalone deployment reconciliation, lineage planning, staging, exact-member integrity receipts and guarded directory/file transitions passed together. Activation and rollback authorization remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 | FILES-03 | 🟡 | Stable updates and reconciliation | Native Linux and Windows watch events drive exact-byte generation publication before reconciliation acknowledgment. Hosted pipeline tests verify restart and resume on both. Runtime scheduling and integration remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 
@@ -180,7 +180,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
-| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned local deployment manifests validate lineage, approvals and deletion tombstones. A cancellable worker bounds private snapshot hashing. Windows concurrent publication hit an intermittent access denial. Checkpoint binding and activation remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) · [Windows regression](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7611644659) |
+| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned deployment manifests, bounded snapshot hashing and concurrent publication passed. Linux and Windows both verified the same-ID publication repair. Authoritative checkpoint binding and activation remain open. [Synchronization](docs/SYNCHRONIZATION.md#local-deployment-manifests) · [Native qualification](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) |
 | HASH-03 | 🧪 | Merkle indexes | In-memory Merkle comparison outperformed a linear baseline on nested 100,000-file manifests and regressed on flat manifests. A persistent rebuildable cache shortened large nested reloads. Representative workload selection remains open. [Benchmark](docs/SYNCHRONIZATION.md#merkle-comparison) |
 
 ## Incremental synchronization and binary deltas
@@ -195,7 +195,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | BAND-01 | 🧪 | Negotiated compression | Bounded JDK zlib and raw fallback passed tests. Stock Paper samples measured zlib and a development-only Java Zstandard probe. Runtime Zstandard qualification, transport negotiation and live CPU budgets remain open. [Compression experiment](docs/CHUNK_COMPRESSION.md) |
-| BAND-02 | 🟡 | Deduplication and stream credit | Local BLAKE3 content reuse and retained references and scoped read handles passed Linux tests. Authenticated stream credit, mandatory bandwidth reservation and performance qualification remain open. The independent Linux child-process custody probe passed. [Content catalog](docs/CONTENT_CATALOG.md) |
+| BAND-02 | 🟡 | Deduplication and stream credit | The detached pipeline verified retained duplicate-content reuse with zero download budget on native Linux and Windows. Fair stream credit, quotas and priority reservation for mandatory traffic remain open. [Retained content](docs/OFFLINE_PIPELINE.md#retained-content-reuse) |
 
 ## Intelligent chunk prioritization and predictive caching
 

@@ -3,9 +3,11 @@ package com.maticcm.failguard.storage.sync;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.maticcm.failguard.storage.MutationCodec;
+import com.maticcm.failguard.storage.content.ContentCatalog;
 import com.maticcm.failguard.storage.reconcile.DirectoryWatchHints;
 import com.maticcm.failguard.storage.reconcile.DirtyReconciliation;
 import com.maticcm.failguard.storage.transfer.ChunkTransfer;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -228,6 +230,51 @@ class DeploymentPipelineTest {
         assertEquals(DeploymentStaging.Durability.FILES_FORCED_AND_ATOMICALLY_PUBLISHED, ready.durability());
         assertEquals(DeploymentStaging.Durability.VERIFIED_ONLY, checked.durability());
         assertArrayEquals(plugin, Files.readAllBytes(ready.directory().resolve(PLUGIN.value())));
+    }
+
+    @Test
+    void stagesVerifiedRetainedContentWithMissingSourceFilesAndZeroBudget() throws Exception {
+        Path source = Files.createDirectory(temp.resolve("source"));
+        Path manifestCatalog = Files.createDirectory(temp.resolve("catalog"));
+        Path transfer = Files.createDirectory(temp.resolve("transfer"));
+        Path staged = Files.createDirectory(temp.resolve("staged"));
+        Path state = Files.createDirectory(temp.resolve("state"));
+        Path retainedRoot = Files.createDirectory(temp.resolve("retained"));
+        byte[] plugin = {3, 5, 7};
+        var content = new ContentCatalog.Blob(digest(plugin), plugin.length);
+        write(source, PLUGIN, plugin);
+        write(source, COPY, plugin);
+        var pipeline = pipeline(new InventoryPolicy(Set.of(), Set.of(PLUGIN, COPY), Set.of()),
+                manifestCatalog, staged, transfer);
+        String id;
+        try (var queue = DirtyReconciliation.open(state)) {
+            id = pipeline.reconcile(queue, source, NODE, DEPLOYMENT, 1, null,
+                    Map.of(PLUGIN, content.digest(), COPY, content.digest()), Set.of()).orElseThrow().id();
+        }
+        Files.delete(source.resolve(PLUGIN.value()));
+        Files.delete(source.resolve(COPY.value()));
+        assertThrows(IOException.class, () -> pipeline.stage(id, null, List.of(id), source, 0));
+        String retainedId = "a".repeat(64);
+        try (var catalog = ContentCatalog.open(retainedRoot, 4, 8, 24)) {
+            catalog.put(content, new ByteArrayInputStream(plugin));
+            catalog.retain(retainedId, List.of(content));
+            try (var pin = catalog.pin(retainedId)) {
+                Path blob = retainedRoot.resolve("blobs").resolve(content.digest());
+                Files.write(blob, new byte[] {1, 2, 3});
+                assertThrows(IOException.class,
+                        () -> pipeline.stageWithRetainedContent(id, null, List.of(id), source, 0, pin));
+                assertTrue(Files.notExists(staged.resolve(id)));
+                Files.write(blob, plugin);
+                var verified = pipeline.stageWithRetainedContent(id, null, List.of(id), source, 0, pin);
+                assertArrayEquals(plugin, Files.readAllBytes(verified.directory().resolve(PLUGIN.value())));
+                assertArrayEquals(plugin, Files.readAllBytes(verified.directory().resolve(COPY.value())));
+                assertEquals(verified.members(), pipeline.verify(id).members());
+            }
+            assertEquals(1, catalog.inspect().references());
+        }
+        try (var objects = Files.list(transfer)) {
+            assertEquals(0, objects.count());
+        }
     }
 
     private static InventoryPolicy singlePluginPolicy() {

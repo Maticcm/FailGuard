@@ -45,3 +45,10 @@ The detached Linux checkout at `dd10d3f` passed 104 tests, including 96 storage 
 - `a329652` and `3869fff` supply the codec and delta test benchmarks.
 
 Inside a private Linux mount namespace, mount two separate empty 2 MiB `tmpfs` directories with `nosuid,nodev,noexec`. Set `FAILGUARD_TEST_STAGING_TMPFS` and `FAILGUARD_TEST_HEADROOM_TMPFS` to the respective roots and run `./gradlew --no-daemon clean test --warning-mode fail`. Both real filesystem tests ran in this combined build. The individual reproducible commands are in #18 and #26.
+
+## December 11 integration qualification
+
+- The integration series starts at `073c625` and contains the existing focused branches in order #20, #18, #13, #6, #8, #12, #15, #16, #24, #25, #22, #23, #26, #21, #27. The lead already merged the manifest #3 and the custody repair #19. The lead has published the separate `CommittedHead` contract.
+- The combined branch at `0188591` passed a clean JDK 25 build and 112 tests with no failures. The Linux run set both private 2 MiB filesystem fixtures and used a stopped stock Paper directory. The NTFS-only test was skipped and passed independently in the Windows native job.
+- [Native run 48772250830](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) qualifies FILES-01 on the integrated manifest and verifies concurrent manifest publication on both platforms. [Latest offline pipeline matrix](https://github.com/Maticcm/FailGuard/actions/runs/48772416647) passed all five integrated tests on both operating systems.
+- Runtime activation still depends on the lead-owned serving gate. The attached experimental and partial roadmap entries describe detached functionality.

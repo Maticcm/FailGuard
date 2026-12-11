@@ -1,5 +1,6 @@
 package com.maticcm.failguard.storage.sync;
 
+import com.maticcm.failguard.storage.content.ContentCatalog;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -13,7 +14,7 @@ public record DeploymentTransferPlan(String selectedHead, List<Operation> prepar
 
     public enum Action {
         ALREADY_VERIFIED, VERIFY_EXISTING, DOWNLOAD_NEW, DOWNLOAD_MODIFIED, DOWNLOAD_REPAIR,
-        REUSE_INSTALLED, REUSE_STAGED, COPY_RENAME_SOURCE, DEFERRED
+        REUSE_INSTALLED, REUSE_STAGED, REUSE_RETAINED, COPY_RENAME_SOURCE, DEFERRED
     }
 
     public enum LocalState {
@@ -71,6 +72,12 @@ public record DeploymentTransferPlan(String selectedHead, List<Operation> prepar
     public static DeploymentTransferPlan build(String selectedHead, DeploymentManifest installed,
                                                List<DeploymentManifest> extension,
                                                Map<ArtifactPath, Inspection> observations, long downloadBudget) {
+        return build(selectedHead, installed, extension, observations, Map.of(), downloadBudget);
+    }
+
+    static DeploymentTransferPlan build(String selectedHead, DeploymentManifest installed,
+                                        List<DeploymentManifest> extension, Map<ArtifactPath, Inspection> observations,
+                                        Map<String, ContentCatalog.Blob> retained, long downloadBudget) {
         if (downloadBudget < 0 || observations.size() > DeploymentManifest.MAX_ENTRIES) {
             throw new IllegalArgumentException("Invalid deployment planning limits");
         }
@@ -117,6 +124,9 @@ public record DeploymentTransferPlan(String selectedHead, List<Operation> prepar
                 DeploymentManifest.Entry sourceTarget = target.entries().get(source);
                 action = !source.equals(path) && sourceTarget != null && sourceTarget.deleted() && !installedLive
                         ? Action.COPY_RENAME_SOURCE : Action.REUSE_INSTALLED;
+            } else if (retained.containsKey(artifact.digest())
+                    && retained.get(artifact.digest()).bytes() == artifact.size()) {
+                action = Action.REUSE_RETAINED;
             } else if ((source = prepared.get(content)) != null) {
                 action = Action.REUSE_STAGED;
             } else if (observed == null && installedLive && artifact.equals(existing.artifact())) {
