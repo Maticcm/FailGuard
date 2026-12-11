@@ -44,3 +44,5 @@ The [database-loss fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies that an expir
 The [successor closure store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies the exact old owner, current boot and committed head. The [connected restart fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies read-only recovery after the serving proxy dies before release or after exactly one packet from a committed batch reaches the client.
 
 The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The [connected restart suite](DISTRIBUTED_PAPER_FIXTURE.md) exercises local custody, competitor refusal, fresh checkpoint readiness and refusal when staged advancement or player data has changed.
+
+M8 can consume the [immutable committed head](DATABASE_OWNERSHIP.md#committed-checkpoint-reference) to identify its candidate checkpoint. Durable pin acquisition and activation remain separate gates.

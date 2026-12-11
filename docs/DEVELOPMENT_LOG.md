@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-11
+
+- Shared the immutable committed checkpoint reference between MariaDB readback, route release, successor validation and the planned synchronization pin. The real MariaDB launcher `tools/mariadb-ownership-smoke.ps1 -MariaDbHome .local/mariadb/mariadb-11.8.6-winx64` passed fourteen tests, including no reference before decision, exact digest verification after an ambiguous commit and isolation from caller mutation. Hosted [run 48628115823](https://github.com/Maticcm/FailGuard/actions/runs/48628115823) passed all eight jobs at `dd10d3f`.
+
 ## Synchronization and storage
 
 - AGENT-02 added bounded portable inventory and conservative classification under FILES-01. The Zorin OS baseline `./gradlew --no-daemon test` passed at `efa636b`. `./gradlew --no-daemon :failguard-storage:test` passed after adding category, exclusion, world datapack, portable name, collision, symlink and scan limit tests. Exact-byte approval and deployment integration remain open. [Synchronization foundations](SYNCHRONIZATION.md)

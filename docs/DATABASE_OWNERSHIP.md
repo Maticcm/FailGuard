@@ -40,3 +40,7 @@ Health publication leaves the lease and commit head alone. Staleness can trigger
 A boot change fences predecessor release permits. The current bounded profile allows a successor to serve its verified read-only view. New commit decisions under a closed epoch are rejected even before lease expiry. An exact durable decision can still be read back. Apply the full V001 through V008 migration set for these stores. The [connected fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies that a successor can use this proof after the old proxy dies with a connected player and a held release.
 
 The caller must hold exclusive custody for the entire lifetime of its routes. The database row supplies authenticated boot continuity. Standby readiness and eligible gameplay ownership are independently verified.
+
+## Committed checkpoint reference
+
+`CommitStore.committedHead` reads an immutable `CommittedHead` under the stream lock. The reference binds the stream, committed epoch, tick, operation and BLAKE3 digest of the canonical mutation. A missing SQL decision yields an empty reference. Route release and successor closure use the same identity. Synchronization can use it to identify an exact checkpoint. Retention pinning, deployment identity and current serving authority each have their own checks. [Workstream contract](COORDINATION.md#shared-contracts)

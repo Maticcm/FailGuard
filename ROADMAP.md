@@ -110,7 +110,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | COMMIT-01 | [x] | Standalone authenticated prepare and MariaDB marker | Nine real MariaDB tests passed with the buffered v1 exchange, including mutual TLS, forced prepare, receipt verification, ambiguous COMMIT readback and replay. [Database evidence](docs/DATABASE_OWNERSHIP.md) |
 | COMMIT-02 | 🧪 | Complete distributed gameplay commit | Stock Velocity signs the exact committed operation for release, and Paper verifies it before drain. Pre-release crashes through the proxy verify both rollback to the starting checkpoint and recovery of a committed decision with a lost SQL reply. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| COMMIT-03 | 🟡 | Checkpoint reconciliation and receipt key lifecycle | Detached recovery verifies the journal against the SQL head and resolves older prepares. Plugin application, pinned snapshots and peer-key rotation remain open. [Evidence](docs/CONSISTENCY_MODEL.md) |
+| COMMIT-03 | 🟡 | Checkpoint reconciliation and receipt key lifecycle | Detached recovery verifies the journal against the SQL head and resolves older prepares. MariaDB readback exposes an immutable, digest-checked checkpoint identity to synchronization. Retention pinning, general plugin application and peer-key rotation remain open. [Evidence](docs/DATABASE_OWNERSHIP.md#committed-checkpoint-reference) |
 
 ## MariaDB integration and ownership fencing
 

@@ -2,6 +2,7 @@ package com.maticcm.failguard.database;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.StandbyPrepare;
 import com.maticcm.failguard.storage.TickJournal;
 import com.maticcm.failguard.storage.TickMutation;
@@ -487,6 +488,7 @@ class MariaDbOwnershipTest {
             var receipt = TlsPrepareFixture.send(directory, new StandbyPrepare(journal, key.getPrivate()),
                     mutation, key.getPublic());
             assertEquals(CommitStore.Outcome.ABSENT, commits.decide(mutation));
+            assertTrue(commits.committedHead(stream).isEmpty());
             assertThrows(IllegalArgumentException.class, () -> commits.commit(owner, altered, receipt));
             var faulty = new CommitStore(withLostCommitResponse(source), key.getPublic());
             assertThrows(SQLException.class, () -> faulty.commit(owner, mutation, receipt));
@@ -495,6 +497,15 @@ class MariaDbOwnershipTest {
             assertEquals(CommitStore.Outcome.COMMITTED, commits.decide(mutation));
             assertEquals(CommitStore.Outcome.CONFLICT, commits.decide(altered));
             assertEquals(7, commits.head(stream));
+            var head = commits.committedHead(stream).orElseThrow();
+            assertEquals(stream, head.stream());
+            assertEquals(owner.epoch(), head.epoch());
+            assertTrue(head.matches(mutation));
+            assertFalse(head.matches(altered));
+            byte[] copy = head.digest();
+            copy[0] ^= 1;
+            assertArrayEquals(DurabilityReceipt.digestOf(mutation), head.digest());
+            assertEquals(head, commits.committedHead(stream).orElseThrow());
             var proof = new StandbyPrepare(recovered, key.getPrivate()).prepare(mutation);
             commits.commit(owner, mutation, proof);
             assertThrows(IllegalStateException.class, () -> commits.recover(owner, recovered));
