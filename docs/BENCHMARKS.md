@@ -52,3 +52,14 @@ These six observations overlap and establish no repeatable end-to-end speedup. W
 ## Encoded output hold
 
 The Windows stock-cluster full-drain fixture measured 23 queued payloads and 35,702 payload bytes at the withdrawal capture boundary, and 12 payloads and 29,210 bytes at the deposit boundary. Cumulative event-loop time spent copying and enqueueing those bytes was 0.492 ms and 0.423 ms respectively. The full drains released 31 and 29 payloads, with 0.537 ms and 0.531 ms of cumulative copying and enqueueing through drain time. Those counters exclude native encoding, downstream compression and flushing. The byte counts measure queued payload data. Promise, array, queue and allocator overhead require separate measurement, as do saturated queues and steady-state gameplay.
+
+## Installed native checkpoint capture
+
+The Windows serial-transfer control measured the installed Paper capture adapter from the tick-thread item conservation check through construction of the detached native checkpoint. Each direction used a fresh cluster. Sequence 2 ran on the same connection after sequence 1 completed. Compression occurred on the I/O worker.
+
+| First transfer direction | Sequence 1 capture | Sequence 1 allocated bytes | Sequence 2 capture | Sequence 2 allocated bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Withdrawal | 15.52 ms | 2,988,232 | 2.75 ms | 309,632 |
+| Deposit | 18.41 ms | 2,980,384 | 3.28 ms | 333,512 |
+
+These are individual connected samples. Representative steady-state tick impact, garbage collection and the capture budgets are still open. [Fixture](DISTRIBUTED_PAPER_FIXTURE.md)

@@ -12,6 +12,7 @@ import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.paper.EncodedOutputHold;
 import com.maticcm.failguard.paper.FailGuardPaper;
+import com.maticcm.failguard.paper.PaperCheckpointCapture;
 import com.maticcm.failguard.paper.ProtectedTransferInput;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
@@ -147,6 +148,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private boolean baselineReady;
     private PendingCapture pendingCapture;
     private EncodedOutputHold gate;
+    private PaperCheckpointCapture checkpointCapture;
     private SSLContext primaryTls;
     private PublicKey standbyProofKey;
     private final ScheduledExecutorService healthWorker;
@@ -265,6 +267,10 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             Objects.requireNonNull(installed);
             FixtureOutputControls outputControls = null;
             if (!standby) {
+                checkpointCapture = installed.checkpointCapture();
+                if (checkpointCapture.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                    throw new IllegalStateException("Checkpoint capture was not loaded from the Paper plugin");
+                }
                 if (!(channel.pipeline().get(EncodedOutputHold.ENCODER) instanceof PacketEncoder<?> encoder)) {
                     throw new IllegalStateException("Pinned Paper packet encoder is unavailable");
                 }
@@ -317,9 +323,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                                 try {
                                     DistributedTransferState.verifyCounts(player, chest, !deposit);
                                     int sourceTick = plugin.getServer().getCurrentTick();
-                                    var baseline = capture(player, sourceTick);
+                                    long snapshotStarted = System.currentTimeMillis();
+                                    var baseline = checkpointCapture.capture(player, chest, sourceTick);
+                                    var reference = "baseline-rollback".equals(boundary)
+                                            ? new BaselineReference(captureReferenceBaseline(player, sourceTick),
+                                                    snapshotStarted, System.currentTimeMillis()) : null;
                                     plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=baseline paperTick=" + sourceTick);
-                                    io.execute(() -> commit(baseline, System.nanoTime(), true, 1, channel));
+                                    io.execute(() -> commit(baseline, reference, System.nanoTime(), true, 1, channel));
                                 } catch (Exception failure) {
                                     fail(failure);
                                     channel.close();
@@ -378,7 +388,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         throw new IllegalStateException("The released transfer left no item for the next operation");
     }
 
-    private CompoundTag capture(ServerPlayer player, int sourceTick) throws Exception {
+    private CompoundTag captureReferenceBaseline(ServerPlayer player, int sourceTick) {
         var snapshot = new CompoundTag();
         snapshot.putInt("sourceTick", sourceTick);
         snapshot.put("state", DistributedTransferState.capture(player, chest));
@@ -389,6 +399,33 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         snapshot.put("playerData", output.buildResult());
         snapshot.putString("advancementFile", NativeProgression.nativeSave(player));
         return snapshot;
+    }
+
+    private record BaselineReference(CompoundTag checkpoint, long started, long finished) {
+        void verify(CompoundTag shipped) {
+            var expected = checkpoint.copy();
+            var actual = shipped.copy();
+            for (var candidate : new CompoundTag[] {expected, actual}) {
+                var player = candidate.getCompound("playerData").orElseThrow();
+                removeSaveTimestamp(player, "bukkit", "lastPlayed");
+                removeSaveTimestamp(player, "Paper", "LastSeen");
+            }
+            if (!expected.equals(actual)) {
+                var keys = new java.util.TreeSet<>(expected.keySet());
+                keys.addAll(actual.keySet());
+                keys.removeIf(key -> Objects.equals(expected.get(key), actual.get(key)));
+                throw new IllegalStateException("Shipped checkpoint differs from the native baseline fields " + keys);
+            }
+        }
+
+        private void removeSaveTimestamp(CompoundTag player, String namespace, String name) {
+            var metadata = player.getCompound(namespace).orElseThrow();
+            long timestamp = metadata.getLong(name).orElseThrow();
+            if (timestamp < started || timestamp > finished) {
+                throw new IllegalStateException("Native save timestamp outside capture window: " + namespace + "." + name);
+            }
+            metadata.remove(name);
+        }
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
@@ -425,7 +462,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             long allocationStart = NativeTransferProbe.allocatedBytes();
             long captureStart = System.nanoTime();
             DistributedTransferState.verifyCounts(pending.player(), chest, pending.deposit());
-            CompoundTag snapshot = capture(pending.player(), sourceTick);
+            var snapshot = checkpointCapture.capture(pending.player(), chest, sourceTick);
             long captureElapsed = System.nanoTime() - captureStart;
             long capturedBytes = NativeTransferProbe.allocatedBytes() - allocationStart;
             long inputNanos = pending.inputNanos();
@@ -443,7 +480,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     }
                     plugin.getLogger().info("M6_CLICK_HELD " + gate.metrics());
                     if (!"before-prepare".equals(boundary)) {
-                        io.execute(() -> commit(snapshot, inputNanos, false, sequence, channel));
+                        io.execute(() -> commit(snapshot, null, inputNanos, false, sequence, channel));
                     }
                 }
             });
@@ -470,7 +507,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         return true;
     }
 
-    private void commit(CompoundTag snapshot, long inputNanos, boolean baseline, long sequence, Channel channel) {
+    private void commit(PaperCheckpointCapture.Checkpoint snapshot, BaselineReference reference, long inputNanos,
+                        boolean baseline, long sequence, Channel channel) {
         try {
             long workerStarted = System.nanoTime();
             var database = database();
@@ -485,13 +523,22 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             var proofKey = Objects.requireNonNull(standbyProofKey);
             long credentialsResolved = System.nanoTime();
             var payload = new ByteArrayOutputStream();
+            snapshot.writeCompressed(payload);
+            if (reference != null) {
+                reference.verify(NbtIo.readCompressed(new ByteArrayInputStream(payload.toByteArray()),
+                        NbtAccounter.create(NBT_LIMIT)));
+                plugin.getLogger().info("M6_BASELINE_NATIVE_FORMAT_VERIFIED");
+            }
             if (standbyDiskFull && !baseline) {
                 // Force the trial frame to need a new filesystem page even after NBT compression.
                 byte[] padding = new byte[16 * 1024];
                 new Random(0).nextBytes(padding);
-                snapshot.putByteArray("fixtureDiskPressurePadding", padding);
+                var pressured = NbtIo.readCompressed(new ByteArrayInputStream(payload.toByteArray()),
+                        NbtAccounter.create(NBT_LIMIT));
+                pressured.putByteArray("fixtureDiskPressurePadding", padding);
+                payload.reset();
+                NbtIo.writeCompressed(pressured, payload);
             }
-            NbtIo.writeCompressed(snapshot, payload);
             var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), sequence, sequence - 1,
                     payload.toByteArray());
             long payloadEncoded = System.nanoTime();

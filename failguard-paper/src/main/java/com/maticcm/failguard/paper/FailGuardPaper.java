@@ -16,6 +16,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class FailGuardPaper extends JavaPlugin {
     private long startedNanos;
     private PaperTransferPackets transferPackets;
+    private PaperCheckpointCapture checkpointCapture;
 
     @Override
     public void onEnable() {
@@ -73,6 +74,19 @@ public final class FailGuardPaper extends JavaPlugin {
             }
         }
         return transferPackets;
+    }
+
+    /** Qualifies the native capture bindings before admitting a protected operation. */
+    public synchronized PaperCheckpointCapture checkpointCapture() {
+        requirePinnedPaper();
+        if (checkpointCapture == null) {
+            try {
+                checkpointCapture = new PaperCheckpointCapture(getServer().getClass().getClassLoader());
+            } catch (ReflectiveOperationException | LinkageError incompatible) {
+                throw new IllegalStateException("Pinned Paper checkpoint bindings are unavailable", incompatible);
+            }
+        }
+        return checkpointCapture;
     }
 
     private void requirePinnedPaper() {

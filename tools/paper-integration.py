@@ -912,6 +912,8 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                     client_command(client, primary_port, direction, "hold", item),
                     stdout=output, stderr=subprocess.STDOUT) as primary_client:
                 try:
+                    if boundary == "baseline-rollback":
+                        wait_for_start(primary, primary_log, "M6_BASELINE_NATIVE_FORMAT_VERIFIED")
                     wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered", output_rejection=output_rejection)
                     wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_ADMITTED rejectedWhileOffered=7",
                                    output_rejection=output_rejection)

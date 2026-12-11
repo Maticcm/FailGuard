@@ -43,6 +43,8 @@ class PluginPackagingTest {
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/EncodedOutputHold.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/ProtectedTransferInput.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperTransferPackets.class"));
+            assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperCheckpointCapture.class"));
+            assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperProgressionCapture.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/database/CommitStore.class"));
             assertNotNull(paper.getEntry("db/V001__ownership.sql"));
             assertNotNull(paper.getEntry("db/V008__proxy_successor_closures.sql"));

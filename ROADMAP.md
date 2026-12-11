@@ -83,9 +83,9 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| NATIVE-01 | 🧪 | Bounded chest transfer after-images | Both directions recover the correct slots, item components and progression across two stock Paper processes. A connected client verifies the read-only result. Broader state coverage and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NATIVE-01 | 🧪 | Bounded chest transfer after-images | The installed Paper plugin captures the detached native checkpoint on its owning thread and encodes it on an I/O worker. The direct baseline test compares the full checkpoint against the original typed adapter. Connected clients verify read-only recovery of native item state in both directions. Broader state coverage and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-02 | 🧪 | Authoritative packet tracing and gating | The shipped Paper gate rejects seven quick-move mismatches and arms the output fence before forwarding the offered click. Independent clients require the matching release witness before inventory, advancement and recipe effects on the same connection. Other gameplay and multi-client effect boundaries remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| NATIVE-03 | 🧪 | Native advancement and recipe state closure | The pinned fixture restores the captured persistent advancement and recipe subtrees on another Paper JVM and observes the client projection. Arbitrary plugin and datapack rewards remain unqualified. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NATIVE-03 | 🧪 | Native advancement and recipe state closure | The installed Paper adapter captures persistent advancements and normalized recipe state. The pinned fixture restores them on another Paper JVM and observes the client projection. Arbitrary plugin and datapack rewards remain unqualified. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-04 | [ ] | Restore-before-simulation activation | Build a safe restore barrier for candidate state, native schedulers, transient state and outbound serialization. |
 
 ## Tick-accurate replication
@@ -217,7 +217,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | PERF-01 | [x] | Reproducible local journal and codec latency baseline | 1,000 recorded samples and allocation estimate on Windows. [Journal](docs/JOURNAL.md) |
-| PERF-02 | 🧪 | Native capture measurement | Cold connected samples separate capture allocations, whole tick duration and commit phases. They also show the effect of preloading fixed credentials in the fixture. Warmed detached capture uses a smaller state path. GC and steady-state live TPS impact remain open. [Benchmarks](docs/BENCHMARKS.md) |
+| PERF-02 | 🧪 | Native capture measurement | Connected samples separate capture allocations, whole tick duration and commit phases. The installed checkpoint adapter took 2.75 ms and 3.28 ms on the second serial captures. Representative steady-state tick impact, GC and the capture budgets remain open. [Benchmarks](docs/BENCHMARKS.md) |
 | PERF-03 | [ ] | Off-thread capture pipeline and adaptive backpressure | Preserve immutable boundaries. Adapt bulk work to MSPT, queue bytes, memory, CPU, GC, disk and WAN latency. |
 | PERF-04 | [ ] | Qualified performance objectives | Benchmark nominal 20 TPS and additional capture mean/P99 under 0.5/1 ms; measure recovery and planned transfer targets on representative environments. |
 
