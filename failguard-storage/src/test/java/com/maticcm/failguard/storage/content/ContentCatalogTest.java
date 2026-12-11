@@ -2,6 +2,7 @@ package com.maticcm.failguard.storage.content;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.storage.MutationCodec;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -13,6 +14,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -20,6 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ContentCatalogTest {
+    private static final ContentCatalog.RecoveryGeneration RECOVERY = new ContentCatalog.RecoveryGeneration(
+            new CommittedHead(new UUID(1, 2), new UUID(3, 4), 5, 6, MutationCodec.blake3(new byte[]{7})),
+            "3".repeat(64));
+
     @TempDir Path temp;
 
     @Test
@@ -133,7 +139,16 @@ class ContentCatalogTest {
                 boolean retained = phase.equals("reference");
                 assertEquals(retained ? 1 : 0, reopened.inspect().references());
                 assertEquals(retained ? List.of() : List.of(expected), reopened.inspect().withoutRecordedReferences());
-                reopened.retain("1".repeat(64), List.of(expected));
+                if (!retained) {
+                    assertThrows(IOException.class, () -> reopened.pinRecovery(RECOVERY));
+                    reopened.retainRecovery(RECOVERY, List.of(expected));
+                }
+                try (var pin = reopened.pinRecovery(RECOVERY);
+                     var payload = pin.open(expected.digest())) {
+                    assertEquals(RECOVERY, pin.generation());
+                    assertArrayEquals(source, payload.readAllBytes());
+                }
+                assertEquals(1, reopened.inspect().references());
                 assertTrue(reopened.inspect().withoutRecordedReferences().isEmpty());
             }
         }
@@ -150,7 +165,7 @@ class ContentCatalogTest {
             try (var catalog = ContentCatalog.open(Path.of(args[0]), 16, 16, 64)) {
                 catalog.put(expected, new ByteArrayInputStream(source));
                 if (args[1].equals("reference")) {
-                    catalog.retain("1".repeat(64), List.of(expected));
+                    catalog.retainRecovery(RECOVERY, List.of(expected));
                 }
                 System.out.println("BARRIER");
                 System.out.flush();

@@ -180,7 +180,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
-| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned deployment manifests, bounded snapshot hashing and concurrent publication passed. Linux and Windows both verified the same-ID publication repair. Authoritative checkpoint binding and activation remain open. [Synchronization](docs/SYNCHRONIZATION.md#local-deployment-manifests) · [Native qualification](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) |
+| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned deployment manifests, bounded snapshot hashing and concurrent publication passed. Linux and Windows both verified the same-ID publication repair. Local recovery pins bind the exact committed head and separate deployment digest. Complete checkpoint coverage and activation remain open. [Recovery pins](docs/CONTENT_CATALOG.md#committed-recovery-generation-pins) · [Synchronization](docs/SYNCHRONIZATION.md#local-deployment-manifests) · [Native qualification](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) |
 | HASH-03 | 🧪 | Merkle indexes | In-memory Merkle comparison outperformed a linear baseline on nested 100,000-file manifests and regressed on flat manifests. A persistent rebuildable cache shortened large nested reloads. Representative workload selection remains open. [Benchmark](docs/SYNCHRONIZATION.md#merkle-comparison) |
 
 ## Incremental synchronization and binary deltas

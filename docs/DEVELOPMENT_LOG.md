@@ -16,6 +16,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 bound local recovery reads to the exact committed head and deployment manifest digest. `./gradlew --no-daemon clean test --warning-mode fail` passed 112 tests with four platform and opt-in skips. The crash fixture reopened the retained generation after a forced stop and verified its payload. [Recovery pin evidence](CONTENT_CATALOG.md#committed-recovery-generation-pins)
+
 - AGENT-02 qualified FILES-01 after manifest integration. Native Windows and Linux each passed nine manifest tests and three file-policy checks. The synchronized same-ID publishers passed on both hosts. [Hosted evidence](https://github.com/Maticcm/FailGuard/actions/runs/48772250830)
 
 - AGENT-02 connected retained local content to offline transfer planning and detached staging. `./gradlew --no-daemon clean test --warning-mode fail` passed 65 tests. The integrated case refused a corrupt retained object, then staged two duplicate artifacts with zero download budget and preserved the durable reference. Hosted run `48633571767` verified all five pipeline cases up through this one on Linux and Windows. [Retained content](OFFLINE_PIPELINE.md#retained-content-reuse)

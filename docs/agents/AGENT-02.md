@@ -1,5 +1,15 @@
 # AGENT-02 synchronization and storage
 
+## Current work
+
+The 15 prepared pull requests are merged through foundation `e241864`. FILES-01 is qualified on the integrated manifest. The README shows 18.1%.
+
+`agent02/storage/committed-generation-pins` starts from `e241864`. The catalog can retain and pin the agreed `CommittedHead` with the exact deployment manifest digest. The Linux JDK 25 clean test run passed 112 tests with four fixture skips. Abrupt termination covered publication of the typed retained reference. The key framing is local to the catalog. See the [coordination note](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7619318499).
+
+Next, coordinate the exact recovery member coverage and staging receipt binding with AGENT-01. The typed read handle stays bounded, reference retirement requires an explicit authority decision and live activation remains in the serving workstream. In parallel, qualify missing-byte-only retries on the native pipeline workflow.
+
+## Earlier verification
+
 - **Scope** File inventory, hashing, manifests, transfer, staging, world indexing, priorities, caching, pruning analysis and storage retention. Shared checkpoint, transport and release interfaces require coordination in [issue #1](https://github.com/Maticcm/FailGuard/issues/1).
 - **Integration baseline** Inventory started at `efa636b`. Inventory PR #2 was integrated at `3294827`. The current manifest branch includes that commit and offline Anvil PR #4 at `49b05a8` and resumable staging PR #5 at `24d4cd5`.
 - **Active branches** Inventory and Anvil review fixes are on their originating branches. `agent02/sync/deployment-manifests` includes the reviewed snapshot layout fix on #2. Further Merkle and transfer planning drafts depend on the manifest branch. Independent source work is under the storage module's sync, transfer, reconcile and world packages.
