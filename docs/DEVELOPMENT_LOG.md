@@ -16,6 +16,9 @@
 
 ## Synchronization and storage
 
+- AGENT-02 fixed recovery-floor accounting for writes that already reduced filesystem free space. The full Gradle suite passed 39 tests, including a real private Linux `tmpfs` allocation that preserved required capacity while its background reservation remained open. [Recovery headroom](RECOVERY_HEADROOM.md)
+- AGENT-02 added local recovery-headroom reservations for PRUNE-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed concurrent capacity, simulated shrinking space and real filesystem observation tests. Actual exhaustion and staging cleanup remain open. [Headroom evidence](RECOVERY_HEADROOM.md)
+
 - AGENT-02 addressed the Windows same-digest manifest publication regression. An access denial succeeds only if the existing object passes canonical manifest verification. Synchronized competing publishers and injected missing and corrupt destination controls are exercised in the native matrix.
 
 - AGENT-02 measured bounded zlib and an optional Java Zstandard probe on four stopped Paper 26.3 artifacts. Every decoded chunk matched its input. The output sizes and CPU samples differed across region, gzip NBT, YAML and fixture JAR. The Zstandard candidate remains outside the product build. [Codec measurements](CHUNK_COMPRESSION.md#offline-stock-paper-measurement)

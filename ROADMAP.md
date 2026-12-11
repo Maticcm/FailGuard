@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **15** partial · **13** experimental · **2** blocked · **39** not implemented
+**14/83** verified requirements · **16** partial · **13** experimental · **2** blocked · **38** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -39,7 +39,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
-| World pruning and storage management | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
+| World pruning and storage management | 0/3 | 0.0% | 1 | 1 | 0 | 1 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
 | Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Setup wizard and administrative commands | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
@@ -210,7 +210,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | PRUNE-01 | 🧪 | Conservative equivalence and operator preview | The read-only evaluator retains candidates with unknown status or missing equivalence evidence in synthetic tests. Native evidence collection and operator integration remain open. [Pruning preview](docs/PRUNE_PREVIEW.md) |
 | PRUNE-02 | [ ] | Coordinated prune, undo and retention | Provide scan, preview, execute, status, protect, unprotect, stats, schedule and undo with audit, tombstones and recovery limits. |
-| PRUNE-03 | [ ] | Disk headroom and failure cleanup | Preserve referenced generations and reserve capacity for recovery; quarantine abandoned staging. |
+| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local reservations preserve recovery capacity while real Linux filesystem allocations consume background reservations. Unified staging, retained-generation accounting and Windows qualification remain open. [Recovery headroom](docs/RECOVERY_HEADROOM.md) |
 
 ## Performance and adaptive resource management
 
