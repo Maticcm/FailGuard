@@ -31,7 +31,7 @@ The blocking file observer uses the existing Bouncy Castle BLAKE3 dependency and
 
 Version 1 uses canonical big-endian binary encoding. The header includes `FGDM`, the version, source/deployment UUIDs, generation, creation time supplied by the caller, a parent digest for generations after one, and the number of entries. Entries are strictly sorted by portable relative path using its original case. An entry records its revision and an explicit live or tombstone tag. Live entries record the deployment category, 32-byte BLAKE3 digest and length. Strings are length-prefixed ASCII. Read limits are 200,000 entries and 32 MiB. The digest of the complete encoding is the manifest ID.
 
-A new generation is built from complete reviewed membership. Each changed entry receives the new generation number as its revision. Unchanged entries and existing tombstones retain their revisions. Omitted live entries become tombstones and can be superseded only by new membership in a validated successor. Validation compares a candidate directly with its caller-supplied trusted parent and checks for dropped entries, stale revisions and source/deployment mismatch. File paths and their directory prefixes must agree on case, with distinct identities for each portable key. The local format is scoped to one deployment source. Source handoff, format negotiation and authoritative checkpoint binding remain external integration work.
+A new generation is built from complete reviewed membership. Each changed entry receives the new generation number as its revision. Unchanged entries and existing tombstones retain their revisions. Only live members constrain the directory layout, so a file can replace a directory after all descendants are retired. Omitted live entries become tombstones and can be superseded only by new membership in a validated successor. Validation compares a candidate directly with its caller-supplied trusted parent and checks for dropped entries, stale revisions and source/deployment mismatch. File paths and their directory prefixes must agree on case, with distinct identities for each portable key. The local format is scoped to one deployment source. Source handoff, format negotiation and authoritative checkpoint binding remain external integration work.
 
 Exact-byte approval matches an allowed offline staging path to its reviewed digest. The local manifest catalog stores immutable objects by digest in a validated private directory. It forces a temporary file before same-directory atomic publication, verifies published bytes on load and leaves unfinished temporary files invisible to readers. A caller supplies the trusted ID. The catalog allocates no authoritative head, and it has no authority to activate a deployment or reclaim pending files. Process-crash evidence covers publication. Power-loss durability, directory synchronization, cleanup and native Windows qualification remain open.
 
@@ -49,6 +49,75 @@ rmdir "$snapshot_benchmark_dir"
 ```
 
 On Zorin OS 18.2, Temurin 25.0.5.1 and an Intel Core i7-5500U, five warm-cache samples observed 82.98–113.91 MiB/s of verified content, with an 88.55 MiB/s median. Each sample verified the same 128 MiB seeded file after three warmups. CPU time varied from 1.11–1.52 s and allocated bytes were about 12.65 MB per sample. The JVM used a 64 MiB heap and the reader used a 64 KiB buffer per operation. CPU and throughput samples include concurrent development work. Heap occupancy, cold disk throughput and live-server impact remain unmeasured.
+
+## Background hash worker
+
+A dedicated worker accepts immutable snapshot-read requests without inspecting the filesystem on submission. Worker count, queued requests, file size and shutdown deadline are bounded. Saturation rejects the new request. Cancellation removes queued work immediately and interrupts active reads. Shutdown interrupts outstanding work and waits off the simulation thread. A stopped pool rejects submissions.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified a real asynchronous snapshot read and file-size rejection. A controlled worker fixture verified saturation, queue release on cancellation, interruption, shutdown and refusal of new work after shutdown. Persistent content reuse still requires verified content identity.
+
+## Native file-policy qualification
+
+`./gradlew --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --rerun-tasks --warning-mode fail` verified native Linux symbolic-link rejection, same-size same-timestamp approval rejection, and independently scoped roots. The linked native workflow runs the corresponding NTFS junction case on Windows. The test creates a real junction through `mklink /J` and confirms that it reaches its independent target before checking inventory and exact-byte approval refusal. The Linux symlink case uses a real symbolic link.
+
+The platform jobs generate a disposable directory with the existing pinned stock Paper connected fixture. They set `FAILGUARD_TEST_PAPER_ROOT` to the stopped server root and assert observed categories for its host settings, logs, plugin JAR and world members. The roadmap will retain partial status until those platform jobs pass after the manifest integration.
+
+In [native run 48629293664](https://github.com/Maticcm/FailGuard/actions/runs/48629293664), Linux passed all applicable controls. Windows classified the stopped stock Paper root successfully. The two Windows temporary-directory controls were rejected at root validation because the runner's temp path resolves through an alias. The fixture now uses the real directory before introducing the controlled junction. The policy still rejects redirected roots.
+
+The canonical fixture revision `6b58dbd` passed all three applicable controls on each hosted platform with no failures. Each platform skipped the other operating system's link test. A forced local rerun against a freshly produced stopped Paper directory also ran the three applicable Linux cases. The native workflow now forces the test invocation so a changed fixture cannot reuse a local Gradle test result. [Hosted run 48630164472](https://github.com/Maticcm/FailGuard/actions/runs/48630164472)
+
+The integrated manifest catalog checks the winner after a same-ID atomic move reports an existing file or access denial. It preserves the original filesystem error if the expected object cannot be verified. The native jobs exercise synchronized competing publishers and the error-handling controls.
+
+## Merkle comparison
+
+The experimental in-memory index derives a BLAKE3 digest for each manifest path and directory. It binds entry type, revision, category, content digest and size to ordered child names and child digests. It compares matching subtrees by digest and reports divergent paths. Incremental updates consume changes validated against a manifest, carry tombstones and reuse immutable nodes. The persistent cache reconstructs a local optimization index from a validated manifest and cached node digests. A cache miss or corrupt entry rebuilds from that manifest.
+
+```bash
+./gradlew --no-daemon :failguard-storage:test --warning-mode fail
+merkle_bcprov=$(rg --files --hidden ~/.gradle/caches/modules-2/files-2.1/org.bouncycastle/bcprov-jdk18on/1.87 -g '*.jar' | head -1)
+merkle_junit=$(rg --files --hidden ~/.gradle/caches/modules-2/files-2.1/org.junit.jupiter/junit-jupiter-api/5.13.4 -g '*.jar' | head -1)
+java -Xms128m -Xmx512m -cp "failguard-storage/build/classes/java/main:failguard-storage/build/classes/java/test:$merkle_bcprov:$merkle_junit" com.maticcm.failguard.storage.sync.MerkleBenchmark
+```
+
+On Zorin OS 18.2 with JDK 25 and an i7-5500U, the synthetic probe changed ten distinct entries at each size and compared a prebuilt index against a sorted linear merge. Reported values are medians after two warmup batches, in microseconds per operation.
+
+| Files | Layout | Index build | Incremental update | Indexed comparison | Linear comparison |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,000 | Nested | 6,441.68 | 931.44 | 111.28 | 143.74 |
+| 1,000 | Flat | 4,704.14 | 610.82 | 128.02 | 150.44 |
+| 10,000 | Nested | 18,441.63 | 303.25 | 116.17 | 204.01 |
+| 10,000 | Flat | 22,736.45 | 3,294.14 | 1,080.36 | 206.05 |
+| 100,000 | Nested | 253,466.20 | 349.02 | 141.66 | 3,245.38 |
+| 100,000 | Flat | 297,542.74 | 33,956.53 | 13,411.55 | 3,259.08 |
+
+The nested 100,000-entry comparison was about 23 times faster once both indexes existed. Building an index for each one-off comparison costs more than a linear comparison, and flat layouts lose the subtree benefit. Keep the index experimental while measuring reuse, memory overhead and real manifest shapes.
+
+### Persistent Merkle cache
+
+The cache stores versioned postorder digests under the validated deployment manifest's content identity. The bounded decoder checks framing, manifest identity, count and a BLAKE3 integrity trailer. Truncated, corrupt and wrong-manifest data rebuilds from the verified manifest. The temporary file is forced and atomically published. A private local cache supplies comparison hints. Readiness and staging still depend on actual manifest and payload verification.
+
+The storage suite passed with truncation, corruption, manifest substitution and independent clean-build comparisons. For a cached-reload probe, use the same Merkle benchmark command with an empty private scratch directory as its last argument. The JDK 25 Linux rerun measured these warm medians in milliseconds.
+
+| Files | Layout | Clean index build | Cached open |
+| ---: | --- | ---: | ---: |
+| 1,000 | Nested | 7.42 | 3.19 |
+| 1,000 | Flat | 5.10 | 1.41 |
+| 10,000 | Nested | 18.53 | 8.34 |
+| 10,000 | Flat | 24.81 | 12.16 |
+| 100,000 | Nested | 255.55 | 136.66 |
+| 100,000 | Flat | 304.99 | 184.97 |
+
+A flat 100,000-entry comparison still took 14.91 ms through the index and 3.85 ms with a sorted linear merge. The cache reduces index reopening cost. Runtime workload selection and production cache retention remain open.
+
+## Transfer planning
+
+The deployment planner takes an independently selected manifest ID, the installed manifest, a bounded list of direct successors and verified local observations. It verifies the complete extension and refuses to plan for a stale or unrelated selection. A bootstrap must begin at generation one. The planner produces a deterministic dry run in path order with a maximum download budget.
+
+Preparation distinguishes existing verified content, required local verification, new downloads, changed downloads, repair downloads, reuse from installed paths, reuse from an earlier staging operation, copies from verified rename sources and deferred content. Reuse compares size and BLAKE3 identity. Each staged dependency identifies the earlier source path. Reuse never takes arbitrary content from unknown local paths. An eligible destination already containing the expected content can supply other paths without a transfer.
+
+Retirements are a separate phase for installed paths with verified lineage tombstones. Each binds the old expected artifact and the tombstone revision. Execution must reverify the selected head and all required staged replacements before retiring old content, and compare the old bytes immediately before retirement. The planner records intent and performs no I/O. It grants no serving permissions.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified deterministic plans, exact-digest reuse, stale and incomplete lineage rejection, repair, rename-copy ordering, deferred dependencies and tombstone retirement gates.
 
 ## Detached staging
 

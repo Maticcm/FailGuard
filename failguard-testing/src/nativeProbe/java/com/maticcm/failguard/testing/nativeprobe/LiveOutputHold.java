@@ -27,6 +27,10 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
         armed = true;
     }
 
+    boolean isArmed() {
+        return armed;
+    }
+
     int size() {
         return held.size();
     }

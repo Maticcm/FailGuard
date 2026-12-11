@@ -80,6 +80,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private static final long NBT_LIMIT = 1024 * 1024L;
     private static final int PREPARE_REQUEST_V1 = 0x46475031;
 
+    private record PendingCapture(ServerPlayer player, Channel channel, long inputNanos) { }
+
     private final JavaPlugin plugin;
     private final ExecutorService io;
     private final boolean standby;
@@ -90,15 +92,21 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final Path playerData;
     private final Path playerAdvancements;
     private final String boundary = System.getProperty("failguard.fixture.boundary");
-    private final boolean rollbackFixture = "baseline-rollback".equals(boundary) || "proxy-rollback".equals(boundary);
-    private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary) || "proxy-ambiguous".equals(boundary);
+    private final boolean rollbackDatabaseCrash = "proxy-rollback-database".equals(boundary);
+    private final boolean rollbackFixture = "baseline-rollback".equals(boundary)
+            || "proxy-rollback".equals(boundary) || rollbackDatabaseCrash;
+    private final boolean ambiguousDatabaseCrash = "proxy-ambiguous-database".equals(boundary);
+    private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary)
+            || "proxy-ambiguous".equals(boundary) || ambiguousDatabaseCrash;
     private final boolean stallFixture = "proxy-stall".equals(boundary);
     private final boolean processStallFixture = "proxy-process-stall".equals(boundary);
     private final boolean linkPartitionFixture = "proxy-link-partition".equals(boundary);
     private final boolean databaseOutageFixture = "proxy-database-outage".equals(boundary);
-    private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary);
+    private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary)
+            || ambiguousDatabaseCrash || rollbackDatabaseCrash;
     private final boolean prefixRestartFixture = "proxy-prefix-restart".equals(boundary);
     private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary) || prefixRestartFixture;
+    private final boolean repeatedRestart = "proxy-repeat-restart".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
@@ -107,7 +115,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private ChestBlockEntity chest;
     private boolean clicked;
     private boolean baselineReady;
-    private boolean capturedDuringTick;
+    private PendingCapture pendingCapture;
     private LiveOutputHold gate;
     private SSLContext primaryTls;
     private PublicKey standbyProofKey;
@@ -171,7 +179,10 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             health.publish(current, ++heartbeatSequence, tick);
             healthDatabaseUnavailable = false;
         } catch (java.sql.SQLException failure) {
-            if (sharedOutageFixture && SqlFailures.connectionUnavailable(failure)) {
+            boolean lostConnection = (sharedOutageFixture || processStallFixture)
+                    && SqlFailures.connectionUnavailable(failure);
+            boolean timedOutDuringStall = processStallFixture && failure instanceof java.sql.SQLTimeoutException;
+            if (lostConnection || timedOutDuringStall) {
                 if (!healthDatabaseUnavailable) {
                     healthDatabaseUnavailable = true;
                     plugin.getLogger().info("M6_PRIMARY_DATABASE_UNAVAILABLE");
@@ -261,7 +272,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             if (rollbackFixture) {
                                 try {
                                     DistributedTransferState.verifyCounts(player, chest, !deposit);
-                                    var baseline = capture(player);
+                                    int sourceTick = plugin.getServer().getCurrentTick();
+                                    var baseline = capture(player, sourceTick);
+                                    plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=baseline paperTick=" + sourceTick);
                                     io.execute(() -> commit(baseline, System.nanoTime(), true, channel));
                                 } catch (Exception failure) {
                                     fail(failure);
@@ -293,8 +306,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal("FAILGUARD_INPUT_READY"));
     }
 
-    private CompoundTag capture(ServerPlayer player) throws Exception {
+    private CompoundTag capture(ServerPlayer player, int sourceTick) throws Exception {
         var snapshot = new CompoundTag();
+        snapshot.putInt("sourceTick", sourceTick);
         snapshot.put("state", DistributedTransferState.capture(player, chest));
         snapshot.putLong("chestPosition", chest.getBlockPos().asLong());
         var output = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, player.registryAccess());
@@ -315,44 +329,48 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             return;
         }
         clicked = true;
-        long inputNanos = System.nanoTime();
         var player = ((CraftPlayer) event.getWhoClicked()).getHandle();
-        Channel channel = player.connection.connection.channel;
-        plugin.getServer().getScheduler().runTask(plugin, () -> {
-            try {
-                long allocationStart = NativeTransferProbe.allocatedBytes();
-                long captureStart = System.nanoTime();
-                DistributedTransferState.verifyCounts(player, chest, deposit);
-                CompoundTag snapshot = capture(player);
-                long captureElapsed = System.nanoTime() - captureStart;
-                long capturedBytes = NativeTransferProbe.allocatedBytes() - allocationStart;
-                capturedDuringTick = true;
-                plugin.getLogger().info("M6_LIVE_CAPTURE nanos=" + captureElapsed + " bytes=" + capturedBytes);
-                channel.eventLoop().execute(() -> {
-                    if (gate.size() == 0) {
-                        fail(new IllegalStateException("No authoritative output reached the live hold"));
-                    } else {
-                        plugin.getLogger().info("M6_CLICK_HELD packets=" + gate.size());
-                        if (!"before-prepare".equals(boundary)) {
-                            io.execute(() -> commit(snapshot, inputNanos, false, channel));
-                        }
-                    }
-                });
-            } catch (Exception failure) {
-                fail(failure);
-                channel.close();
-            }
-        });
+        pendingCapture = new PendingCapture(player, player.connection.connection.channel, System.nanoTime());
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR)
     public void captureTickEnded(ServerTickEndEvent event) {
+        var pending = pendingCapture;
+        pendingCapture = null;
+        if (pending != null) {
+            captureAtTickBoundary(pending, event.getTickNumber(), event.getTickDuration());
+        }
         if (healthWorker != null) {
             completedTicks.incrementAndGet();
         }
-        if (capturedDuringTick) {
-            capturedDuringTick = false;
-            plugin.getLogger().info("M6_CAPTURE_TICK tick=" + event.getTickNumber() + " millis=" + event.getTickDuration());
+    }
+
+    private void captureAtTickBoundary(PendingCapture pending, int sourceTick, double tickBeforeCaptureMillis) {
+        Channel channel = pending.channel();
+        try {
+            long allocationStart = NativeTransferProbe.allocatedBytes();
+            long captureStart = System.nanoTime();
+            DistributedTransferState.verifyCounts(pending.player(), chest, deposit);
+            CompoundTag snapshot = capture(pending.player(), sourceTick);
+            long captureElapsed = System.nanoTime() - captureStart;
+            long capturedBytes = NativeTransferProbe.allocatedBytes() - allocationStart;
+            long inputNanos = pending.inputNanos();
+            plugin.getLogger().info("M6_LIVE_CAPTURE nanos=" + captureElapsed + " bytes=" + capturedBytes);
+            plugin.getLogger().info("M6_CAPTURE_TICK tick=" + sourceTick + " beforeCaptureMillis=" + tickBeforeCaptureMillis);
+            plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=transfer paperTick=" + sourceTick);
+            channel.eventLoop().execute(() -> {
+                if (gate.size() == 0) {
+                    fail(new IllegalStateException("No authoritative output reached the live hold"));
+                } else {
+                    plugin.getLogger().info("M6_CLICK_HELD packets=" + gate.size());
+                    if (!"before-prepare".equals(boundary)) {
+                        io.execute(() -> commit(snapshot, inputNanos, false, channel));
+                    }
+                }
+            });
+        } catch (Exception failure) {
+            fail(failure);
+            channel.close();
         }
     }
 
@@ -400,12 +418,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 long receiptVerified = System.nanoTime();
                 if (!baseline) {
                     plugin.getLogger().info("M6_RECEIPT_VERIFIED");
-                    if ("after-prepare".equals(boundary) || rollbackFixture) {
+                    if ("after-prepare".equals(boundary) || (rollbackFixture && !rollbackDatabaseCrash)) {
                         return;
                     }
                 }
-                var commits = new CommitStore(ambiguousCommit
-                        ? stopBeforeCommitReturns(database) : database, proofKey);
+                boolean holdSql = ambiguousCommit || (rollbackDatabaseCrash && !baseline);
+                var commits = new CommitStore(holdSql ? stopAtCommit(database) : database, proofKey);
                 if ("stale-owner".equals(boundary)) {
                     awaitMarker("replacement-elected");
                     try {
@@ -428,6 +446,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 }
                 if (baseline) {
                     plugin.getLogger().info("M6_BASELINE_COMMITTED");
+                    if (rollbackDatabaseCrash) {
+                        awaitMarker("begin-open-sql-trial");
+                    }
                     plugin.getServer().getScheduler().runTask(plugin, () -> {
                         var player = plugin.getServer().getPlayerExact(CLIENT);
                         if (player != null && ((CraftPlayer) player).getHandle().connection.connection.channel == channel) {
@@ -495,6 +516,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             if (stallFixture) {
                 plugin.getServer().getScheduler().runTask(plugin, this::stallSimulation);
             }
+            if (processStallFixture) {
+                holdOwnershipTransaction(database, fence);
+            }
             awaitStaleDrain(owners, permits, fence, mutation, channel);
             return;
         }
@@ -511,6 +535,30 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         });
         if (prefixRestartFixture) {
             awaitStaleDrain(owners, permits, fence, mutation, channel);
+        }
+    }
+
+    private void holdOwnershipTransaction(MariaDbDataSource database, OwnershipStore.Fence fence) throws Exception {
+        try (var connection = database.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("""
+                    SELECT ownership_epoch FROM failguard_ownership_v1 WHERE stream_id = ? FOR UPDATE
+                    """)) {
+                lock.setQueryTimeout(5);
+                lock.setBytes(1, ByteBuffer.allocate(16).putLong(stream.getMostSignificantBits())
+                        .putLong(stream.getLeastSignificantBits()).array());
+                try (var row = lock.executeQuery()) {
+                    if (!row.next() || row.getLong(1) != fence.epoch()) {
+                        throw new IllegalStateException("Expected the old owner's row for process-stall injection");
+                    }
+                }
+            }
+            plugin.getLogger().info("M6_PRIMARY_OWNERSHIP_ROW_HELD");
+            awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
+            if (connection.isValid(1)) {
+                throw new IllegalStateException("The suspended owner's idle SQL transaction was not disconnected");
+            }
+            plugin.getLogger().info("M6_IDLE_OWNERSHIP_SESSION_EXPIRED");
         }
     }
 
@@ -706,15 +754,24 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     var checkpoint = replay.getFirst();
                     recovered = NbtIo.readCompressed(new ByteArrayInputStream(checkpoint.payload()),
                             NbtAccounter.create(NBT_LIMIT));
+                    int sourceTick = recovered.getInt("sourceTick").orElseThrow();
+                    plugin.getLogger().info("M6_RECOVERY_PROVENANCE paperTick=" + sourceTick
+                            + " sequence=" + checkpoint.tick() + " epoch=" + checkpoint.epoch());
                     var stagedFiles = stagePlayerFiles(recovered);
                     stageChest();
                     owner = acquired.get();
-                    if ("proxy-restart".equals(boundary)) {
+                    if ("proxy-restart".equals(boundary) || repeatedRestart) {
                         plugin.getLogger().info("M6_RESTART_RECOVERY_STAGED");
-                        servingProxy = awaitProxySuccessor(Objects.requireNonNull(boots),
-                                Objects.requireNonNull(proxyIdentity));
+                        var bootStore = Objects.requireNonNull(boots);
+                        servingProxy = awaitProxySuccessor(bootStore, Objects.requireNonNull(proxyIdentity));
                         plugin.getLogger().info("M6_STANDBY_PROXY_BOOT_VERIFIED");
-                        awaitMarker("verify-restart-readiness");
+                        if (repeatedRestart) {
+                            awaitRepeatedRestartReadiness(standbyOwnership);
+                            servingProxy = awaitProxySuccessor(bootStore, servingProxy);
+                            plugin.getLogger().info("M6_STANDBY_LATEST_BOOT_VERIFIED");
+                        } else {
+                            awaitMarker("verify-restart-readiness");
+                        }
                         try {
                             stagedFiles.verify();
                         } catch (java.io.IOException | IllegalStateException invalid) {
@@ -725,7 +782,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                         verifyStagedChest();
                     }
                     if (servingProxy != null) {
-                        readiness = new RouteReadinessStore(database, servingProxy, proofKey);
+                        readiness = new RouteReadinessStore(database, servingProxy, proofKey, proxyKey);
                         if ("proxy-fence".equals(boundary)) {
                             plugin.getLogger().info("M6_STAGED_ADMISSION_CLOSED");
                             awaitMarker("resume-readiness");
@@ -771,10 +828,25 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         if (current.session().equals(predecessor)) {
             return null;
         }
-        if (current.generation() != 2 || !current.predecessor().equals(predecessor)) {
+        if (!current.predecessor().equals(predecessor)) {
             throw new IllegalStateException("Unexpected proxy boot succession");
         }
         return current;
+    }
+
+    private void awaitRepeatedRestartReadiness(OwnershipStore owners) throws Exception {
+        Path verify = directory.resolve("verify-restart-readiness");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
+        do {
+            if (!owners.renew(Objects.requireNonNull(owner), LEASE)) {
+                throw new IllegalStateException("Staged recovery lost its ownership while admission was held");
+            }
+            if (Files.exists(verify)) {
+                return;
+            }
+            Thread.sleep(1000);
+        } while (System.nanoTime() < deadline);
+        throw new IllegalStateException("Staged recovery was never released for verification");
     }
 
     private boolean canBeginRecovery(RouteClosureStore closures, TickJournal journal, String trigger)
@@ -828,7 +900,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
     }
 
-    private javax.sql.DataSource stopBeforeCommitReturns(javax.sql.DataSource database) {
+    private javax.sql.DataSource stopAtCommit(javax.sql.DataSource database) {
         return (javax.sql.DataSource) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
                 new Class<?>[] {javax.sql.DataSource.class}, (proxy, method, arguments) -> {
                     Object result = invoke(database, method, arguments);
@@ -837,14 +909,17 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     }
                     return java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
                             new Class<?>[] {java.sql.Connection.class}, (wrapper, call, parameters) -> {
-                                Object response = invoke(connection, call, parameters);
-                                if ("commit".equals(call.getName())) {
-                                    plugin.getLogger().info("M6_SQL_REPLY_HELD");
-                                    if (!new java.util.concurrent.CountDownLatch(1).await(12, TimeUnit.SECONDS)) {
-                                        throw new java.sql.SQLException("Fixture did not terminate primary");
-                                    }
+                                if (!"commit".equals(call.getName())) {
+                                    return invoke(connection, call, parameters);
                                 }
-                                return response;
+                                if (rollbackDatabaseCrash) {
+                                    plugin.getLogger().info("M6_SQL_TRANSACTION_OPEN");
+                                } else {
+                                    invoke(connection, call, parameters);
+                                    plugin.getLogger().info("M6_SQL_REPLY_HELD");
+                                }
+                                new java.util.concurrent.CountDownLatch(1).await(12, TimeUnit.SECONDS);
+                                throw new java.sql.SQLException("Fixture did not terminate primary");
                             });
                 });
     }
@@ -923,7 +998,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     }
 
     private MariaDbDataSource database() throws java.sql.SQLException {
-        var source = new MariaDbDataSource(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_URL")));
+        String url = Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_URL"));
+        if (processStallFixture && !standby) {
+            // Bound server-side lock lifetime when this disposable JVM is deliberately suspended.
+            url += (url.contains("?") ? "&" : "?") + "sessionVariables=idle_transaction_timeout=4,"
+                    + "idle_readonly_transaction_timeout=4,idle_write_transaction_timeout=4";
+        }
+        var source = new MariaDbDataSource(url);
         source.setUser(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_USER")));
         source.setPassword(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_PASSWORD")));
         return source;
