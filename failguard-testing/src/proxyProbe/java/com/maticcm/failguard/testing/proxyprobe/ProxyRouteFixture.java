@@ -126,7 +126,8 @@ public final class ProxyRouteFixture {
             try (var input = Files.newInputStream(directory.resolve("standby-cert.p12"))) {
                 standbyTrust.load(input, password);
             }
-            readiness = new RouteReadinessStore(database, proxySession, standbyTrust.getCertificate("peer").getPublicKey());
+            readiness = new RouteReadinessStore(database, proxySession,
+                    standbyTrust.getCertificate("peer").getPublicKey(), proxyKey);
             var recordedOwner = ownership.recordedOwner(stream);
             synchronized (this) {
                 if (recordedOwner.isEmpty() && (boot == null || boot.generation() == 1)) {

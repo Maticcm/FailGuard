@@ -76,7 +76,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. It recovers after death of the serving proxy with a held release or one committed packet already delivered. Repeated restarts and cross-host custody remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. MariaDB rejects publication and readback from superseded boots. The fixture recovers after proxy death with a held release or one committed packet already delivered. Repeated connected restarts and cross-host custody remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration

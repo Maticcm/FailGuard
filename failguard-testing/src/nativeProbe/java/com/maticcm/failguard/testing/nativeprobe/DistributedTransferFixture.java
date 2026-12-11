@@ -733,7 +733,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                         verifyStagedChest();
                     }
                     if (servingProxy != null) {
-                        readiness = new RouteReadinessStore(database, servingProxy, proofKey);
+                        readiness = new RouteReadinessStore(database, servingProxy, proofKey, proxyKey);
                         if ("proxy-fence".equals(boundary)) {
                             plugin.getLogger().info("M6_STAGED_ADMISSION_CLOSED");
                             awaitMarker("resume-readiness");
