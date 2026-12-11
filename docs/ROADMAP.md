@@ -12,7 +12,7 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, stalls, backend and database-link cuts, MariaDB death before and after commitment, and same-host serving-proxy restarts | Qualify the full input and effect envelope, storage faults, combined network/restart faults, repeated boots during staged recovery and the actual production JARs |
+| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, stalls, cuts, MariaDB death before and after commitment, and repeated same-host proxy death after standby ownership | Qualify the full input and effect envelope, storage faults, combined network/restart faults, repeated boots before ownership transfer and the actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
 | M8 Files/world baseline | M6 for activation | Standalone inventory, snapshot hashing, offline Anvil inspection, resumable reception, deployment manifests, durable reconciliation triggers and bounded background hashing verified. Fixed-block delta performance measured experimentally | Staged verified sync, resume, deletion and no live region replacement |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
@@ -41,7 +41,7 @@ The [backend partition fixture](DISTRIBUTED_PAPER_FIXTURE.md) holds one authoriz
 
 The [database-loss fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies that an expired lease cannot bypass signed frontend closure, even when both Paper processes can still read MariaDB.
 
-The [boot custody store](DATABASE_OWNERSHIP.md#proxy-boot-succession) fences a superseded proxy's readiness across consecutive database boot claims. Repeated connected restarts during staged recovery remain an M6 gate.
+The [boot custody store](DATABASE_OWNERSHIP.md#proxy-boot-succession) fences a superseded proxy's readiness across consecutive database boot claims. The connected fixture verifies the same staged checkpoint across two proxy deaths and admits only the latest signed boot.
 
 The [successor closure store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies the exact old owner, current boot and committed head. The [connected restart fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies read-only recovery after the serving proxy dies before release or after exactly one packet from a committed batch reaches the client.
 

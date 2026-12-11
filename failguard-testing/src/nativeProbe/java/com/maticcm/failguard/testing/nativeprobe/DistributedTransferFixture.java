@@ -104,6 +104,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             || ambiguousDatabaseCrash || rollbackDatabaseCrash;
     private final boolean prefixRestartFixture = "proxy-prefix-restart".equals(boundary);
     private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary) || prefixRestartFixture;
+    private final boolean repeatedRestart = "proxy-repeat-restart".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
     private volatile CompoundTag recovered;
@@ -717,12 +718,18 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     var stagedFiles = stagePlayerFiles(recovered);
                     stageChest();
                     owner = acquired.get();
-                    if ("proxy-restart".equals(boundary)) {
+                    if ("proxy-restart".equals(boundary) || repeatedRestart) {
                         plugin.getLogger().info("M6_RESTART_RECOVERY_STAGED");
-                        servingProxy = awaitProxySuccessor(Objects.requireNonNull(boots),
-                                Objects.requireNonNull(proxyIdentity));
+                        var bootStore = Objects.requireNonNull(boots);
+                        servingProxy = awaitProxySuccessor(bootStore, Objects.requireNonNull(proxyIdentity));
                         plugin.getLogger().info("M6_STANDBY_PROXY_BOOT_VERIFIED");
-                        awaitMarker("verify-restart-readiness");
+                        if (repeatedRestart) {
+                            awaitRepeatedRestartReadiness(standbyOwnership);
+                            servingProxy = awaitProxySuccessor(bootStore, servingProxy);
+                            plugin.getLogger().info("M6_STANDBY_LATEST_BOOT_VERIFIED");
+                        } else {
+                            awaitMarker("verify-restart-readiness");
+                        }
                         try {
                             stagedFiles.verify();
                         } catch (java.io.IOException | IllegalStateException invalid) {
@@ -779,10 +786,25 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         if (current.session().equals(predecessor)) {
             return null;
         }
-        if (current.generation() != 2 || !current.predecessor().equals(predecessor)) {
+        if (!current.predecessor().equals(predecessor)) {
             throw new IllegalStateException("Unexpected proxy boot succession");
         }
         return current;
+    }
+
+    private void awaitRepeatedRestartReadiness(OwnershipStore owners) throws Exception {
+        Path verify = directory.resolve("verify-restart-readiness");
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(25);
+        do {
+            if (!owners.renew(Objects.requireNonNull(owner), LEASE)) {
+                throw new IllegalStateException("Staged recovery lost its ownership while admission was held");
+            }
+            if (Files.exists(verify)) {
+                return;
+            }
+            Thread.sleep(1000);
+        } while (System.nanoTime() < deadline);
+        throw new IllegalStateException("Staged recovery was never released for verification");
     }
 
     private boolean canBeginRecovery(RouteClosureStore closures, TickJournal journal, String trigger)

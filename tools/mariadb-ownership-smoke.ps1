@@ -15,6 +15,7 @@ param(
     [switch]$AmbiguousDatabaseProcessCrash,
     [switch]$RollbackDatabaseProcessCrash,
     [switch]$ProxyRestart,
+    [switch]$ProxyRepeatRestart,
     [switch]$ProxyActiveRestart,
     [switch]$ProxyPrefixRestart,
     [switch]$ProxyRestartTampered,
@@ -95,6 +96,7 @@ try {
         if ($AmbiguousDatabaseProcessCrash) { $options += '--ambiguous-database-crash' }
         if ($RollbackDatabaseProcessCrash) { $options += '--rollback-database-crash' }
         if ($ProxyRestart) { $options += '--proxy-restart' }
+        if ($ProxyRepeatRestart) { $options += '--proxy-repeat-restart' }
         if ($ProxyActiveRestart) { $options += '--proxy-active-restart' }
         if ($ProxyPrefixRestart) { $options += '--proxy-prefix-restart' }
         if ($ProxyRestartTampered) { $options += '--proxy-restart-tampered' }

@@ -46,6 +46,8 @@ The proxy-restart case kills the primary after commit and before release. The or
 
 The restart negative controls replace the staged advancement JSON for withdrawal or the compressed player NBT for deposit with syntactically valid empty state. The independent client is refused after the standby detects the content mismatch. The standby leaves both its local admission flag and the signed successor readiness unset.
 
+The repeated staging trial also kills the first replacement after it claims its boot and refuses an independent login. The same standby renews its ownership while admission is closed. A second replacement verifies exclusive custody and claims boot generation three. It refuses another login before the standby verifies the new boot, rereads its staged files and loaded chest, and signs fresh readiness. The client then verifies the restored read-only checkpoint. The Windows tests measured 10.99 s and 11.05 s from the first of two proxy deaths. This trial starts after the primary has died and the standby has acquired ownership. Repeated proxy death while the original owner still holds the lease is a separate case.
+
 The active-proxy restart case kills the serving Velocity JVM while its primary is alive with a verified release held. A replacement JVM acquires exclusive local custody and claims the signed successor boot. It refuses a client before publishing the V008 closure for the original route, exact owner and committed head. Paper verifies the proof, acquires the next epoch after lease expiry, restores the committed state and publishes readiness for the replacement's session. The old primary rejects the held release and the independent client verifies the recovered state. This case covers a same-host restart at an authorized hold before packet drain.
 
 The partial-release variant takes the same successor path after the independent client observes exactly one authorized inventory slot update. The runner compares that observation with the recorded release authorization on the same host, then abruptly kills Velocity. The remaining batch is held at the old Paper process, which rejects a second drain after replacement ownership. The reconnect oracle verifies the original committed checkpoint and attempts another quick-move to verify that recovery remains read-only.
@@ -64,6 +66,7 @@ python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-database-outage
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --shared-database-outage
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart
+python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-repeat-restart
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-restart-tampered
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-active-restart
 python tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-prefix-restart
