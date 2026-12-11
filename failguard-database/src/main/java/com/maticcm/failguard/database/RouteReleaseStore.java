@@ -109,7 +109,7 @@ public final class RouteReleaseStore {
         }
         var boot = boots.readVerified(connection, owner.stream());
         // A successor boot can serve its verified recovered checkpoint in this profile.
-        return (boot == null || (boot.generation() == 1 && boot.session().equals(proxySession)))
+        return boot != null && boot.generation() == 1 && boot.session().equals(proxySession)
                 && !RouteSuccessorStore.hasStoredClosure(connection, owner);
     }
 

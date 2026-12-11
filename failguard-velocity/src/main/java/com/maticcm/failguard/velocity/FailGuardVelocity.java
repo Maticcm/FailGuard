@@ -7,9 +7,13 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.sql.SQLException;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
@@ -48,6 +52,13 @@ public final class FailGuardVelocity {
                                                        PublicKey proxyKey, PrivateKey signingKey) {
         requirePinnedVelocity();
         return new VelocityRouteClosure(database, proxySession, proxyKey, signingKey);
+    }
+
+    public Optional<VelocityBootCustody> claimProtectedBoot(DataSource database, Path directory, UUID stream,
+                                                            UUID proxySession, PublicKey proxyKey, PrivateKey key)
+            throws IOException, SQLException {
+        requirePinnedVelocity();
+        return VelocityBootCustody.claim(database, directory, stream, proxySession, proxyKey, key);
     }
 
     private void requirePinnedVelocity() {

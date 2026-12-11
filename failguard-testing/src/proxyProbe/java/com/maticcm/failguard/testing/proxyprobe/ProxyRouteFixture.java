@@ -2,13 +2,13 @@ package com.maticcm.failguard.testing.proxyprobe;
 
 import com.google.inject.Inject;
 import com.maticcm.failguard.database.OwnershipStore;
-import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.velocity.FailGuardVelocity;
+import com.maticcm.failguard.velocity.VelocityBootCustody;
 import com.maticcm.failguard.velocity.VelocityReleaseService;
 import com.maticcm.failguard.velocity.VelocityRouteClosure;
 import com.velocitypowered.api.event.Subscribe;
@@ -28,21 +28,15 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import java.io.IOException;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.KeyStore;
 import java.security.PrivateKey;
-import java.security.PublicKey;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.kyori.adventure.text.Component;
 import org.mariadb.jdbc.MariaDbDataSource;
@@ -73,15 +67,13 @@ public final class ProxyRouteFixture {
     private final boolean serialTransfers = "proxy-serial-transfers".equals(boundary);
     private final boolean activeRestart = "proxy-active-restart".equals(boundary)
             || "proxy-prefix-restart".equals(boundary) || preownershipRestart || preclosureRestart || unreleasedRestart;
-    private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary)
-            || "proxy-repeat-restart".equals(boundary);
     private OwnershipStore ownership;
     private VelocityRouteClosure closure;
     private RouteReadinessStore readiness;
     private VelocityReleaseService release;
     private SimulationHealthStore health;
     private PrivateKey closureKey;
-    private FileLock custody;
+    private volatile VelocityBootCustody custody;
     private String route;
     private Channel admitted;
     private Channel watchedFrontend;
@@ -116,14 +108,19 @@ public final class ProxyRouteFixture {
             }
             closureKey = (PrivateKey) credentials.getKey("local", password);
             var proxyKey = credentials.getCertificate("local").getPublicKey();
-            ProxyBootStore.Proof boot = null;
-            if (restartRecovery) {
-                if (!acquireCustody()) {
-                    logger.info("M6_PROXY_CUSTODY_BUSY");
-                    return;
-                }
-                boot = claimBoot(database, proxyKey);
+            var installed = (FailGuardVelocity) proxy.getPluginManager().getPlugin("failguard").orElseThrow()
+                    .getInstance().orElseThrow();
+            custody = installed.claimProtectedBoot(database, directory, stream, proxySession, proxyKey, closureKey)
+                    .orElse(null);
+            if (custody == null) {
+                logger.info("M6_PROXY_CUSTODY_BUSY");
+                return;
             }
+            if (custody.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                throw new IllegalStateException("Boot custody was not loaded from the Velocity plugin");
+            }
+            var boot = custody.proof();
+            logger.info("M6_PROXY_BOOT_CLAIMED generation={}", boot.generation());
             ownership = new OwnershipStore(database);
             if (watchHealth) {
                 health = new SimulationHealthStore(database);
@@ -131,8 +128,6 @@ public final class ProxyRouteFixture {
             if (watchLink) {
                 proxy.getChannelRegistrar().register(MinecraftChannelIdentifier.from(BackendRouteHeartbeat.CHANNEL));
             }
-            var installed = (FailGuardVelocity) proxy.getPluginManager().getPlugin("failguard").orElseThrow()
-                    .getInstance().orElseThrow();
             release = installed.protectedReleaseService(database, proxySession, proxyKey, closureKey);
             closure = installed.protectedRouteClosure(database, proxySession, proxyKey, closureKey);
             if (closure.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
@@ -149,27 +144,27 @@ public final class ProxyRouteFixture {
                     standbyTrust.getCertificate("peer").getPublicKey(), proxyKey);
             var recordedOwner = ownership.recordedOwner(stream);
             synchronized (this) {
-                if (recordedOwner.isEmpty() && (boot == null || boot.generation() == 1)) {
+                if (recordedOwner.isEmpty() && boot.generation() == 1) {
                     route = "primary";
-                } else if (activeRestart && boot != null && boot.generation() == 2
+                } else if (activeRestart && boot.generation() == 2
                         && recordedOwner.filter(owner -> owner.epoch() == 1).isPresent()) {
                     restartClosure = unreleasedRestart
                             ? RouteSuccessorStore.afterUnreleasedCommit(database, boot.predecessor(), boot.session(), proxyKey)
                             : new RouteSuccessorStore(database, boot.predecessor(), boot.session(), proxyKey);
                     restartOwner = recordedOwner.orElseThrow();
                     logger.info("M6_PROXY_BOOT_SUCCESSOR");
-                } else if (preclosureRestart && boot != null && boot.generation() == 3
+                } else if (preclosureRestart && boot.generation() == 3
                         && recordedOwner.filter(owner -> owner.epoch() == 1).isPresent()) {
                     var original = UUID.fromString(System.getProperty("failguard.fixture.originalProxySession"));
                     restartClosure = RouteSuccessorStore.afterInterruptedSuccession(database, original, boot.session(),
                             proxyKey);
                     restartOwner = recordedOwner.orElseThrow();
                     logger.info("M6_PROXY_BOOT_AWAITS_ORIGINAL_CLOSURE");
-                } else if (preownershipRestart && boot != null && boot.generation() == 3
+                } else if (preownershipRestart && boot.generation() == 3
                         && recordedOwner.filter(owner -> owner.epoch() == 1).isPresent()) {
                     revoked = true;
                     logger.info("M6_PROXY_BOOT_AWAITS_INHERITED_CLOSURE");
-                } else if (boot != null && boot.generation() > 1
+                } else if (boot.generation() > 1
                         && recordedOwner.filter(owner -> owner.epoch() == 2).isPresent()) {
                     // This boot has no prior frontend. The normal readiness check still governs admission.
                     revoked = true;
@@ -179,39 +174,13 @@ public final class ProxyRouteFixture {
                 }
             }
             proxy.getScheduler().buildTask(this, this::poll).repeat(Duration.ofMillis(200)).schedule();
+        } catch (VelocityBootCustody.ReusedSession rejected) {
+            logger.info("M6_PROXY_BOOT_REUSED");
         } catch (Exception failure) {
             synchronized (this) {
                 route = null;
             }
             logger.error("M6_FIXTURE_FAILED could not initialize proxy closure identity", failure);
-        }
-    }
-
-    private boolean acquireCustody() throws IOException {
-        var channel = FileChannel.open(directory.resolve("proxy-custody.lock"),
-                StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-        try {
-            custody = channel.tryLock(0, 1, false);
-            return custody != null;
-        } finally {
-            if (custody == null) {
-                channel.close();
-            }
-        }
-    }
-
-    private ProxyBootStore.Proof claimBoot(MariaDbDataSource database, PublicKey proxyKey) throws SQLException {
-        var boots = new ProxyBootStore(database, proxyKey);
-        var predecessor = boots.current(stream).map(ProxyBootStore.Proof::session);
-        try {
-            return boots.claim(stream, proxySession, predecessor, closureKey);
-        } catch (SQLException failure) {
-            var current = boots.current(stream).filter(proof -> proof.session().equals(proxySession)
-                    && proof.predecessor().equals(predecessor.orElse(proxySession)));
-            if (current.isPresent()) {
-                return current.orElseThrow();
-            }
-            throw failure;
         }
     }
 
@@ -228,14 +197,7 @@ public final class ProxyRouteFixture {
             admitted = null;
         }
         try {
-            if (frontend != null) {
-                var closed = frontend.close();
-                if (!closed.await(5, TimeUnit.SECONDS) || !closed.isSuccess() || frontend.isOpen()) {
-                    logger.warn("Holding proxy custody until JVM exit because the frontend close is incomplete");
-                    return;
-                }
-            }
-            custody.channel().close();
+            custody.closeAfterFrontend(frontend);
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
         } catch (IOException failure) {
@@ -316,7 +278,7 @@ public final class ProxyRouteFixture {
 
     @Subscribe
     public synchronized void preConnect(ServerPreConnectEvent event) {
-        boolean routeClosed = route == null || failed || (restartRecovery && (custody == null || !custody.isValid()))
+        boolean routeClosed = route == null || failed || custody == null || !custody.isValid()
                 || ("primary".equals(route) && primaryTransportLost);
         if (routeClosed || !(event.getPlayer() instanceof ConnectedPlayer player)
                 || !player.getUsername().equals("FailGuardProbe")) {
@@ -341,7 +303,14 @@ public final class ProxyRouteFixture {
             return;
         }
         try {
-            if (failed || !retryPendingClosure() || !publishRestartClosure()) {
+            if (failed) {
+                return;
+            }
+            if (!custody.isValid()) {
+                failClosed(new SQLException("Protected proxy lost local boot custody"));
+                return;
+            }
+            if (!retryPendingClosure() || !publishRestartClosure()) {
                 return;
             }
             if (!revoked && (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))

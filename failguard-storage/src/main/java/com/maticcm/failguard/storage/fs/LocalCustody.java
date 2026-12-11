@@ -20,6 +20,12 @@ public final class LocalCustody implements AutoCloseable {
     private final FileLock lock;
     private boolean closed;
 
+    public static final class Busy extends IOException {
+        private Busy(Throwable cause) {
+            super("Storage directory already has a local owner", cause);
+        }
+    }
+
     private LocalCustody(Path path, FileChannel channel, FileLock lock) {
         this.path = path;
         this.channel = channel;
@@ -36,7 +42,7 @@ public final class LocalCustody implements AutoCloseable {
         var path = parent.toRealPath().resolve(absolute.getFileName());
         // On POSIX, closing a second descriptor for this file can drop the process's existing lock.
         if (!RESERVED.add(path)) {
-            throw new IOException("Storage directory already has a local owner");
+            throw new Busy(null);
         }
         FileChannel channel = null;
         try {
@@ -49,7 +55,7 @@ public final class LocalCustody implements AutoCloseable {
                     LinkOption.NOFOLLOW_LINKS);
             FileLock lock = channel.tryLock();
             if (lock == null) {
-                throw new IOException("Storage directory already has a local owner");
+                throw new Busy(null);
             }
             return new LocalCustody(path, channel, lock);
         } catch (IOException | RuntimeException | Error failure) {
@@ -62,7 +68,7 @@ public final class LocalCustody implements AutoCloseable {
             }
             RESERVED.remove(path);
             if (failure instanceof OverlappingFileLockException) {
-                throw new IOException("Storage directory already has a local owner", failure);
+                throw new Busy(failure);
             }
             throw failure;
         }

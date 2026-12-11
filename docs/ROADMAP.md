@@ -57,6 +57,6 @@ The [boot custody store](DATABASE_OWNERSHIP.md#proxy-boot-succession) fences a s
 
 The [successor closure store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies the exact old owner, current boot and committed head. The [connected restart fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies read-only recovery after the serving proxy dies before release or after exactly one packet from a committed batch reaches the client.
 
-The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The [connected restart suite](DISTRIBUTED_PAPER_FIXTURE.md) exercises local custody, competitor refusal, fresh checkpoint readiness and refusal when staged advancement or player data has changed.
+Installed Velocity claims the [signed boot](DATABASE_OWNERSHIP.md#proxy-boot-succession) under exclusive local custody in every proxied profile. The [connected restart suite](DISTRIBUTED_PAPER_FIXTURE.md) exercises lock contention, refusal of a reused session and fresh checkpoint readiness. Release and readiness refuse authority without a verified current boot.
 
 M8 can consume the [immutable committed head](DATABASE_OWNERSHIP.md#committed-checkpoint-reference) to identify its candidate checkpoint. The local catalog can retain and pin an exact head and deployment. The authority-owned recovery-member profile, staging receipt and activation remain open.

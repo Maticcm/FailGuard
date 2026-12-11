@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Hosted commit `bbc4253` passed all nine jobs. Shipped chest restoration recorded exit 0 for six Windows and ten Ubuntu WSL connected cases. Both platforms refused damaged chests before readiness in both transfer directions. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48887033109) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: Hosted commit `bbc4253` passed all nine jobs. Signed boot custody recorded exit 0 for eight Windows and ten Ubuntu WSL connected cases. Both platforms refused reused proxy sessions before recovering through the signed successor. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48887033109) · [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -76,7 +76,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. Connected clients recovered after paired proxy deaths during staging and before standby ownership, and after the original proxy died before issuing a permit for the committed head. Broader reboot sequences and cross-host custody remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | Installed Velocity holds local boot custody. Proxied release and readiness require the current signed boot, and a restarted proxy cannot reclaim its old session. Connected cases cover paired proxy deaths, committed checkpoints without a release permit and refusal before fresh readiness. Broader reboot sequences and cross-host custody remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) · [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration

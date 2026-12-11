@@ -84,6 +84,8 @@ class MariaDbOwnershipTest {
         assertTrue(boots.current(stream).isEmpty());
         assertEquals(1, boots.claim(stream, first, Optional.empty(), proxy.getPrivate()).generation());
         assertThrows(IllegalStateException.class,
+                () -> boots.claim(stream, first, Optional.of(first), proxy.getPrivate()));
+        assertThrows(IllegalStateException.class,
                 () -> boots.claim(stream, second, Optional.empty(), proxy.getPrivate()));
         var next = boots.claim(stream, second, Optional.of(first), proxy.getPrivate());
         assertEquals(2, next.generation());
@@ -440,6 +442,9 @@ class MariaDbOwnershipTest {
                     selected.tick(), new byte[32])));
 
             var proof = RouteReadinessStore.sign(owner, proxy, checkpoint, backendKey.getPrivate());
+            assertThrows(IllegalStateException.class, () -> readiness.publish(proof));
+            assertTrue(readiness.current(stream).isEmpty());
+            new ProxyBootStore(source, proxyKey.getPublic()).claim(stream, proxy, Optional.empty(), proxyKey.getPrivate());
             var altered = new TickMutation(stream, checkpoint.operation(), 1, 1, 0, new byte[] {2});
             assertThrows(IllegalStateException.class,
                     () -> commits.verifyRecoveryLineage(owner, java.util.List.of(altered)));
@@ -497,6 +502,7 @@ class MariaDbOwnershipTest {
         expire();
         var owner = store.tryAcquire(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
         var proof = RouteReadinessStore.sign(owner, proxy, checkpoint, key.getPrivate());
+        new ProxyBootStore(source, key.getPublic()).claim(stream, proxy, Optional.empty(), key.getPrivate());
         readiness.publish(proof);
         assertTrue(readiness.isCurrent(proof));
         expire();
@@ -571,6 +577,8 @@ class MariaDbOwnershipTest {
             new CommitStore(source, standbyKey.getPublic()).commit(owner, mutation, receipt);
         }
         assertFalse(permits.allows(owner, mutation));
+        assertFalse(permits.grantCurrentHead(owner, proxyKey.getPrivate()));
+        new ProxyBootStore(source, proxyKey.getPublic()).claim(stream, proxy, Optional.empty(), proxyKey.getPrivate());
         assertThrows(IllegalArgumentException.class, () -> permits.grantCurrentHead(owner, standbyKey.getPrivate()));
 
         var faulty = new RouteReleaseStore(withLostCommitResponse(source), proxy, proxyKey.getPublic());
@@ -580,7 +588,8 @@ class MariaDbOwnershipTest {
         var changed = new TickMutation(stream, mutation.operation(), 1, 1, 0, new byte[] {2});
         assertFalse(permits.allows(owner, changed));
         assertFalse(new RouteReleaseStore(source, UUID.randomUUID(), proxyKey.getPublic()).allows(owner, mutation));
-        assertFalse(new RouteReleaseStore(source, proxy, standbyKey.getPublic()).allows(owner, mutation));
+        assertThrows(IllegalStateException.class,
+                () -> new RouteReleaseStore(source, proxy, standbyKey.getPublic()).allows(owner, mutation));
 
         var closures = new RouteClosureStore(source, proxy, proxyKey.getPublic());
         closures.publish(RouteClosureStore.sign(owner, proxy, proxyKey.getPrivate()));
@@ -612,6 +621,7 @@ class MariaDbOwnershipTest {
         var commits = new CommitStore(source, standbyKey.getPublic());
         var first = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
         var second = new TickMutation(stream, UUID.randomUUID(), 1, 2, 1, new byte[] {2});
+        new ProxyBootStore(source, proxyKey.getPublic()).claim(stream, proxy, Optional.empty(), proxyKey.getPrivate());
         try (var journal = TickJournal.open(directory.resolve("serial-release.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
             journal.adoptEpoch(1);
             var prepares = new StandbyPrepare(journal, standbyKey.getPrivate());

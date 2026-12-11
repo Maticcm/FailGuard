@@ -63,6 +63,9 @@ public final class ProxyBootStore {
             throws SQLException {
         Objects.requireNonNull(session);
         Objects.requireNonNull(expectedPredecessor);
+        if (expectedPredecessor.filter(session::equals).isPresent()) {
+            throw new IllegalStateException("A replacement proxy boot requires a fresh session");
+        }
         byte[] streamBytes = OwnershipStore.id(stream);
         return ownership.inTransaction(connection -> {
             OwnershipStore.lockEpoch(connection, streamBytes);
@@ -72,7 +75,7 @@ public final class ProxyBootStore {
                 return current;
             }
             var previousSession = Optional.ofNullable(current).map(Proof::session);
-            if (!previousSession.equals(expectedPredecessor) || previousSession.filter(session::equals).isPresent()) {
+            if (!previousSession.equals(expectedPredecessor)) {
                 throw new IllegalStateException("Proxy boot predecessor changed");
             }
             if (current != null && current.generation() == Long.MAX_VALUE) {

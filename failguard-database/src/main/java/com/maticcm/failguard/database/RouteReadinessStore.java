@@ -133,7 +133,7 @@ public final class RouteReadinessStore {
 
     private boolean matchesBoot(Connection connection, UUID stream) throws SQLException {
         var boot = boots.readVerified(connection, stream);
-        return boot == null || boot.session().equals(proxySession);
+        return boot != null && boot.session().equals(proxySession);
     }
 
     private boolean verifies(Proof proof) throws SQLException {

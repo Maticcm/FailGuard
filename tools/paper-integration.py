@@ -399,15 +399,18 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
     restart_recovery = boundary == "proxy-restart" or repeated_restart
     before_release = mode == "proxy-held"
 
-    def replacement(work_name):
-        boot = tuple(value for value in properties if not value.startswith("-Dfailguard.fixture.proxySession="))
-        boot += (f"-Dfailguard.fixture.proxySession={uuid.uuid4()}",)
+    def replacement(work_name, reuse_original_session=False):
+        boot = properties
+        if not reuse_original_session:
+            boot = tuple(value for value in properties if not value.startswith("-Dfailguard.fixture.proxySession="))
+            boot += (f"-Dfailguard.fixture.proxySession={uuid.uuid4()}",)
         return launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, False,
                                boot, work_name=work_name)
 
     with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret,
                          not live_primary, properties, database_url=database_url) as (
             proxy, proxy_log, port), ExitStack() as paused:
+        wait_for_log(proxy, proxy_log, "M6_PROXY_BOOT_CLAIMED generation=1")
         item = case / "wire-item.dat"
         client_log = case / "primary-client.log"
         with client_log.open("wb") as output, subprocess.Popen(
@@ -718,6 +721,12 @@ def verify_restart_after_staging(original, replacement, primary_log, standby_run
     original.kill()
     original.wait(timeout=15)
     restarted = time.monotonic()
+    if not repeated and not tampered:
+        with replacement("velocity-reused-session", reuse_original_session=True) as (reused, log, port):
+            wait_for_log(reused, log, "M6_PROXY_BOOT_REUSED")
+            run(client_command(client, port, direction, "denied-readiness"),
+                case, 10, case / "proxy-reused-session-client.log")
+            wait_for_log(reused, log, "M6_PROXY_READINESS_DENIED")
     with ExitStack() as restarts:
         proxy, log, port = restarts.enter_context(replacement("velocity-restart"))
         wait_for_log(proxy, log, "M6_PROXY_BOOT_SUCCESSOR generation=2")
