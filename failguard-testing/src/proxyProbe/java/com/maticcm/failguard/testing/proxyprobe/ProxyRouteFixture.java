@@ -59,9 +59,12 @@ public final class ProxyRouteFixture {
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean watchHealth = "proxy-stall".equals(boundary) || "proxy-process-stall".equals(boundary);
     private final boolean watchLink = "proxy-link-partition".equals(boundary);
-    private final boolean watchAuthority = "proxy-database-outage".equals(boundary) || "shared-database-outage".equals(boundary);
+    private final boolean watchAuthority = "proxy-database-outage".equals(boundary)
+            || "shared-database-outage".equals(boundary) || "proxy-ambiguous-database".equals(boundary)
+            || "proxy-rollback-database".equals(boundary);
     private final boolean activeRestart = "proxy-active-restart".equals(boundary) || "proxy-prefix-restart".equals(boundary);
-    private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary);
+    private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary)
+            || "proxy-repeat-restart".equals(boundary);
     private OwnershipStore ownership;
     private RouteClosureStore closures;
     private RouteReadinessStore readiness;
@@ -124,7 +127,8 @@ public final class ProxyRouteFixture {
             try (var input = Files.newInputStream(directory.resolve("standby-cert.p12"))) {
                 standbyTrust.load(input, password);
             }
-            readiness = new RouteReadinessStore(database, proxySession, standbyTrust.getCertificate("peer").getPublicKey());
+            readiness = new RouteReadinessStore(database, proxySession,
+                    standbyTrust.getCertificate("peer").getPublicKey(), proxyKey);
             var recordedOwner = ownership.recordedOwner(stream);
             synchronized (this) {
                 if (recordedOwner.isEmpty() && (boot == null || boot.generation() == 1)) {
@@ -134,10 +138,11 @@ public final class ProxyRouteFixture {
                     restartClosure = new RouteSuccessorStore(database, boot.predecessor(), boot.session(), proxyKey);
                     restartOwner = recordedOwner.orElseThrow();
                     logger.info("M6_PROXY_BOOT_SUCCESSOR");
-                } else if (boot != null && boot.generation() == 2 && recordedOwner.filter(owner -> owner.epoch() == 2).isPresent()) {
+                } else if (boot != null && boot.generation() > 1
+                        && recordedOwner.filter(owner -> owner.epoch() == 2).isPresent()) {
                     // This boot has no prior frontend. The normal readiness check still governs admission.
                     revoked = true;
-                    logger.info("M6_PROXY_BOOT_SUCCESSOR");
+                    logger.info("M6_PROXY_BOOT_SUCCESSOR generation={}", boot.generation());
                 } else {
                     logger.info("M6_PROXY_RESTART_FENCED");
                 }
@@ -307,9 +312,10 @@ public final class ProxyRouteFixture {
             if (failed || !retryPendingClosure() || !publishRestartClosure()) {
                 return;
             }
-            if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))
-                    || backendStalled() || backendLinkTimedOut()) {
+            if (!revoked && (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))
+                    || backendStalled() || backendLinkTimedOut())) {
                 revoke();
+                return;
             }
             if (watchAuthority && authorizedOwner != null && !revoked) {
                 checkServingAuthority();
@@ -385,11 +391,11 @@ public final class ProxyRouteFixture {
                 return false;
             }
         }
-        var current = ownership.current(stream);
-        if (current.isEmpty()) {
+        // Telemetry must remain readable while a suspended owner holds an uncommitted SQL row lock.
+        if (authorizedOwner == null) {
             return false;
         }
-        var observation = health.observe(current.orElseThrow()).orElse(null);
+        var observation = health.observe(authorizedOwner).orElse(null);
         if (observation == null) {
             return false;
         }
@@ -475,7 +481,7 @@ public final class ProxyRouteFixture {
             pendingClosure = null;
             return true;
         } catch (SQLException failure) {
-            if (!SqlFailures.connectionUnavailable(failure)) {
+            if (!SqlFailures.connectionUnavailable(failure) && !(failure instanceof java.sql.SQLTimeoutException)) {
                 throw failure;
             }
             return false;
@@ -506,9 +512,9 @@ public final class ProxyRouteFixture {
             old = admitted;
         }
         try {
-            var servingOwner = ownership.recordedOwner(stream).orElseThrow();
             closeFrontend(old);
-            publishClosure(RouteClosureStore.sign(servingOwner, proxySession, closureKey));
+            var servingOwner = authorizedOwner == null ? ownership.recordedOwner(stream).orElseThrow() : authorizedOwner;
+            pendingClosure = RouteClosureStore.sign(servingOwner, proxySession, closureKey);
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
             logger.error("M6_FIXTURE_FAILED proxy route close interrupted", stopped);

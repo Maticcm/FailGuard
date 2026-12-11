@@ -181,6 +181,7 @@ function sendClick () {
   if (probingRoute) client.write('custom_payload', { channel: heartbeatChannel, data: Buffer.alloc(16) })
   if (primaryFixture) client.write('window_click', { ...action, stateId: (action.stateId + 1) % 32768 })
   client.write('window_click', action)
+  if (primaryFixture) client.write('window_click', action)
 }
 client.on('set_slot', packet => {
   if (gated()) {

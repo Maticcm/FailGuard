@@ -1,6 +1,7 @@
 package com.maticcm.failguard.database;
 
 import com.maticcm.failguard.database.OwnershipStore.Fence;
+import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.TickMutation;
 import java.nio.ByteBuffer;
@@ -100,8 +101,8 @@ public final class RouteReleaseStore {
     }
 
     /** Verifies the predecessor's recorded permit for an exact head without granting current authority. */
-    boolean hasSignedHead(Connection connection, Fence owner, CommitStore.Head head) throws SQLException {
-        if (head.epoch() != owner.epoch()) {
+    boolean hasSignedHead(Connection connection, Fence owner, CommittedHead head) throws SQLException {
+        if (!head.stream().equals(owner.stream()) || head.epoch() != owner.epoch()) {
             return false;
         }
         byte[] signature = find(connection, owner.stream(), head.operation());

@@ -1,6 +1,7 @@
 package com.maticcm.failguard.database;
 
 import com.maticcm.failguard.database.OwnershipStore.Fence;
+import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.TickMutation;
 import com.maticcm.failguard.storage.TickJournal;
@@ -14,6 +15,7 @@ import java.security.PublicKey;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 
@@ -104,6 +106,14 @@ public final class CommitStore {
         return ownership.inTransaction(connection -> {
             OwnershipStore.lockEpoch(connection, stream);
             return latest(connection, stream);
+        });
+    }
+
+    /** Returns the authoritative reference at read time. Retention and admission require separate checks. */
+    public Optional<CommittedHead> committedHead(UUID streamId) throws SQLException {
+        return ownership.inTransaction(connection -> {
+            OwnershipStore.lockEpoch(connection, OwnershipStore.id(streamId));
+            return Optional.ofNullable(readHead(connection, streamId));
         });
     }
 
@@ -202,18 +212,7 @@ public final class CommitStore {
         }
     }
 
-    record Head(UUID operation, long tick, long epoch, byte[] digest) {
-        Head {
-            digest = digest.clone();
-        }
-
-        @Override
-        public byte[] digest() {
-            return digest.clone();
-        }
-    }
-
-    static Head readHead(Connection connection, UUID stream) throws SQLException {
+    static CommittedHead readHead(Connection connection, UUID stream) throws SQLException {
         try (var query = OwnershipStore.statement(connection, HEAD)) {
             query.setBytes(1, OwnershipStore.id(stream));
             try (var rows = query.executeQuery()) {
@@ -221,7 +220,7 @@ public final class CommitStore {
                     return null;
                 }
                 var operation = ByteBuffer.wrap(rows.getBytes(2));
-                return new Head(new UUID(operation.getLong(), operation.getLong()), rows.getLong(1), rows.getLong(4),
+                return new CommittedHead(stream, new UUID(operation.getLong(), operation.getLong()), rows.getLong(4), rows.getLong(1),
                         rows.getBytes(3));
             }
         }

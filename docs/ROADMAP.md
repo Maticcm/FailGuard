@@ -12,12 +12,12 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, stalls, backend and shared database-link cuts, commit decisions and a same-host serving-proxy restart with a held release | Qualify the full input and effect envelope, database process and storage faults, combined network/restart faults, and the actual production JARs |
+| M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, stalls, cuts, MariaDB death before and after commitment, and repeated same-host proxy death after standby ownership | Qualify the full input and effect envelope, storage faults, combined network/restart faults, repeated boots before ownership transfer and the actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
-| M8 Files/world baseline | M6 for activation | Standalone inventory, snapshot hashing, offline Anvil inspection and local resumable reception verified | Staged verified sync, resume, deletion and no live region replacement |
+| M8 Files/world baseline | M6 for activation | Offline inputs verified through resumable reception and detached generation staging | Qualify runtime deployment, rollback, world activation and authenticated transfer |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
 | M10 Maintenance/failback | M9 | Planned | Persisted preparation, isolation and handoff fault tests |
-| M11 Optimization | M8, M10 | Read-only pruning preview and protected-area persistence verified with synthetic controls | Conservative eligibility, retention/undo and measured benefit |
+| M11 Optimization | M8, M10 | Local observations, catalog reachability, recovery headroom and read-only prune protection verified | Qualify lifecycle retention, native equivalence, undo and connected resource budgets |
 | M12 Admin/observability | M9–M11 | Local fetch and startup diagnostics implemented independently | Guided installation, cluster metrics and administration, permission and redaction suite |
 | M13 Hardening | M7–M12 | Planned | Repeated real-cluster chaos, compatibility, security, upgrades and measured claims |
 
@@ -41,6 +41,10 @@ The [backend partition fixture](DISTRIBUTED_PAPER_FIXTURE.md) holds one authoriz
 
 The [database-loss fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies that an expired lease cannot bypass signed frontend closure, even when both Paper processes can still read MariaDB.
 
+The [boot custody store](DATABASE_OWNERSHIP.md#proxy-boot-succession) fences a superseded proxy's readiness across consecutive database boot claims. The connected fixture verifies the same staged checkpoint across two proxy deaths and admits only the latest signed boot.
+
 The [successor closure store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies the exact old owner, current boot and committed head. The [connected restart fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies read-only recovery after the serving proxy dies before release or after exactly one packet from a committed batch reaches the client.
 
 The [proxy boot store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verifies signed succession and prevents historical session reuse. The [connected restart suite](DISTRIBUTED_PAPER_FIXTURE.md) exercises local custody, competitor refusal, fresh checkpoint readiness and refusal when staged advancement or player data has changed.
+
+M8 can consume the [immutable committed head](DATABASE_OWNERSHIP.md#committed-checkpoint-reference) to identify its candidate checkpoint. Durable pin acquisition and activation remain separate gates.
