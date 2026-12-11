@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48725990311) passed all eight jobs, including MariaDB restarts before and after commitment. Local stock-server tests verified rejection of duplicate input before packet release and read-only recovery across two proxy deaths. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: Hosted commit `e540a8b` passed all nine jobs, including two live transfers on one route and read-only recovery after primary termination. Recent local tests exercise the installed Paper output fence and require the release witness before the corresponding gameplay batch. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48836884631) · [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. The whole-JVM stall test holds the SQL ownership row, closes the frontend and waits for durable closure before recovery. An expired lease alone cannot authorize recovery. Storage faults, production timeout qualification and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. The whole-JVM stall test holds the SQL ownership row and causes an actual standby closure query timeout. Admission stays closed until a retry reads the durable signed closure and standby readiness is verified. Production timeout qualification and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

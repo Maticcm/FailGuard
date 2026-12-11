@@ -38,6 +38,7 @@ import java.security.PublicKey;
 import java.sql.Connection;
 import java.sql.SQLRecoverableException;
 import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
@@ -832,6 +833,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             var standbyOwnership = new OwnershipStore(database);
             boolean expiredLeaseChallenged = false;
             boolean standbyDatabaseUnavailable = false;
+            int closureTimeouts = 0;
             RouteSuccessorStore successorClosure = null;
             UUID servingProxy = proxyIdentity;
             while (true) {
@@ -876,10 +878,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             break;
                         }
                     } catch (java.sql.SQLException failure) {
-                        if (!sharedOutageFixture || !SqlFailures.connectionUnavailable(failure)) {
+                        if (processStallFixture && failure instanceof SQLTimeoutException && closureTimeouts < 3) {
+                            closureTimeouts++;
+                            plugin.getLogger().info("M6_STANDBY_CLOSURE_RETRY_TIMEOUT attempt=" + closureTimeouts);
+                        } else if (!sharedOutageFixture || !SqlFailures.connectionUnavailable(failure)) {
                             throw failure;
-                        }
-                        if (!standbyDatabaseUnavailable) {
+                        } else if (!standbyDatabaseUnavailable) {
                             standbyDatabaseUnavailable = true;
                             plugin.getLogger().info("M6_STANDBY_DATABASE_UNAVAILABLE");
                         }
@@ -1295,9 +1299,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private MariaDbDataSource database() throws java.sql.SQLException {
         String url = Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_URL"));
         if (processStallFixture && !standby) {
-            // Bound server-side lock lifetime when this disposable JVM is deliberately suspended.
-            url += (url.contains("?") ? "&" : "?") + "sessionVariables=idle_transaction_timeout=4,"
-                    + "idle_readonly_transaction_timeout=4,idle_write_transaction_timeout=4";
+            // Keep the lock across a five-second standby query and let MariaDB expire it while the JVM is suspended.
+            url += (url.contains("?") ? "&" : "?") + "sessionVariables=idle_transaction_timeout=9,"
+                    + "idle_readonly_transaction_timeout=9,idle_write_transaction_timeout=9";
         }
         var source = new MariaDbDataSource(url);
         source.setUser(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_USER")));

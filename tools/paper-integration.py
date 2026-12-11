@@ -515,6 +515,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                         wait_for_log(proxy, proxy_log, signal)
                         if "M6_PROXY_PRIMARY_TRANSPORT_LOST" in proxy_log.read_text(encoding="utf-8", errors="replace"):
                             raise RuntimeError(f"Socket loss triggered recovery during the stall. See {proxy_log}")
+                        if process_stall:
+                            wait_for_start(standby, standby_log, "M6_STANDBY_CLOSURE_RETRY_TIMEOUT attempt=1")
                     else:
                         (case / "revoke-proxy-route").touch(exist_ok=False)
                 wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_REVOKED")
