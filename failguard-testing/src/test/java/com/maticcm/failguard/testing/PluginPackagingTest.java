@@ -41,6 +41,7 @@ class PluginPackagingTest {
         try (JarFile paper = new JarFile(System.getProperty("failguard.paperJar"))) {
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/ProtectedCommitService.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperReleaseService.class"));
+            assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperRecoveryService.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/EncodedOutputHold.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/ProtectedTransferInput.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperTransferPackets.class"));

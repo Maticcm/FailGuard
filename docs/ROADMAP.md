@@ -43,6 +43,8 @@ Integration-branch CI allows an active fault matrix to finish while a newer comm
 
 Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. [Test runners](TESTING.md)
 
+The shipped Paper recovery service stages and rereads the selected checkpoint's player files and publishes signed readiness after a native chest check. Read-only admission rechecks that exact proof or, in direct trials, the selected head and replacement owner. Recovery-generation custody, autonomous promotion, and full native application remain open. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
+
 Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.
 
 The simulation health store supplies independent heartbeat ages to the experimental watchdog. The shipped Velocity closure service confirms that the old frontend is closed before signing and retries transient publication failures. The connected fixture exercises tick-thread and whole-process stalls, including a timed-out standby closure read while the primary is suspended. [Health evidence](DATABASE_OWNERSHIP.md#separate-simulation-liveness) · [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)

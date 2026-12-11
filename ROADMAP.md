@@ -17,13 +17,13 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **18.1%**
 
-**15/83** verified requirements · **18** partial · **16** experimental · **2** blocked · **32** not implemented
+**15/83** verified requirements · **18** partial · **17** experimental · **2** blocked · **31** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Core architecture and project foundation | 2/5 | 40.0% | 1 | 0 | 0 | 2 |
 | Paper and Velocity integration | 2/4 | 50.0% | 0 | 1 | 0 | 1 |
-| Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 3 | 0 | 1 |
+| Native gameplay state capture and restoration | 0/4 | 0.0% | 0 | 4 | 0 | 0 |
 | Tick-accurate replication | 1/3 | 33.3% | 0 | 1 | 1 | 0 |
 | Durable transaction journals | 1/3 | 33.3% | 0 | 1 | 0 | 1 |
 | Distributed commit protocol | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
@@ -86,7 +86,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | NATIVE-01 | 🧪 | Bounded chest transfer after-images | The installed Paper plugin captures the detached native checkpoint on its owning thread and encodes it on an I/O worker. The direct baseline test compares the full checkpoint against the original typed adapter. Connected clients verify read-only recovery of native item state in both directions. Broader state coverage and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-02 | 🧪 | Authoritative packet tracing and gating | The shipped Paper gate rejects seven quick-move mismatches and arms the output fence before forwarding the offered click. Independent clients require the matching release witness before inventory, advancement and recipe effects on the same connection. Other gameplay and multi-client effect boundaries remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | NATIVE-03 | 🧪 | Native advancement and recipe state closure | The installed Paper adapter captures persistent advancements and normalized recipe state. The pinned fixture restores them on another Paper JVM and observes the client projection. Arbitrary plugin and datapack rewards remain unqualified. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| NATIVE-04 | [ ] | Restore-before-simulation activation | Build a safe restore barrier for candidate state, native schedulers, transient state and outbound serialization. |
+| NATIVE-04 | 🧪 | Restore-before-simulation activation | The shipped Paper service stages bounded player data and advancements for the exact committed head. It rereads both files, requires live chest verification and rechecks the signed readiness before read-only admission. Full simulation barriers, required-member pins and writable activation remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 
 ## Tick-accurate replication
 

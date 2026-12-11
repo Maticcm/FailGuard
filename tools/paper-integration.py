@@ -73,7 +73,9 @@ def install_client(directory):
 
 
 def wait_for_start(process, server_log, marker="", *, output_rejection=None):
-    wait_for_log(process, server_log, "Done (", "FailGuard Paper loaded.", marker, output_rejection=output_rejection)
+    recovery = ("M6_PAPER_ARTIFACT_RECOVERY_VERIFIED",) if marker == "M6_RECOVERY_READY" else ()
+    wait_for_log(process, server_log, "Done (", "FailGuard Paper loaded.", marker, *recovery,
+                 output_rejection=output_rejection)
 
 
 def wait_for_log(process, server_log, *markers, output_rejection=None):

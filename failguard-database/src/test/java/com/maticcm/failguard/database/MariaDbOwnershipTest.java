@@ -432,6 +432,11 @@ class MariaDbOwnershipTest {
             closures.publish(RouteClosureStore.sign(primary, proxy, proxyKey.getPrivate()));
             var owner = closures.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
             assertEquals(java.util.List.of(checkpoint), commits.recover(owner, journal));
+            var selected = commits.committedHead(stream).orElseThrow();
+            assertTrue(commits.isCurrentHead(owner, selected));
+            assertFalse(commits.isCurrentHead(primary, selected));
+            assertFalse(commits.isCurrentHead(owner, new CommittedHead(stream, selected.operation(), selected.epoch(),
+                    selected.tick(), new byte[32])));
 
             var proof = RouteReadinessStore.sign(owner, proxy, checkpoint, backendKey.getPrivate());
             var altered = new TickMutation(stream, checkpoint.operation(), 1, 1, 0, new byte[] {2});
@@ -454,11 +459,13 @@ class MariaDbOwnershipTest {
                     .current(stream).isEmpty());
 
             var forged = new OwnershipStore.Fence(stream, UUID.randomUUID(), owner.epoch());
+            assertFalse(commits.isCurrentHead(forged, selected));
             assertThrows(IllegalStateException.class,
                     () -> readiness.publish(RouteReadinessStore.sign(forged, proxy, checkpoint, backendKey.getPrivate())));
             journal.adoptEpoch(2);
             var newer = new TickMutation(stream, UUID.randomUUID(), 2, 2, 1, new byte[] {3});
             commits.commit(owner, newer, prepares.prepare(newer));
+            assertFalse(commits.isCurrentHead(owner, selected));
             assertTrue(readiness.current(stream).isEmpty());
             assertFalse(readiness.isCurrent(proof));
             assertThrows(IllegalStateException.class, () -> readiness.publish(proof));

@@ -5,7 +5,6 @@ import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
-import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
@@ -13,6 +12,7 @@ import com.maticcm.failguard.paper.EncodedOutputHold;
 import com.maticcm.failguard.paper.FailGuardPaper;
 import com.maticcm.failguard.paper.PaperCheckpointCapture;
 import com.maticcm.failguard.paper.PaperReleaseService;
+import com.maticcm.failguard.paper.PaperRecoveryService;
 import com.maticcm.failguard.paper.ProtectedTransferInput;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
@@ -111,8 +111,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final UUID stream = UUID.fromString(System.getProperty("failguard.fixture.stream"));
     private final String proxySession = System.getProperty("failguard.fixture.proxySession");
     private final Path directory = Path.of(System.getProperty("failguard.fixture.directory"));
-    private final Path playerData;
-    private final Path playerAdvancements;
+    private final Path recoveryWorld;
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean standbyDiskFull = "standby-disk-full".equals(boundary);
     private final Path journalPath = Path.of(System.getProperty("failguard.fixture.journal",
@@ -141,7 +140,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private volatile boolean ready;
     private volatile CompoundTag recovered;
     private volatile OwnershipStore.Fence owner;
-    private RouteReadinessStore readiness;
+    private PaperRecoveryService.Admission admission;
     private ChestBlockEntity chest;
     private boolean clicked;
     private int offeredSlot;
@@ -168,8 +167,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 ? Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("failguard-fixture-health").factory())
                 : null;
         var server = ((org.bukkit.craftbukkit.CraftServer) plugin.getServer()).getServer();
-        playerData = server.getWorldPath(LevelResource.PLAYER_DATA_DIR);
-        playerAdvancements = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
+        recoveryWorld = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).getParent().getParent();
         io.execute(standby ? this::runStandby : this::preparePrimary);
     }
 
@@ -248,10 +246,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             if (!standby) {
                 owner = owners.tryAcquire(stream, UUID.randomUUID(), 0, LEASE).orElseThrow();
             } else {
-                var expected = Objects.requireNonNull(owner);
-                boolean eligible = readiness == null ? owners.current(stream).filter(expected::equals).isPresent()
-                        : readiness.current(stream).filter(proof -> proof.owner().equals(expected)).isPresent();
-                if (!eligible) {
+                if (!Objects.requireNonNull(admission).allows(event.getUniqueId())) {
                     throw new IllegalStateException("Standby lost recovery readiness before admission");
                 }
             }
@@ -1069,7 +1064,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     int sourceTick = recovered.getInt("sourceTick").orElseThrow();
                     plugin.getLogger().info("M6_RECOVERY_PROVENANCE paperTick=" + sourceTick
                             + " sequence=" + checkpoint.tick() + " epoch=" + checkpoint.epoch());
-                    var stagedFiles = stagePlayerFiles(recovered);
+                    var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
+                    var recovery = Objects.requireNonNull(installed).protectedRecoveryService(database, proofKey,
+                            proxyKey, key);
+                    if (recovery.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                        throw new IllegalStateException("Standby recovery was not loaded from the Paper plugin");
+                    }
+                    var staged = recovery.stage(acquired.get(), checkpoint, recoveryWorld);
                     stageChest();
                     owner = acquired.get();
                     if ("proxy-restart".equals(boundary) || repeatedRestart) {
@@ -1084,32 +1085,22 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                         } else {
                             awaitMarker("verify-restart-readiness");
                         }
-                        try {
-                            stagedFiles.verify();
-                        } catch (java.io.IOException | IllegalStateException invalid) {
+                    }
+                    if (servingProxy != null && "proxy-fence".equals(boundary)) {
+                        plugin.getLogger().info("M6_STAGED_ADMISSION_CLOSED");
+                        awaitMarker("resume-readiness");
+                    }
+                    try {
+                        admission = staged.verifyAndPublish(servingProxy, this::verifyStagedChest);
+                    } catch (PaperRecoveryService.VerificationFailure invalid) {
+                        if ("proxy-restart".equals(boundary) || repeatedRestart) {
                             plugin.getLogger().log(java.util.logging.Level.WARNING,
                                     "M6_STAGED_RECOVERY_REJECTED", invalid);
                             return;
                         }
-                        verifyStagedChest();
+                        throw invalid;
                     }
-                    if (servingProxy != null) {
-                        readiness = new RouteReadinessStore(database, servingProxy, proofKey, proxyKey);
-                        if ("proxy-fence".equals(boundary)) {
-                            plugin.getLogger().info("M6_STAGED_ADMISSION_CLOSED");
-                            awaitMarker("resume-readiness");
-                        }
-                    }
-                    if (readiness != null) {
-                        var proof = RouteReadinessStore.sign(owner, servingProxy, checkpoint, key);
-                        try {
-                            readiness.publish(proof);
-                        } catch (java.sql.SQLException failure) {
-                            if (!readiness.isCurrent(proof)) {
-                                throw failure;
-                            }
-                        }
-                    }
+                    plugin.getLogger().info("M6_PAPER_ARTIFACT_RECOVERY_VERIFIED sequence=" + checkpoint.tick());
                     ready = true;
                     plugin.getLogger().info("M6_RECOVERY_READY");
                     return;
@@ -1317,33 +1308,6 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         } catch (java.lang.reflect.InvocationTargetException failure) {
             throw failure.getCause();
         }
-    }
-
-    private record StagedFiles(Path data, Path advancements, CompoundTag player, String progress) {
-        void verify() throws java.io.IOException {
-            if (!player.equals(NbtIo.readCompressed(data, NbtAccounter.create(NBT_LIMIT)))
-                    || !progress.equals(Files.readString(advancements))) {
-                throw new IllegalStateException("Staged native player files differ from the committed checkpoint");
-            }
-        }
-    }
-
-    private StagedFiles stagePlayerFiles(CompoundTag snapshot) throws Exception {
-        var player = UUID.fromString(snapshot.getCompound("state").orElseThrow().getString("player").orElseThrow());
-        Files.createDirectories(playerData);
-        Files.createDirectories(playerAdvancements);
-        var savedPlayer = snapshot.getCompound("playerData").orElseThrow();
-        var savedProgress = snapshot.getString("advancementFile").orElseThrow();
-        var dataFile = playerData.resolve(player + ".dat");
-        var advancementFile = playerAdvancements.resolve(player + ".json");
-        for (int pass = 0; pass < 2; pass++) {
-            // Admission is closed until both files and the live chest are installed.
-            NbtIo.writeCompressed(savedPlayer, dataFile);
-            Files.writeString(advancementFile, savedProgress);
-        }
-        var staged = new StagedFiles(dataFile, advancementFile, savedPlayer, savedProgress);
-        staged.verify();
-        return staged;
     }
 
     private void stageChest() throws Exception {

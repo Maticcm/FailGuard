@@ -6,6 +6,7 @@ import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.papermc.paper.ServerBuildInfo;
 import java.net.InetSocketAddress;
+import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.time.Duration;
 import java.util.Objects;
@@ -50,6 +51,17 @@ public final class FailGuardPaper extends JavaPlugin {
     public PaperReleaseService protectedReleaseService(DataSource database, UUID proxySession, PublicKey proxyKey) {
         requirePinnedPaper();
         return new PaperReleaseService(database, proxySession, proxyKey, getLogger());
+    }
+
+    public PaperRecoveryService protectedRecoveryService(DataSource database, PublicKey standbyKey,
+                                                         PublicKey proxyKey, PrivateKey signingKey) {
+        requirePinnedPaper();
+        try {
+            return new PaperRecoveryService(getServer().getClass().getClassLoader(), database, standbyKey,
+                    proxyKey, signingKey);
+        } catch (ReflectiveOperationException | LinkageError incompatible) {
+            throw new IllegalStateException("Pinned Paper recovery bindings are unavailable", incompatible);
+        }
     }
 
     /**

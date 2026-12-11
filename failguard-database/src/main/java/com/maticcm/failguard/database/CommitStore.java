@@ -117,6 +117,18 @@ public final class CommitStore {
         });
     }
 
+    /** Recheck a selected checkpoint and its replacement owner under the same ownership lock. */
+    public boolean isCurrentHead(Fence owner, CommittedHead selected) throws SQLException {
+        if (!owner.stream().equals(selected.stream()) || selected.epoch() >= owner.epoch()) {
+            return false;
+        }
+        byte[] stream = OwnershipStore.id(owner.stream());
+        return ownership.inTransaction(connection ->
+                OwnershipStore.lockEpoch(connection, stream) == owner.epoch()
+                        && OwnershipStore.currentLocked(connection, owner.stream(), stream).filter(owner::equals).isPresent()
+                        && selected.equals(readHead(connection, owner.stream())));
+    }
+
     /**
      * Reconcile a detached candidate journal after acquiring replacement ownership.
      * The caller must stop journal admission before this call and recheck serving authority
