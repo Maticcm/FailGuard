@@ -2,6 +2,8 @@
 
 Connected runs write `result.json` in the run directory and each distributed case directory. The Windows smoke launchers record their enclosing command outcome in their fixture directory. CI uploads these records with the logs and test reports. A run passes only when its result records `state: finished` and `exitCode: 0`. A process that terminates before writing the final record leaves `state: running` and a null exit code. Use `python tools/fixture_result.py --detach --result path/to/result.json -- COMMAND` to run a qualification command independently of the terminal. The launch returns after starting the supervisor. Read the result and its sibling log for the command outcome.
 
+The Gradle CI wrapper makes at most three attempts for Maven Central HTTP 429 or a temporary Paper Maven gateway failure. Each attempt is appended to the same build log. A different failure ends the command immediately.
+
 Run `./gradlew --no-daemon build` on Linux or `gradlew.bat --no-daemon build` on Windows with Java 25. Packaging tests open the real plugin artifacts and verify entry points, metadata and representative host API exclusions. This check is separate from JVM startup or gameplay compatibility.
 
 Real game tests use isolated subprocesses with pinned server files, explicit EULA acceptance and synthetic clients. Use readiness signals, bounded deadlines, independent oracles and process cleanup. See the [plan](IMPLEMENTATION_PLAN.md) for the cluster/fault matrix and [roadmap](ROADMAP.md) for the current gate.
