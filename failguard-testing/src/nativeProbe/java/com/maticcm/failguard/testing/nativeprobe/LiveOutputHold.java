@@ -6,6 +6,8 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.util.ReferenceCountUtil;
+import io.netty.util.concurrent.Future;
+import io.netty.util.concurrent.PromiseCombiner;
 import java.nio.channels.ClosedChannelException;
 import java.util.ArrayDeque;
 import java.util.logging.Logger;
@@ -62,7 +64,7 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
         }
     }
 
-    int drain(ChannelHandlerContext context, boolean prefix) {
+    int drain(ChannelHandlerContext context, boolean prefix, ChannelPromise completion) {
         if (!context.executor().inEventLoop() || !context.channel().isActive() || !armed
                 || failed || held.isEmpty() || !sameEncoder(context)) {
             throw new IllegalStateException("No active output hold to drain");
@@ -71,16 +73,25 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
             throw new IllegalStateException("Partial drain needs at least two held packets");
         }
         int count = prefix ? 1 : held.size();
+        var writes = completion == null ? null : new PromiseCombiner(context.executor());
         for (int index = 0; index < count; index++) {
             Held packet = held.removeFirst();
             heldBytes -= packet.bytes().length;
-            context.write(Unpooled.wrappedBuffer(packet.bytes()), packet.promise());
+            ChannelPromise promise = packet.promise();
+            if (writes != null) {
+                promise = promise.unvoid();
+                writes.add((Future<?>) promise);
+            }
+            context.write(Unpooled.wrappedBuffer(packet.bytes()), promise);
         }
         if (!prefix) {
             if (!held.isEmpty()) {
                 throw new IllegalStateException("The held queue changed during drain");
             }
             armed = false;
+        }
+        if (writes != null) {
+            writes.finish(completion);
         }
         context.flush();
         return count;

@@ -30,18 +30,23 @@ final class LiveTransferInput extends ChannelInboundHandlerAdapter {
     private boolean offered;
     private boolean rejectedClick;
     private boolean rejectedAfterAdmission;
+    private int remainingOffers;
 
-    LiveTransferInput(Logger logger, LiveOutputHold output) {
+    LiveTransferInput(Logger logger, LiveOutputHold output, boolean serialTransfers) {
         this.logger = logger;
         this.output = output;
+        this.remainingOffers = serialTransfers ? 2 : 1;
     }
 
     // Called on the connection event loop using menu metadata detached from the simulation thread.
     void offerClick(int menu, int state, int slot) {
-        if (offered || output == null) {
+        if (output == null || remainingOffers == 0 || allowedClick != null || output.isArmed()) {
             throw new IllegalStateException("The connection cannot authorize another fixture click");
         }
         offered = true;
+        remainingOffers--;
+        rejectedClick = false;
+        rejectedAfterAdmission = false;
         allowedClick = new Click(menu, state, slot);
     }
 

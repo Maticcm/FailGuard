@@ -9,6 +9,7 @@ import com.maticcm.failguard.database.RouteReleaseStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
+import com.maticcm.failguard.storage.CommittedHead;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
@@ -65,6 +66,7 @@ public final class ProxyRouteFixture {
     private final boolean preownershipRestart = "proxy-preownership-restart".equals(boundary);
     private final boolean preclosureRestart = "proxy-preclosure-restart".equals(boundary);
     private final boolean unreleasedRestart = "proxy-unreleased-restart".equals(boundary);
+    private final boolean serialTransfers = "proxy-serial-transfers".equals(boundary);
     private final boolean activeRestart = "proxy-active-restart".equals(boundary)
             || "proxy-prefix-restart".equals(boundary) || preownershipRestart || preclosureRestart || unreleasedRestart;
     private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary)
@@ -84,7 +86,7 @@ public final class ProxyRouteFixture {
     private final AtomicBoolean polling = new AtomicBoolean();
     private final AtomicBoolean rejectedClientHeartbeat = new AtomicBoolean();
     private volatile boolean failed;
-    private boolean releaseGranted;
+    private CommittedHead releasedHead;
     private OwnershipStore.Fence authorizedOwner;
     private RouteClosureStore.Proof pendingClosure;
     private RouteSuccessorStore restartClosure;
@@ -338,7 +340,7 @@ public final class ProxyRouteFixture {
                 checkServingAuthority();
             }
             if (!revoked || failed) {
-                if (!failed && !releaseGranted && !unreleasedRestart) {
+                if (!failed && !unreleasedRestart && (releasedHead == null || serialTransfers)) {
                     authorizeRelease();
                 }
                 return;
@@ -446,10 +448,14 @@ public final class ProxyRouteFixture {
             return;
         }
         var current = ownership.current(stream);
-        if (current.isPresent() && permits.grantCurrentHead(current.orElseThrow(), closureKey)) {
-            authorizedOwner = current.orElseThrow();
-            releaseGranted = true;
-            logger.info("M6_PROXY_RELEASE_GRANTED");
+        if (current.isPresent()) {
+            var grant = permits.grantCurrentHead(current.orElseThrow(), closureKey,
+                    java.util.Optional.ofNullable(releasedHead));
+            if (grant.isPresent()) {
+                authorizedOwner = current.orElseThrow();
+                releasedHead = grant.get();
+                logger.info("M6_PROXY_RELEASE_GRANTED sequence={}", releasedHead.tick());
+            }
         }
     }
 

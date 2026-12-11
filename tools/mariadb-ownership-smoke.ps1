@@ -5,6 +5,7 @@ param(
     [switch]$AcceptMinecraftEula,
     [switch]$ProxyFence,
     [switch]$ProxyDrain,
+    [switch]$ProxySerialTransfers,
     [switch]$ProxyDecisions,
     [switch]$ProxyStall,
     [switch]$ProxyProcessStall,
@@ -90,6 +91,7 @@ try {
         $options = @('--transport-delay-ms', $TransportDelayMs)
         if ($ProxyFence) { $options += @('--proxy-fence', '--velocity-jar', (Join-Path $root '.local/velocity.jar')) }
         if ($ProxyDrain) { $options += '--proxy-drain' }
+        if ($ProxySerialTransfers) { $options += '--proxy-serial-transfers' }
         if ($ProxyDecisions) { $options += '--proxy-decisions' }
         if ($ProxyStall) { $options += '--proxy-stall' }
         if ($ProxyProcessStall) { $options += '--proxy-process-stall' }

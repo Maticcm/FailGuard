@@ -13,6 +13,7 @@ import java.security.Signature;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
 
@@ -42,13 +43,25 @@ public final class RouteReleaseStore {
 
     /** A proxy may call this while its independent frontend fence still admits this owner. */
     public boolean grantCurrentHead(Fence owner, PrivateKey key) throws SQLException {
+        return grantCurrentHead(owner, key, Optional.empty()).isPresent();
+    }
+
+    /** Returns the exact head granted in the locked transaction. A previous grant requires its next sequence. */
+    public Optional<CommittedHead> grantCurrentHead(Fence owner, PrivateKey key, Optional<CommittedHead> previous)
+            throws SQLException {
         return ownership.inTransaction(connection -> {
             if (!eligible(connection, owner)) {
-                return false;
+                return Optional.empty();
             }
             var head = CommitStore.readHead(connection, owner.stream());
             if (head == null || head.epoch() != owner.epoch()) {
-                return false;
+                return Optional.empty();
+            }
+            if (previous.isPresent()) {
+                var prior = previous.get();
+                if (head.tick() - prior.tick() != 1 || !hasSignedHead(connection, owner, prior)) {
+                    return Optional.empty();
+                }
             }
             byte[] message = message(owner, head.operation(), head.tick(), head.digest());
             byte[] stored = find(connection, owner.stream(), head.operation());
@@ -56,7 +69,7 @@ public final class RouteReleaseStore {
                 if (!verifies(message, stored)) {
                     throw new IllegalStateException("Conflicting release permit");
                 }
-                return true;
+                return Optional.of(head);
             }
             byte[] signed = sign(message, key);
             if (!verifies(message, signed)) {
@@ -67,7 +80,7 @@ public final class RouteReleaseStore {
                 insert.setBytes(4, signed);
                 insert.executeUpdate();
             }
-            return true;
+            return Optional.of(head);
         });
     }
 

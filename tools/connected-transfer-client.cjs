@@ -6,16 +6,17 @@ const v8 = require('node:v8')
 const protocol = require(path.resolve(moduleDirectory))
 const deposit = direction === 'deposit'
 const drains = mode === 'drain' || mode === 'prefix'
+const serial = mode === 'serial'
 const probingRoute = mode === 'link-hold'
 const heartbeatChannel = 'failguard:fixture_route_alive'
 const encodedHoldChannel = 'failguard:fixture_encoded_hold'
 const holdPressureChannel = 'failguard:fixture_hold_pressure'
 const holding = mode === 'hold' || mode === 'proxy-held' || probingRoute
-const primaryFixture = holding || drains
+const primaryFixture = holding || drains || serial
 const prefixKill = mode === 'prefix' ? path.join(path.dirname(itemPath), 'kill-after-prefix') : undefined
 const heldKill = mode === 'proxy-held' ? path.join(path.dirname(itemPath), 'kill-held-primary') : undefined
-const recovering = mode === 'recover' || mode === 'recover-baseline'
-const expectedDeposit = mode === 'recover-baseline' ? !deposit : deposit
+const recovering = mode === 'recover' || mode === 'recover-baseline' || mode === 'recover-serial'
+const expectedDeposit = mode === 'recover-baseline' || mode === 'recover-serial' ? !deposit : deposit
 const expectedDenial = {
   denied: 'Recovery fixture is closed',
   'denied-readiness': 'Recovered checkpoint is not ready',
@@ -42,6 +43,8 @@ let recipeUpdates = 0
 let advancementUpdates = 0
 let items
 let initialMenu
+let round = 1
+let observedMenuDelivery = false
 let currentMenuState
 let initialInventoryVerified = false
 let rejectionSeen = false
@@ -114,6 +117,11 @@ client.on('packet', (packet, metadata) => {
       else if (!failed) console.log('Committed prefix received: ' + metadata.name)
     }
   }
+  if (serial && clicked && !observedMenuDelivery
+      && (metadata.name === 'set_slot' || metadata.name === 'window_items') && packet.windowId === windowId) {
+    observedMenuDelivery = true
+    console.log(`Serial effect observed sequence=${round} unixMillis=${Date.now()}`)
+  }
   if (expectedDenial && (metadata.name === 'disconnect' || metadata.name === 'kick_disconnect')) {
     rejectionSeen = JSON.stringify(packet).includes(expectedDenial)
   }
@@ -178,7 +186,24 @@ client.on('window_items', packet => {
 })
 client.on('system_chat', packet => {
   if (gated()) fail(new Error('Primary leaked chat while gameplay output was held'))
-  if (primaryFixture && JSON.stringify(packet).includes('FAILGUARD_INPUT_READY')) {
+  const message = JSON.stringify(packet)
+  if (serial && message.includes('FAILGUARD_TRANSFER_RELEASED_')) {
+    assert.ok(clicked && observedMenuDelivery && message.includes(`FAILGUARD_TRANSFER_RELEASED_${round}`))
+    const movedToChest = round === 1 ? deposit : !deposit
+    const chest = items.slice(0, 27).filter(item => item?.itemCount > 0)
+    const player = items.slice(27).filter(item => item?.itemCount > 0)
+    assert.deepEqual(chest, movedToChest ? [sourceItem] : [])
+    assert.deepEqual(player, movedToChest ? [] : [sourceItem])
+    console.log(`Serial transfer verified sequence=${round}`)
+    if (round === 1) {
+      round = 2
+      clicked = false
+      observedMenuDelivery = false
+    } else {
+      complete()
+    }
+  }
+  if (primaryFixture && message.includes('FAILGUARD_INPUT_READY')) {
     assert.ok(initialMenu, 'fixture signal arrived before the menu baseline')
     sendClick()
   }
@@ -186,14 +211,18 @@ client.on('system_chat', packet => {
 
 function sendClick () {
   assert.equal(clicked, false)
-  const input = deposit ? 27 : 0
+  const movingToChest = round === 1 ? deposit : !deposit
+  const input = round === 1 ? (movingToChest ? 27 : 0) : items.findIndex(
+    (item, index) => (movingToChest ? index >= 27 : index < 27) && item?.itemCount > 0)
+  assert.notEqual(input, -1)
   assert.equal(items[input].itemCount, 7)
   assert.ok(items[input].components.length, 'expected a custom item component')
-  sourceItem = items[input]
+  if (round === 2) assert.deepEqual(items[input], sourceItem)
+  else sourceItem = items[input]
   clicked = true
   if (primaryFixture) fs.writeFileSync(itemPath, v8.serialize(sourceItem))
   const action = {
-    windowId, stateId: initialMenu.stateId, slot: input, mouseButton: 0, mode: 1,
+    windowId, stateId: round === 1 ? initialMenu.stateId : currentMenuState, slot: input, mouseButton: 0, mode: 1,
     changedSlots: [], cursorItem: undefined
   }
   if (probingRoute) client.write('custom_payload', { channel: heartbeatChannel, data: Buffer.alloc(16) })
@@ -215,7 +244,7 @@ client.on('set_slot', packet => {
 
 let settle
 function check () {
-  if (mode === 'prefix') return
+  if (mode === 'prefix' || serial) return
   const count = subset => subset.reduce((sum, item) => sum + (item?.itemCount ?? 0), 0)
   if (passed || settle || count(items.slice(0, 27)) !== (expectedDeposit ? 7 : 0)
       || count(items.slice(27)) !== (expectedDeposit ? 0 : 7)) return
@@ -227,7 +256,8 @@ function check () {
       fail(new Error('Standby did not project the restored inventory at admission'))
       return
     }
-    if (!deposit && mode !== 'recover-baseline' && (recipeUpdates === 0 || advancementUpdates === 0)) {
+    if ((mode === 'recover-serial' || (!deposit && mode !== 'recover-baseline'))
+        && (recipeUpdates === 0 || advancementUpdates === 0)) {
       fail(new Error('Withdrawal produced no recipe or advancement updates'))
       return
     }
@@ -265,5 +295,5 @@ function complete () {
     console.log('Detached native payloads verified: ' + heldPayloads.join(', '))
   }
   console.log(`Connected ${direction} verified: recipeUpdates=${recipeUpdates} advancementUpdates=${advancementUpdates}`)
-  if (mode !== 'drain') client.end()
+  if (mode !== 'drain' && !serial) client.end()
 }

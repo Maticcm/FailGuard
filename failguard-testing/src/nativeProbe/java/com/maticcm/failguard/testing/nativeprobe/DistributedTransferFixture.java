@@ -91,7 +91,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private static final long NBT_LIMIT = 1024 * 1024L;
     private static final int PREPARE_REQUEST_V1 = 0x46475031;
 
-    private record PendingCapture(ServerPlayer player, Channel channel, long inputNanos) { }
+    private record PendingCapture(ServerPlayer player, Channel channel, long inputNanos, long sequence, boolean deposit) { }
 
     private final JavaPlugin plugin;
     private final ExecutorService io;
@@ -122,6 +122,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean preownershipRestart = "proxy-preownership-restart".equals(boundary);
     private final boolean preclosureRestart = "proxy-preclosure-restart".equals(boundary);
     private final boolean unreleasedRestart = "proxy-unreleased-restart".equals(boundary);
+    private final boolean serialTransfers = "proxy-serial-transfers".equals(boundary);
     private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary)
             || prefixRestartFixture || preownershipRestart || preclosureRestart || unreleasedRestart;
     private final boolean repeatedRestart = "proxy-repeat-restart".equals(boundary);
@@ -132,6 +133,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private RouteReadinessStore readiness;
     private ChestBlockEntity chest;
     private boolean clicked;
+    private int offeredSlot;
+    private long serialSequence = 1;
     private boolean baselineReady;
     private PendingCapture pendingCapture;
     private LiveOutputHold gate;
@@ -261,7 +264,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                         new RouteHeartbeatResponder(gate));
             }
             channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-input",
-                    new LiveTransferInput(plugin.getLogger(), gate));
+                    new LiveTransferInput(plugin.getLogger(), gate, serialTransfers));
             if (!standby) {
                 var block = (CraftBlock) event.getPlayer().getLocation().add(1, 0, 0).getBlock();
                 block.setType(Material.CHEST, false);
@@ -296,7 +299,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                                     int sourceTick = plugin.getServer().getCurrentTick();
                                     var baseline = capture(player, sourceTick);
                                     plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=baseline paperTick=" + sourceTick);
-                                    io.execute(() -> commit(baseline, System.nanoTime(), true, channel));
+                                    io.execute(() -> commit(baseline, System.nanoTime(), true, 1, channel));
                                 } catch (Exception failure) {
                                     fail(failure);
                                     channel.close();
@@ -322,9 +325,28 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         var input = Objects.requireNonNull(channel.pipeline().get(LiveTransferInput.class));
         int menu = player.containerMenu.containerId;
         int state = player.containerMenu.getStateId();
-        int slot = deposit ? 27 : 0;
+        int slot = transferSlot(player);
+        offeredSlot = slot;
         channel.eventLoop().execute(() -> input.offerClick(menu, state, slot));
         player.sendSystemMessage(net.minecraft.network.chat.Component.literal("FAILGUARD_INPUT_READY"));
+    }
+
+    private boolean transferDeposits() {
+        return serialTransfers && serialSequence == 2 ? !deposit : deposit;
+    }
+
+    private int transferSlot(ServerPlayer player) {
+        int start = transferDeposits() ? 27 : 0;
+        if (!serialTransfers || serialSequence == 1) {
+            return start;
+        }
+        int end = transferDeposits() ? player.containerMenu.slots.size() : 27;
+        for (int slot = start; slot < end; slot++) {
+            if (!player.containerMenu.getSlot(slot).getItem().isEmpty()) {
+                return slot;
+            }
+        }
+        throw new IllegalStateException("The released transfer left no item for the next operation");
     }
 
     private CompoundTag capture(ServerPlayer player, int sourceTick) throws Exception {
@@ -345,13 +367,15 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         if (standby || clicked || chest == null || (rollbackFixture && !baselineReady)
                 || !(event.getView().getTopInventory() instanceof org.bukkit.craftbukkit.inventory.CraftInventory view)
                 || view.getInventory() != chest || event.getClick() != ClickType.SHIFT_LEFT
-                || event.getRawSlot() != (deposit ? 27 : 0)) {
+                || event.getRawSlot() != offeredSlot) {
             event.setCancelled(true);
             return;
         }
         clicked = true;
         var player = ((CraftPlayer) event.getWhoClicked()).getHandle();
-        pendingCapture = new PendingCapture(player, player.connection.connection.channel, System.nanoTime());
+        long sequence = rollbackFixture ? 2 : serialSequence;
+        pendingCapture = new PendingCapture(player, player.connection.connection.channel, System.nanoTime(),
+                sequence, transferDeposits());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -371,14 +395,16 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         try {
             long allocationStart = NativeTransferProbe.allocatedBytes();
             long captureStart = System.nanoTime();
-            DistributedTransferState.verifyCounts(pending.player(), chest, deposit);
+            DistributedTransferState.verifyCounts(pending.player(), chest, pending.deposit());
             CompoundTag snapshot = capture(pending.player(), sourceTick);
             long captureElapsed = System.nanoTime() - captureStart;
             long capturedBytes = NativeTransferProbe.allocatedBytes() - allocationStart;
             long inputNanos = pending.inputNanos();
+            long sequence = pending.sequence();
             plugin.getLogger().info("M6_LIVE_CAPTURE nanos=" + captureElapsed + " bytes=" + capturedBytes);
             plugin.getLogger().info("M6_CAPTURE_TICK tick=" + sourceTick + " beforeCaptureMillis=" + tickBeforeCaptureMillis);
-            plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=transfer paperTick=" + sourceTick);
+            plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=transfer paperTick=" + sourceTick
+                    + " sequence=" + sequence);
             channel.eventLoop().execute(() -> {
                 if (gate.size() == 0) {
                     fail(new IllegalStateException("No authoritative output reached the live hold"));
@@ -388,7 +414,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     }
                     plugin.getLogger().info("M6_CLICK_HELD " + gate.metrics());
                     if (!"before-prepare".equals(boundary)) {
-                        io.execute(() -> commit(snapshot, inputNanos, false, channel));
+                        io.execute(() -> commit(snapshot, inputNanos, false, sequence, channel));
                     }
                 }
             });
@@ -415,7 +441,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         return true;
     }
 
-    private void commit(CompoundTag snapshot, long inputNanos, boolean baseline, Channel channel) {
+    private void commit(CompoundTag snapshot, long inputNanos, boolean baseline, long sequence, Channel channel) {
         try {
             long workerStarted = System.nanoTime();
             var database = database();
@@ -437,8 +463,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 snapshot.putByteArray("fixtureDiskPressurePadding", padding);
             }
             NbtIo.writeCompressed(snapshot, payload);
-            long parent = rollbackFixture && !baseline ? 1 : 0;
-            var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), parent + 1, parent,
+            var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), sequence, sequence - 1,
                     payload.toByteArray());
             long payloadEncoded = System.nanoTime();
             try (var socket = (SSLSocket) tls.getSocketFactory().createSocket()) {
@@ -523,7 +548,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                         case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
                              "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
                              "proxy-active-restart", "proxy-prefix-restart", "proxy-preownership-restart",
-                             "proxy-preclosure-restart" ->
+                             "proxy-preclosure-restart", "proxy-serial-transfers" ->
                                 requestDrain(database, owners, fence, mutation, channel);
                         case "proxy-unreleased-restart" ->
                                 awaitRestartWithoutPermit(database, owners, fence, mutation, channel);
@@ -596,7 +621,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             }
             Thread.sleep(25);
         }
-        plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis());
+        plugin.getLogger().info("M6_RELEASE_AUTHORIZED unixMillis=" + System.currentTimeMillis()
+                + " sequence=" + mutation.tick());
         if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture || linkPartitionFixture
                 || databaseOutageFixture || sharedOutageFixture || (activeRestartFixture && !prefixRestartFixture)) {
             // Pause at the check/use boundary with the real release permit already verified.
@@ -613,9 +639,28 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         boolean prefix = "proxy-prefix".equals(boundary) || prefixRestartFixture;
         channel.eventLoop().execute(() -> {
             try {
-                int drained = gate.drain(Objects.requireNonNull(channel.pipeline().context(gate)), prefix);
+                var completion = serialTransfers ? channel.newPromise() : null;
+                int drained = gate.drain(Objects.requireNonNull(channel.pipeline().context(gate)), prefix, completion);
                 String marker = prefix ? "M6_PRIMARY_PREFIX" : "M6_PRIMARY_DRAINED";
-                plugin.getLogger().info(marker + " drained=" + drained + " remaining " + gate.metrics());
+                plugin.getLogger().info(marker + " drained=" + drained + " remaining " + gate.metrics()
+                        + " sequence=" + mutation.tick());
+                if (completion != null) {
+                    completion.addListener(result -> {
+                        if (!result.isSuccess()) {
+                            fail(new IllegalStateException("Serial transfer batch could not be flushed", result.cause()));
+                            channel.close();
+                            return;
+                        }
+                        plugin.getServer().getScheduler().runTask(plugin, () -> {
+                            try {
+                                finishSerialStep(channel, mutation.tick());
+                            } catch (RuntimeException failure) {
+                                fail(failure);
+                                channel.close();
+                            }
+                        });
+                    });
+                }
             } catch (Exception failure) {
                 fail(failure);
                 channel.close();
@@ -623,6 +668,25 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         });
         if (prefixRestartFixture) {
             awaitStaleDrain(owners, permits, fence, mutation, channel);
+        }
+    }
+
+    private void finishSerialStep(Channel channel, long released) {
+        var player = plugin.getServer().getPlayerExact(CLIENT);
+        if (player == null || !channel.isActive()) {
+            return;
+        }
+        var handle = ((CraftPlayer) player).getHandle();
+        if (handle.connection.connection.channel != channel || released != serialSequence) {
+            fail(new IllegalStateException("Released transfer does not match the live serial session"));
+            channel.close();
+            return;
+        }
+        handle.sendSystemMessage(net.minecraft.network.chat.Component.literal("FAILGUARD_TRANSFER_RELEASED_" + released));
+        if (released == 1) {
+            clicked = false;
+            serialSequence = 2;
+            signalInputReady(handle);
         }
     }
 
@@ -787,7 +851,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 }
                 try (var socket = (SSLSocket) listener.accept()) {
                     PrepareProtocol.serve(socket, mutation -> {
-                        if (rollbackFixture && mutation.parent() == 1) {
+                        if ((rollbackFixture || serialTransfers) && mutation.parent() == 1) {
                             confirmBaseline(journal, commits);
                             if (standbyDiskFull) {
                                 rejectOnFullJournal(target, mutation);
@@ -861,7 +925,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     if (rollbackFixture && (commits.head(stream) != 1 || replay.getFirst().tick() != 1)) {
                         throw new IllegalStateException("Recovery departed from the committed baseline");
                     }
-                    var checkpoint = replay.getFirst();
+                    var checkpoint = replay.getLast();
                     recovered = NbtIo.readCompressed(new ByteArrayInputStream(checkpoint.payload()),
                             NbtAccounter.create(NBT_LIMIT));
                     int sourceTick = recovered.getInt("sourceTick").orElseThrow();
@@ -964,10 +1028,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
     }
 
-    private static List<TickMutation> reconcileJournal(CommitStore commits,
+    private List<TickMutation> reconcileJournal(CommitStore commits,
             OwnershipStore.Fence replacement, TickJournal journal) throws IOException, SQLException {
         var replay = commits.recover(replacement, journal);
-        if (!replay.isEmpty() && (replay.size() != 1 || !replay.equals(commits.recover(replacement, journal)))) {
+        int expected = serialTransfers ? 2 : 1;
+        if ((!replay.isEmpty() || serialTransfers)
+                && (replay.size() != expected || !replay.equals(commits.recover(replacement, journal)))) {
             throw new IllegalStateException("Unexpected committed prefix");
         }
         return replay;

@@ -2,6 +2,7 @@ package com.maticcm.failguard.database;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.StandbyPrepare;
 import com.maticcm.failguard.storage.TickJournal;
@@ -322,7 +323,7 @@ class MariaDbOwnershipTest {
         var boots = new ProxyBootStore(source, proxy.getPublic());
         var owner = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
         var head = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
-        boots.claim(stream, first, Optional.empty(), proxy.getPrivate());
+        var servingBoot = boots.claim(stream, first, Optional.empty(), proxy.getPrivate());
         try (var journal = TickJournal.open(directory.resolve("stale-boot.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
             journal.adoptEpoch(1);
             new CommitStore(source, standby.getPublic()).commit(owner, head,
@@ -342,9 +343,7 @@ class MariaDbOwnershipTest {
         try (var connection = source.getConnection(); var tamper = connection.prepareStatement("""
                 UPDATE failguard_proxy_boot_v1 SET signature = ? WHERE stream_id = ? AND boot_generation = 2
                 """)) {
-            var corrupt = intermediateBoot.signature();
-            corrupt[0] ^= 1;
-            tamper.setBytes(1, corrupt);
+            tamper.setBytes(1, servingBoot.signature());
             tamper.setBytes(2, OwnershipStore.id(stream));
             assertEquals(1, tamper.executeUpdate());
             assertThrows(IllegalStateException.class, () -> closes.isClosedOnFollowingBoot(stream, 1, third));
@@ -582,6 +581,38 @@ class MariaDbOwnershipTest {
         var replacement = closures.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
         assertFalse(permits.grantCurrentHead(replacement, proxyKey.getPrivate()));
         assertFalse(permits.allows(replacement, mutation));
+    }
+
+    @Test
+    void serialReleaseRequiresTheExactPreviousGrantAndReturnsTheNewHead(@TempDir java.nio.file.Path directory)
+            throws Exception {
+        var keys = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var proxyKey = keys.generateKeyPair();
+        var standbyKey = keys.generateKeyPair();
+        var proxy = UUID.randomUUID();
+        var owner = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var permits = new RouteReleaseStore(source, proxy, proxyKey.getPublic());
+        var commits = new CommitStore(source, standbyKey.getPublic());
+        var first = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
+        var second = new TickMutation(stream, UUID.randomUUID(), 1, 2, 1, new byte[] {2});
+        try (var journal = TickJournal.open(directory.resolve("serial-release.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            var prepares = new StandbyPrepare(journal, standbyKey.getPrivate());
+            commits.commit(owner, first, prepares.prepare(first));
+            var grant = permits.grantCurrentHead(owner, proxyKey.getPrivate(), Optional.empty()).orElseThrow();
+            assertTrue(grant.matches(first));
+            assertTrue(permits.grantCurrentHead(owner, proxyKey.getPrivate(), Optional.of(grant)).isEmpty());
+            journal.recordDecision(1, first.operation(), TickJournal.State.COMMITTED);
+            commits.commit(owner, second, prepares.prepare(second));
+            var altered = new CommittedHead(stream, grant.operation(), grant.epoch(), grant.tick(), new byte[32]);
+            assertTrue(permits.grantCurrentHead(owner, proxyKey.getPrivate(), Optional.of(altered)).isEmpty());
+            assertFalse(permits.allows(owner, second));
+            var next = permits.grantCurrentHead(owner, proxyKey.getPrivate(), Optional.of(grant)).orElseThrow();
+            assertTrue(next.matches(second));
+            assertTrue(permits.allows(owner, second));
+            assertFalse(permits.allows(owner, first));
+            assertTrue(permits.grantCurrentHead(owner, proxyKey.getPrivate(), Optional.of(next)).isEmpty());
+        }
     }
 
     private static String requiredFixtureEnv(String key) {

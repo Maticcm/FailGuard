@@ -369,7 +369,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             "proxy-link-partition": "link-hold", "proxy-database-outage": "hold", "shared-database-outage": "hold",
             "proxy-active-restart": "hold", "proxy-prefix-restart": "prefix", "proxy-drain": "drain",
             "proxy-preownership-restart": "hold", "proxy-preclosure-restart": "hold",
-            "proxy-unreleased-restart": "hold",
+            "proxy-unreleased-restart": "hold", "proxy-serial-transfers": "serial",
             "proxy-prefix": "prefix",
             "proxy-rollback": "proxy-held", "proxy-ambiguous": "proxy-held",
             "proxy-ambiguous-database": "proxy-held", "proxy-rollback-database": "proxy-held",
@@ -458,10 +458,13 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     else:
                         wait_for_start(primary, primary_log, "M6_PRIMARY_DRAINED")
                         wait_for_log(primary_client, client_log, f"Connected {direction} verified")
-                    verified = read_time_marker(primary_log, "M6_RELEASE_AUTHORIZED")
-                    first_effect = read_time_marker(client_log, "First committed effect")
-                    if first_effect < verified:
-                        raise RuntimeError(f"Client observed an effect before the signed permit was verified. See {client_log}")
+                    if mode == "serial":
+                        verify_serial_delivery(primary_log, proxy_log, client_log)
+                    else:
+                        verified = read_time_marker(primary_log, "M6_RELEASE_AUTHORIZED")
+                        first_effect = read_time_marker(client_log, "First committed effect")
+                        if first_effect < verified:
+                            raise RuntimeError(f"Client observed an effect before the signed permit was verified. See {client_log}")
                 if not live_primary:
                     killed = time.monotonic()
                     primary.kill()
@@ -528,7 +531,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             wait_for_log(proxy, proxy_log, "M6_PROXY_READINESS_DENIED")
             (case / "resume-readiness").touch(exist_ok=False)
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
-        verify_recovered_source_tick(primary_log, standby_log, baseline=rollback)
+        verify_recovered_source_tick(primary_log, standby_log, baseline=rollback, serial=mode == "serial")
         if live_primary:
             (case / "retry-stale-drain").touch(exist_ok=False)
             paused.close()
@@ -540,7 +543,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         if process_stall:
             wait_for_start(primary, primary_log, "M6_IDLE_OWNERSHIP_SESSION_EXPIRED")
         wait_for_log(proxy, proxy_log, "M6_PROXY_STANDBY_ROUTE")
-        recovery_mode = "recover-baseline" if rollback else "recover"
+        recovery_mode = "recover-serial" if mode == "serial" else "recover-baseline" if rollback else "recover"
         run(client_command(client, port, direction, recovery_mode, item), case, 35, case / "standby-client.log")
         wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
         wait_for_start(standby, standby_log, "M6_CLIENT_CLICK_REJECTED scope=closed")
@@ -563,7 +566,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             started = stalled
         else:
             phase = {"hold": "route revocation", "drain": "post-drain crash", "prefix": "mid-drain crash",
-                     "proxy-held": "crash before packet release"}[mode]
+                     "proxy-held": "crash before packet release", "serial": "crash after both committed drains"}[mode]
             started = revoked if live_revocation else killed
         elapsed = time.monotonic() - started
         print(f"{direction} proxy fence: independently checked in {elapsed:.2f}s after {phase}", flush=True)
@@ -759,7 +762,23 @@ def read_time_marker(log, marker):
     return int(match.group(1))
 
 
-def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False):
+def verify_serial_delivery(primary_log, proxy_log, client_log):
+    primary = primary_log.read_text(encoding="utf-8", errors="replace")
+    proxy = proxy_log.read_text(encoding="utf-8", errors="replace")
+    client = client_log.read_text(encoding="utf-8", errors="replace")
+    permits = re.findall(r"M6_PROXY_RELEASE_GRANTED sequence=(\d+)", proxy)
+    auth = re.findall(r"M6_RELEASE_AUTHORIZED unixMillis=(\d+) sequence=(\d+)", primary)
+    observed = re.findall(r"Serial effect observed sequence=(\d+) unixMillis=(\d+)", client)
+    verified = re.findall(r"Serial transfer verified sequence=(\d+)", client)
+    if (permits != ["1", "2"] or verified != permits
+            or [sequence for _, sequence in auth] != permits or [sequence for sequence, _ in observed] != permits
+            or primary.count("M6_CLIENT_CLICK_REJECTED scope=offered") != 2
+            or primary.count("M6_CLIENT_CLICK_REJECTED scope=consumed held=true") != 2
+            or any(int(observed_time) < int(auth_time) for (auth_time, _), (_, observed_time) in zip(auth, observed))):
+        raise RuntimeError(f"Each transfer requires its own input rejections and signed permit. See {client_log}")
+
+
+def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False, serial=False):
     source = primary_log.read_text(encoding="utf-8", errors="replace")
     restored = standby_log.read_text(encoding="utf-8", errors="replace")
     expected_kind = "baseline" if baseline else "transfer"
@@ -769,6 +788,13 @@ def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False):
         if len(speculative) != 1 or speculative == expected:
             raise RuntimeError(f"Expected a distinct uncommitted capture. See {primary_log}")
     observed = re.findall(r"M6_RECOVERY_PROVENANCE paperTick=(-?\d+) sequence=(\d+) epoch=(\d+)", restored)
+    if serial:
+        captures = re.findall(r"M6_CAPTURE_PROVENANCE kind=transfer paperTick=(-?\d+) sequence=(\d+)", source)
+        if ([sequence for _, sequence in captures] != ["1", "2"]
+                or int(captures[1][0]) <= int(captures[0][0])
+                or observed != [(captures[1][0], "2", "1")]):
+            raise RuntimeError(f"Recovery did not select the second distinct serial checkpoint. See {standby_log}")
+        return
     if len(expected) != 1 or observed != [(expected[0], "1", "1")]:
         raise RuntimeError(f"Recovered checkpoint did not carry the original Paper tick. See {primary_log} and {standby_log}")
 
@@ -826,6 +852,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "proxy-preownership-restart": "M6_COMMITTED",
         "proxy-preclosure-restart": "M6_COMMITTED",
         "proxy-unreleased-restart": "M6_COMMITTED",
+        "proxy-serial-transfers": "M6_COMMITTED",
         "proxy-restart": "M6_COMMITTED",
         "proxy-repeat-restart": "M6_COMMITTED",
     }[boundary]
@@ -934,6 +961,8 @@ def main():
     parser.add_argument("--fetch", action="store_true", help="test boot logs and the shipped diagnostics command")
     parser.add_argument("--proxy-fence", action="store_true", help="test live route revocation with stock Velocity")
     parser.add_argument("--proxy-drain", action="store_true", help="also crash during and after client-verified delivery")
+    parser.add_argument("--proxy-serial-transfers", action="store_true",
+                        help="verify two separately committed transfers on one route before crashing Paper")
     parser.add_argument("--proxy-decisions", action="store_true", help="run crashes before commit and after an ambiguous commit")
     parser.add_argument("--proxy-stall", action="store_true", help="run recovery after a main-thread stall")
     parser.add_argument("--proxy-process-stall", action="store_true", help="run recovery after suspending the entire JVM")
@@ -991,6 +1020,8 @@ def main():
         parser.error("--proxy-fence requires --distributed and selects its own case")
     if args.proxy_drain and not args.proxy_fence:
         parser.error("--proxy-drain requires --proxy-fence")
+    if args.proxy_serial_transfers and not args.proxy_fence:
+        parser.error("--proxy-serial-transfers requires --proxy-fence")
     if args.proxy_decisions and (not args.proxy_fence or args.proxy_drain):
         parser.error("--proxy-decisions requires --proxy-fence and selects its own case")
     if (args.proxy_stall or args.proxy_process_stall) and (not args.proxy_fence or args.proxy_drain):
@@ -1078,6 +1109,9 @@ def main():
                 recovery_cases += ("proxy-unreleased-restart",)
             drain_cases = ("proxy-fence", "proxy-drain", "proxy-prefix") if args.proxy_drain else ("proxy-fence",)
             proxy_cases = recovery_cases or (() if args.proxy_restart_tampered else drain_cases)
+            if args.proxy_serial_transfers:
+                proxy_cases = (*proxy_cases, "proxy-serial-transfers") if args.proxy_drain or recovery_cases else (
+                    "proxy-serial-transfers",)
             for boundary in proxy_cases:
                 distributed_case(root, java, paper, runtime, client, direction, boundary, args.transport_delay_ms,
                                  velocity=velocity, database_control_root=(
