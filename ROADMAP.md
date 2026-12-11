@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **15** partial · **10** experimental · **2** blocked · **42** not implemented
+**14/83** verified requirements · **19** partial · **15** experimental · **2** blocked · **33** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -35,11 +35,11 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 3 | 0 | 0 | 0 |
-| File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
-| Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
-| Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
+| File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
+| Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
+| Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
+| Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
+| World pruning and storage management | 0/3 | 0.0% | 2 | 1 | 0 | 0 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
 | Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Setup wizard and administrative commands | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
@@ -56,8 +56,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48622606617) passed all seven jobs, including proxy database loss through lease expiry. Local stock-server tests verified read-only recovery after the serving proxy died with a held release. [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: Database process and storage failures, broader network and restart faults, wider state coverage and protected writes after reconnect remain open.
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48725990311) passed all eight jobs, including MariaDB restarts before and after commitment. Local stock-server tests verified rejection of duplicate input before packet release and read-only recovery across two proxy deaths. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -76,7 +76,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. It recovers after death of the serving proxy with a held release or one committed packet already delivered. Repeated restarts and cross-host custody remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
+| HOST-03 | 🧪 | Backend admission and proxy routing fences | The pinned fixture verifies signed closure, stale release rejection and replacement-proxy admission after exclusive local custody and fresh checkpoint readiness. MariaDB rejects publication and readback from superseded boots. Connected clients recovered after proxy death during a held release, after one committed packet and after two proxy deaths during post-ownership staging. Repeated restart before ownership transfer and cross-host custody remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
 ## Native gameplay state capture and restoration
@@ -94,7 +94,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | TICK-01 | [x] | Immutable tick identity and bounded deterministic codec | Standalone tests verify deterministic bytes and record immutability. [Journal](docs/JOURNAL.md) |
 | TICK-02 | 🔴 | Pipelined native tick capture and after-image propagation | Requires proven mutation coverage, ordering and complete effect gating. |
-| TICK-03 | 🧪 | Checkpoint-bound replay and protected degraded mode | The bounded fixture restores the verified committed prefix and rejects stale or unsupported client inputs. Continued protected gameplay, general simulation boundaries and production degraded-mode policy remain open. [Consistency model](docs/CONSISTENCY_MODEL.md) |
+| TICK-03 | 🧪 | Checkpoint-bound replay and protected degraded mode | The bounded fixture preserves the captured Paper tick and restores the verified committed prefix. It rejects stale menu revisions and identical input replay while effects are held. Continued protected gameplay, general simulation boundaries and production degraded-mode policy remain open. [Consistency model](docs/CONSISTENCY_MODEL.md) |
 
 ## Durable transaction journals
 
@@ -109,8 +109,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | COMMIT-01 | [x] | Standalone authenticated prepare and MariaDB marker | Nine real MariaDB tests passed with the buffered v1 exchange, including mutual TLS, forced prepare, receipt verification, ambiguous COMMIT readback and replay. [Database evidence](docs/DATABASE_OWNERSHIP.md) |
-| COMMIT-02 | 🧪 | Complete distributed gameplay commit | Stock Velocity signs the exact committed operation for release, and Paper verifies it before drain. Pre-release crashes through the proxy verify both rollback to the starting checkpoint and recovery of a committed decision with a lost SQL reply. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| COMMIT-03 | 🟡 | Checkpoint reconciliation and receipt key lifecycle | Detached recovery verifies the journal against the SQL head and resolves older prepares. Plugin application, pinned snapshots and peer-key rotation remain open. [Evidence](docs/CONSISTENCY_MODEL.md) |
+| COMMIT-02 | 🧪 | Complete distributed gameplay commit | Stock Velocity signs the exact committed operation for release, and Paper verifies it before drain. Abrupt MariaDB restarts verified both rollback to the starting checkpoint with a second SQL transaction open and recovery of the new checkpoint with its COMMIT reply withheld. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| COMMIT-03 | 🟡 | Checkpoint reconciliation and receipt key lifecycle | Detached recovery verifies the journal against the SQL head and resolves older prepares. MariaDB readback exposes an immutable, digest-checked checkpoint identity to synchronization. Retention pinning, general plugin application and peer-key rotation remain open. [Evidence](docs/DATABASE_OWNERSHIP.md#committed-checkpoint-reference) |
 
 ## MariaDB integration and ownership fencing
 
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. An expired lease alone cannot authorize recovery. The fixture verifies signed readiness after restoring database connectivity to every participant. Database process loss, persisted recovery and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. The whole-JVM stall test holds the SQL ownership row, closes the frontend and waits for durable closure before recovery. An expired lease alone cannot authorize recovery. Storage faults, production timeout qualification and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 
@@ -171,7 +171,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FILES-01 | 🟡 | File inventory and deployment policy | Exact-byte approval, pinned Paper category mapping, Linux symlinks and Windows NTFS junction controls passed in the native matrix. The post-manifest integration check remains open. [Native matrix](https://github.com/Maticcm/FailGuard/actions/runs/48630164472) |
+| FILES-01 | 🟡 | File inventory and deployment policy | Hosted Linux and Windows verified stopped stock Paper classification, exact-byte controls, separate roots, Linux symlinks and Windows NTFS junction rejection. The post-manifest integration check remains open. [Native file-policy qualification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) |
 | FILES-02 | 🟡 | Staged install, deletions and revision control | Standalone deployment reconciliation, lineage planning, staging, exact-member integrity receipts and guarded directory/file transitions passed together. Activation and rollback authorization remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 | FILES-03 | 🟡 | Stable updates and reconciliation | Native Linux and Windows watch events drive exact-byte generation publication before reconciliation acknowledgment. Hosted pipeline tests verify restart and resume on both. Runtime scheduling and integration remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 
@@ -180,37 +180,37 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
-| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned local deployment manifests validate direct lineage, exact-byte artifact approvals and deletion tombstones. Abrupt-process publication tests passed. Authoritative checkpoint binding and activation remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) |
-| HASH-03 | [ ] | Merkle indexes | Qualify incremental comparisons against a baseline and implement when workloads justify them. |
+| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned local deployment manifests validate lineage, approvals and deletion tombstones. A cancellable worker bounds private snapshot hashing. Windows concurrent publication hit an intermittent access denial. Checkpoint binding and activation remain open. [Synchronization](docs/SYNCHRONIZATION.md#snapshot-hashing) · [Windows regression](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7611644659) |
+| HASH-03 | 🧪 | Merkle indexes | In-memory Merkle comparison outperformed a linear baseline on nested 100,000-file manifests and regressed on flat manifests. A persistent rebuildable cache shortened large nested reloads. Representative workload selection remains open. [Benchmark](docs/SYNCHRONIZATION.md#merkle-comparison) |
 
 ## Incremental synchronization and binary deltas
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | The offline pipeline resumed staging after receiver process death and verified final bytes. Authenticated transport, quotas and quarantine remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
-| DELTA-02 | [ ] | Binary delta evaluation and fallback | Benchmark logical records, fixed chunks and delta schemes. Preserve full-extent fallback. |
+| DELTA-02 | 🧪 | Binary delta evaluation and fallback | Fixed and rolling deltas measured seeded cases and two offline Paper Anvil/NBT revisions. Full compressed transfer beat the uncompressed deltas in the native sample. Native-record and content-defined comparisons remain open. [Fixed-block experiment](docs/FIXED_BLOCK_DELTAS.md) |
 
 ## Compression, deduplication and bandwidth optimization
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| BAND-01 | [ ] | Negotiated compression | Benchmark Zstandard and qualify platform fallback, limits and corruption handling. |
-| BAND-02 | [ ] | Deduplication and stream credit | Qualify content-addressing, fair bandwidth limits and priority reservation for mandatory traffic. |
+| BAND-01 | 🧪 | Negotiated compression | Bounded JDK zlib and raw fallback passed tests. Stock Paper samples measured zlib and a development-only Java Zstandard probe. Runtime Zstandard qualification, transport negotiation and live CPU budgets remain open. [Compression experiment](docs/CHUNK_COMPRESSION.md) |
+| BAND-02 | 🟡 | Deduplication and stream credit | Local BLAKE3 content reuse and retained references and scoped read handles passed Linux tests. Authenticated stream credit, mandatory bandwidth reservation and performance qualification remain open. The independent Linux child-process custody probe passed. [Content catalog](docs/CONTENT_CATALOG.md) |
 
 ## Intelligent chunk prioritization and predictive caching
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| CACHE-01 | [ ] | Explainable chunk scoring | Prefer modified/asset/protected chunks. Score visit history and proximity, report reasons and prevent starvation. |
-| CACHE-02 | [ ] | Bounded candidate prefetch | Predict movement and known destinations while preserving checkpoint priority and resource limits. |
+| CACHE-01 | 🟡 | Explainable chunk scoring | Background scoring and a compact persistent observation index passed standalone tests. Required work bypasses background scores. Runtime collection and scheduling remain open. The independent Linux child-process custody probe passed. [Chunk metadata](docs/CHUNK_METADATA.md) |
+| CACHE-02 | 🧪 | Bounded candidate prefetch | Deterministic motion and destination planning passed budget, cancellation and synthetic accuracy tests. Cache execution and authoritative integration remain open. [Prefetch experiment](docs/CHUNK_PREFETCH.md) |
 
 ## World pruning and storage management
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| PRUNE-01 | [ ] | Conservative equivalence and operator preview | Check exact game build, seed, generator, datapacks, changes, assets and schedule. Retain uncertain chunks. |
-| PRUNE-02 | [ ] | Coordinated prune, undo and retention | Provide scan, preview, execute, status, protect, unprotect, stats, schedule and undo with audit, tombstones and recovery limits. |
-| PRUNE-03 | [ ] | Disk headroom and failure cleanup | Preserve referenced generations and reserve capacity for recovery; quarantine abandoned staging. |
+| PRUNE-01 | 🧪 | Conservative equivalence and operator preview | The read-only evaluator retains candidates with unknown status or missing equivalence evidence in synthetic tests. Native evidence collection and operator integration remain open. [Pruning preview](docs/PRUNE_PREVIEW.md) |
+| PRUNE-02 | 🟡 | Coordinated prune, undo and retention | A revisioned protected-area catalog is verified with the read-only preview. Commands, audit, retention and reversible execution remain open. [Pruning preview](docs/PRUNE_PREVIEW.md#protected-area-catalog) |
+| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local recovery reservations, catalog reachability and abandoned-stage cleanup passed. Prior generations survived worker termination and Linux filesystem exhaustion. Authoritative retention and unified worker admission remain open. [Headroom](docs/RECOVERY_HEADROOM.md) · [Staging cleanup](docs/SYNCHRONIZATION.md#abandoned-deployment-staging) |
 
 ## Performance and adaptive resource management
 

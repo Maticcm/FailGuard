@@ -1,5 +1,6 @@
 package com.maticcm.failguard.storage.sync;
 
+import com.maticcm.failguard.storage.fs.LocalCustody;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
@@ -13,16 +14,22 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
 import org.bouncycastle.crypto.digests.Blake3Digest;
 
 /** Builds or verifies detached deployment trees under a private staging root. */
 public final class DeploymentStaging {
+    private static final String PENDING_PREFIX = ".deployment-";
+    private static final Pattern PENDING_DIRECTORY = Pattern.compile(
+            "\\.deployment-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private static final int BUFFER_BYTES = 64 * 1024;
     private static final int DIGEST_BYTES = 32;
 
@@ -70,13 +77,19 @@ public final class DeploymentStaging {
     }
 
     Staged stage(DeploymentManifest manifest, ContentSource source, Runnable beforePublish) throws IOException {
-        requireDirectory(root);
+        try (var custody = acquire()) {
+            return stageOwned(manifest, source, beforePublish);
+        }
+    }
+
+    private Staged stageOwned(DeploymentManifest manifest, ContentSource source, Runnable beforePublish)
+            throws IOException {
         Layout layout = plan(manifest);
         Path destination = root.resolve(manifest.id());
         if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
             return verify(manifest, destination, layout);
         }
-        Path working = Files.createTempDirectory(root, ".deployment-");
+        Path working = Files.createDirectory(root.resolve(PENDING_PREFIX + UUID.randomUUID()));
         try {
             byte[] buffer = new byte[BUFFER_BYTES];
             for (var item : manifest.entries().entrySet()) {
@@ -112,6 +125,68 @@ public final class DeploymentStaging {
                 deleteTemporaryTree(working);
             }
         }
+    }
+
+    /** Remove incomplete trees only while no deployment publisher holds this private root. */
+    public int cleanAbandoned(int entryLimit) throws IOException {
+        if (entryLimit < 1 || entryLimit > 100_000) {
+            throw new IllegalArgumentException("Invalid abandoned staging cleanup limit");
+        }
+        try (var custody = acquire(); var listing = Files.newDirectoryStream(root)) {
+            var deletions = new ArrayList<Path>();
+            int roots = 0;
+            int visited = 0;
+            for (Path child : listing) {
+                checkInterrupted();
+                if (++visited + deletions.size() > entryLimit) {
+                    throw new IOException("Abandoned staging cleanup entry limit exceeded");
+                }
+                if (PENDING_DIRECTORY.matcher(child.getFileName().toString()).matches()) {
+                    requireDirectory(child);
+                    collectAbandoned(child, entryLimit - visited, deletions);
+                    roots++;
+                }
+            }
+            for (Path path : deletions.reversed()) {
+                checkInterrupted();
+                Files.delete(path);
+            }
+            return roots;
+        }
+    }
+
+    private void collectAbandoned(Path directory, int maxEntries, ArrayList<Path> entries) throws IOException {
+        Files.walkFileTree(directory, new SimpleFileVisitor<>() {
+            private void observe(Path path) throws IOException {
+                checkInterrupted();
+                if (entries.size() >= maxEntries) {
+                    throw new IOException("Abandoned staging cleanup entry limit exceeded");
+                }
+                if (!path.equals(path.toRealPath())) {
+                    throw new IOException("Abandoned staging path is redirected");
+                }
+                entries.add(path);
+            }
+
+            @Override
+            public FileVisitResult preVisitDirectory(Path path, BasicFileAttributes attributes) throws IOException {
+                observe(path);
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path path, BasicFileAttributes attributes) throws IOException {
+                if (!attributes.isRegularFile()) {
+                    throw new IOException("Abandoned staging entry is not a regular file");
+                }
+                observe(path);
+                return FileVisitResult.CONTINUE;
+            }
+        });
+    }
+
+    private LocalCustody acquire() throws IOException {
+        return LocalCustody.acquire(root.resolve("deployment-staging.lock"));
     }
 
     public Staged verify(DeploymentManifest manifest) throws IOException {
