@@ -250,6 +250,9 @@ public final class DeploymentManifest {
         }
         String previous = "";
         for (var item : portable.entrySet()) {
+            if (entries.get(item.getValue()).deleted()) {
+                continue;
+            }
             String key = item.getKey();
             String path = item.getValue().value();
             for (int end = key.indexOf('/'); end >= 0; end = key.indexOf('/', end + 1)) {
