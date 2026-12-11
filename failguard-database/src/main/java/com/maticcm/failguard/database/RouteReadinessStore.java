@@ -55,11 +55,13 @@ public final class RouteReadinessStore {
     }
 
     private final OwnershipStore ownership;
+    private final ProxyBootStore boots;
     private final UUID proxySession;
     private final PublicKey backendKey;
 
-    public RouteReadinessStore(DataSource source, UUID proxySession, PublicKey backendKey) {
+    public RouteReadinessStore(DataSource source, UUID proxySession, PublicKey backendKey, PublicKey proxyKey) {
         ownership = new OwnershipStore(Objects.requireNonNull(source));
+        boots = new ProxyBootStore(source, proxyKey);
         this.proxySession = Objects.requireNonNull(proxySession);
         this.backendKey = Objects.requireNonNull(backendKey);
     }
@@ -85,9 +87,10 @@ public final class RouteReadinessStore {
         byte[] stream = OwnershipStore.id(owner.stream());
         ownership.inTransaction(connection -> {
             OwnershipStore.lockEpoch(connection, stream);
-            if (OwnershipStore.currentLocked(connection, owner.stream(), stream).filter(owner::equals).isEmpty()
+            if (!matchesBoot(connection, owner.stream())
+                    || OwnershipStore.currentLocked(connection, owner.stream(), stream).filter(owner::equals).isEmpty()
                     || !matchesHead(connection, proof)) {
-                throw new IllegalStateException("Readiness does not match the live owner and commit head");
+                throw new IllegalStateException("Readiness does not match the live proxy, owner and commit head");
             }
             Proof existing = find(connection, owner);
             if (existing != null) {
@@ -108,13 +111,13 @@ public final class RouteReadinessStore {
         });
     }
 
-    /** Verify live ownership and the exact head together. The caller still owns the frontend fence. */
+    /** Verify the current signed boot, live ownership and exact head together. */
     public Optional<Proof> current(UUID stream) throws SQLException {
         byte[] streamId = OwnershipStore.id(stream);
         return ownership.inTransaction(connection -> {
             OwnershipStore.lockEpoch(connection, streamId);
             var owner = OwnershipStore.currentLocked(connection, stream, streamId);
-            if (owner.isEmpty()) {
+            if (owner.isEmpty() || !matchesBoot(connection, stream)) {
                 return Optional.empty();
             }
             Proof proof = find(connection, owner.orElseThrow());
@@ -126,6 +129,11 @@ public final class RouteReadinessStore {
     /** Resolve an ambiguous publish only while the identical proof is still eligible. */
     public boolean isCurrent(Proof proof) throws SQLException {
         return current(proof.owner().stream()).filter(stored -> sameProof(stored, proof)).isPresent();
+    }
+
+    private boolean matchesBoot(Connection connection, UUID stream) throws SQLException {
+        var boot = boots.readVerified(connection, stream);
+        return boot == null || boot.session().equals(proxySession);
     }
 
     private boolean verifies(Proof proof) throws SQLException {

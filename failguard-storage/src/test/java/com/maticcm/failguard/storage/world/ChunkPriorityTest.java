@@ -19,12 +19,16 @@ class ChunkPriorityTest {
     void distinguishesBriefCrossingsFromDwellAndExplainsPersistentSignals() {
         var crossing = score(false, false, false, false, 999, 300, 10, 4);
         assertEquals(BACKGROUND, crossing.tier());
+        assertEquals(0, crossing.weight());
         assertEquals(Set.of(), crossing.reasons());
         var visited = score(false, false, false, false, 5_000, 2, 70_000, 4);
         assertEquals(VISITED, visited.tier());
+        assertEquals(7, visited.weight());
         assertEquals(Set.of(MEANINGFUL_DWELL, REPEATED_DWELL), visited.reasons());
         var active = score(false, false, false, false, 1_000, 1, 60_000, 2);
         assertEquals(ACTIVE, active.tier());
+        assertEquals(32, active.weight());
+        assertEquals(70, score(false, false, false, false, Long.MAX_VALUE, Integer.MAX_VALUE, 0, 0).weight());
         assertEquals(Set.of(MEANINGFUL_DWELL, RECENT_DWELL, PLAYER_NEARBY), active.reasons());
         assertEquals(DESTINATION, score(false, false, false, true, 0, 0, 0, 4).tier());
         assertEquals(PERSISTENT, score(false, true, false, true, 0, 0, 0, 4).tier());
@@ -61,6 +65,19 @@ class ChunkPriorityTest {
         assertEquals(9, batch.bytes());
         assertThrows(IllegalArgumentException.class, () -> ChunkScheduling.select(
                 List.of(), List.of(older, older), budget));
+    }
+
+    @Test
+    void tierAndWeightOutrankWaitWhenNoAgedSlotIsReserved() {
+        var older = new ChunkScheduling.Background(key(3), 1, Long.MAX_VALUE,
+                score(false, false, false, false, 50_000, 20, 1, 0));
+        var heavier = new ChunkScheduling.Background(key(2), 1, 10,
+                score(true, false, false, false, 5_000, 3, 70_000, 4));
+        var lighter = new ChunkScheduling.Background(key(1), 1, Long.MAX_VALUE,
+                score(true, false, false, false, 1_000, 1, 70_000, 4));
+        var selected = ChunkScheduling.select(List.of(), List.of(older, lighter, heavier),
+                new ChunkScheduling.Budget(1, 1, 0, 1_000));
+        assertEquals(List.of(heavier), selected.background());
     }
 
     @Test
