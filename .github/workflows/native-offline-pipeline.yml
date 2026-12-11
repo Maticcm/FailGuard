@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/native-offline-pipeline.yml'
       - 'failguard-storage/src/**/sync/**'
+      - 'failguard-storage/src/**/content/**'
       - 'failguard-storage/src/**/reconcile/**'
       - 'failguard-storage/src/**/transfer/**'
       - 'failguard-storage/src/**/fs/**'
@@ -35,11 +36,17 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: gradle
-      - name: Run offline pipeline integration tests
+      - name: Run offline pipeline and recovery catalog tests
         shell: pwsh
         run: |
           $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
-          & $wrapper --no-daemon :failguard-storage:test --tests '*DeploymentPipelineTest' --warning-mode fail
+          $testFilters = @(
+            '--tests', '*DeploymentPipelineTest'
+            '--tests', '*ContentCatalogTest'
+            '--tests', '*ContentReadPinTest'
+            '--tests', '*RecoveryGenerationPinTest'
+          )
+          & $wrapper --no-daemon :failguard-storage:test @testFilters --warning-mode fail
           exit $LASTEXITCODE
       - name: Upload integration evidence
         if: always()
@@ -47,4 +54,8 @@ jobs:
         with:
           name: offline-pipeline-${{ matrix.runner }}
           retention-days: 7
-          path: failguard-storage/build/test-results/test/TEST-*DeploymentPipelineTest.xml
+          path: |
+            failguard-storage/build/test-results/test/TEST-*DeploymentPipelineTest.xml
+            failguard-storage/build/test-results/test/TEST-*ContentCatalogTest.xml
+            failguard-storage/build/test-results/test/TEST-*ContentReadPinTest.xml
+            failguard-storage/build/test-results/test/TEST-*RecoveryGenerationPinTest.xml

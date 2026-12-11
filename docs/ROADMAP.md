@@ -14,7 +14,7 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
 | M6 First protected operation | M2–M5 | Connected fixture verifies scoped input, signed release, staged recovery, stalls, cuts, MariaDB death before and after commitment, and repeated same-host proxy death after standby ownership | Qualify the full input and effect envelope, storage faults, combined network/restart faults, repeated boots before ownership transfer and the actual production JARs |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
-| M8 Files/world baseline | M6 for activation | End-to-end offline deployment synchronization and scoped retained-content reuse verified on Linux and Windows. Missing-byte-only retries verified locally | Qualify runtime deployment, rollback, world activation and authenticated transfer |
+| M8 Files/world baseline | M6 for activation | Linux and Windows verified offline deployment synchronization, retained-content reuse, missing-byte-only retries and exact committed recovery pins | Qualify runtime deployment, rollback, world activation and authenticated transfer |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
 | M10 Maintenance/failback | M9 | Planned | Persisted preparation, isolation and handoff fault tests |
 | M11 Optimization | M8, M10 | Local retained content reused in native end-to-end staging. Local disk headroom, required admission slots, cleanup and read-only pruning verified independently | Qualify lifecycle retention, native equivalence, undo and connected resource budgets |

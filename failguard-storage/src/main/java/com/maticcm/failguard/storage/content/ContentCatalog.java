@@ -1,7 +1,8 @@
 package com.maticcm.failguard.storage.content;
 
-import com.maticcm.failguard.storage.fs.LocalCustody;
+import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.storage.MutationCodec;
+import com.maticcm.failguard.storage.fs.LocalCustody;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
@@ -10,6 +11,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -40,6 +42,8 @@ public final class ContentCatalog implements AutoCloseable {
     private static final int REFERENCES_MAGIC = 0x46474331;
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
     private static final HexFormat HEX = HexFormat.of();
+    private static final byte[] RECOVERY_REFERENCE_DOMAIN =
+            "FailGuard local recovery reference v1".getBytes(StandardCharsets.US_ASCII);
 
     public record Blob(String digest, long bytes) {
         public Blob {
@@ -54,6 +58,57 @@ public final class ContentCatalog implements AutoCloseable {
                              List<Blob> withoutRecordedReferences) {
         public Accounting {
             withoutRecordedReferences = List.copyOf(withoutRecordedReferences);
+        }
+    }
+
+    /** Exact recovery selection supplied by the authority and deployment owners. */
+    public record RecoveryGeneration(CommittedHead head, String deploymentManifestId) {
+        public RecoveryGeneration {
+            Objects.requireNonNull(head);
+            validateDigest(deploymentManifestId);
+        }
+
+        private String referenceId() {
+            return HEX.formatHex(MutationCodec.blake3(
+                    ByteBuffer.allocate(RECOVERY_REFERENCE_DOMAIN.length + 6 * Long.BYTES + 2 * HASH_BYTES)
+                            .put(RECOVERY_REFERENCE_DOMAIN)
+                            .putLong(head.stream().getMostSignificantBits())
+                            .putLong(head.stream().getLeastSignificantBits())
+                            .putLong(head.epoch())
+                            .putLong(head.tick())
+                            .putLong(head.operation().getMostSignificantBits())
+                            .putLong(head.operation().getLeastSignificantBits())
+                            .put(head.digest())
+                            .put(HEX.parseHex(deploymentManifestId))
+                            .array()));
+        }
+    }
+
+    /** Bounded read access to a retained recovery generation. The holder owns its lifetime. */
+    public static final class RecoveryPin implements AutoCloseable {
+        private final RecoveryGeneration generation;
+        private final ReadPin pin;
+
+        private RecoveryPin(RecoveryGeneration generation, ReadPin pin) {
+            this.generation = generation;
+            this.pin = pin;
+        }
+
+        public RecoveryGeneration generation() {
+            return generation;
+        }
+
+        public Map<String, Blob> members() {
+            return pin.members();
+        }
+
+        public InputStream open(String digest) throws IOException {
+            return pin.open(digest);
+        }
+
+        @Override
+        public void close() throws IOException {
+            pin.close();
         }
     }
 
@@ -305,6 +360,16 @@ public final class ContentCatalog implements AutoCloseable {
             writeFully(channel, bytes.flip());
             writeFully(channel, ByteBuffer.wrap(hash));
         });
+    }
+
+    /** Retains the caller's verified payloads under the exact recovery selection. */
+    public void retainRecovery(RecoveryGeneration generation, Collection<Blob> blobs) throws IOException {
+        retain(generation.referenceId(), blobs);
+    }
+
+    /** Pins only a retained selection that matches every committed-head field and the deployment digest. */
+    public RecoveryPin pinRecovery(RecoveryGeneration generation) throws IOException {
+        return new RecoveryPin(generation, pin(generation.referenceId()));
     }
 
     public synchronized ReadPin pin(String referenceId) throws IOException {
