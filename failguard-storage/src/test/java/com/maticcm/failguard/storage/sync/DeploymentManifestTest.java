@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -26,6 +27,11 @@ class DeploymentManifestTest {
     private static final UUID DEPLOYMENT = new UUID(0, 10);
     private static final ArtifactPath PAPER = new ArtifactPath("paper.jar");
     @TempDir Path temp;
+
+    @BeforeEach
+    void usePhysicalFixtureDirectory() throws IOException {
+        temp = temp.toRealPath();
+    }
 
     @Test
     void allowsLiveFilesToReplaceDirectoriesWithOnlyRetiredDescendants() throws IOException {
