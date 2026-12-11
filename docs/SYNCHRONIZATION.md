@@ -26,3 +26,88 @@ On Zorin OS 18.2 with Temurin 25.0.5.1, the baseline `./gradlew --no-daemon test
 The blocking file observer uses the existing Bouncy Castle BLAKE3 dependency and a 64 KiB buffer. It requires a regular file beneath a private snapshot root, enforces the caller's file-size bound, compares two independent reads, checks file identity and metadata around the operation, and honors interruption. The caller must control directory entries and snapshot writers throughout the read. These checks detect changes and corruption under that contract. A digest represents observed content and still requires comparison with the expected deployment or recovery artifact.
 
 `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checks the empty and `abc` vectors, a file spanning three full buffers, length and size limits and interruption. A deterministic test rewrites a real open file between passes, restores its original modification time and confirms rejection at the original size. The checks use synthetic files. [Published BLAKE3 vectors](https://llvm.googlesource.com/llvm-project/+/refs/tags/llvmorg-16.0.0/llvm/unittests/Support/BLAKE3Test.cpp)
+
+## Local deployment manifests
+
+Version 1 uses canonical big-endian binary encoding. The header includes `FGDM`, the version, source/deployment UUIDs, generation, creation time supplied by the caller, a parent digest for generations after one, and the number of entries. Entries are strictly sorted by portable relative path using its original case. An entry records its revision and an explicit live or tombstone tag. Live entries record the deployment category, 32-byte BLAKE3 digest and length. Strings are length-prefixed ASCII. Read limits are 200,000 entries and 32 MiB. The digest of the complete encoding is the manifest ID.
+
+A new generation is built from complete reviewed membership. Each changed entry receives the new generation number as its revision. Unchanged entries and existing tombstones retain their revisions. Only live members constrain the directory layout, so a file can replace a directory after all descendants are retired. Omitted live entries become tombstones and can be superseded only by new membership in a validated successor. Validation compares a candidate directly with its caller-supplied trusted parent and checks for dropped entries, stale revisions and source/deployment mismatch. File paths and their directory prefixes must agree on case, with distinct identities for each portable key. The local format is scoped to one deployment source. Source handoff, format negotiation and authoritative checkpoint binding remain external integration work.
+
+Exact-byte approval matches an allowed offline staging path to its reviewed digest. The local manifest catalog stores immutable objects by digest in a validated private directory. It forces a temporary file before same-directory atomic publication, verifies published bytes on load and leaves unfinished temporary files invisible to readers. A caller supplies the trusted ID. The catalog allocates no authoritative head, and it has no authority to activate a deployment or reclaim pending files. Process-crash evidence covers publication. Power-loss durability, directory synchronization, cleanup and native Windows qualification remain open.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified deterministic encodings, corruption and truncation rejection, directory aliases, direct lineage and tombstones, exact-byte approval, and concurrent publication of the same manifest. A test supervisor forcibly terminated two child JVMs after file force and before publication, and after publication. The restart oracle found the forced temporary file without a published manifest at the first boundary, then successfully retried. At the second boundary it independently loaded and compared the published bytes.
+
+## Snapshot hashing benchmark
+
+After the storage test build, run the manual Java probe against an empty scratch directory.
+
+```bash
+snapshot_benchmark_dir=$(mktemp -d)
+snapshot_bouncycastle_jar=$(rg --files --hidden ~/.gradle/caches/modules-2/files-2.1/org.bouncycastle/bcprov-jdk18on/1.87 -g '*.jar' | head -1)
+java -Xms64m -Xmx64m -cp "failguard-storage/build/classes/java/main:failguard-storage/build/classes/java/test:$snapshot_bouncycastle_jar" com.maticcm.failguard.storage.sync.SnapshotHashBenchmark "$snapshot_benchmark_dir"
+rmdir "$snapshot_benchmark_dir"
+```
+
+On Zorin OS 18.2, Temurin 25.0.5.1 and an Intel Core i7-5500U, five warm-cache samples observed 82.98–113.91 MiB/s of verified content, with an 88.55 MiB/s median. Each sample verified the same 128 MiB seeded file after three warmups. CPU time varied from 1.11–1.52 s and allocated bytes were about 12.65 MB per sample. The JVM used a 64 MiB heap and the reader used a 64 KiB buffer per operation. CPU and throughput samples include concurrent development work. Heap occupancy, cold disk throughput and live-server impact remain unmeasured.
+
+## Background hash worker
+
+A dedicated worker accepts immutable snapshot-read requests without inspecting the filesystem on submission. Worker count, queued requests, file size and shutdown deadline are bounded. Saturation rejects the new request. Cancellation removes queued work immediately and interrupts active reads. Shutdown interrupts outstanding work and waits off the simulation thread. A stopped pool rejects submissions.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified a real asynchronous snapshot read and file-size rejection. A controlled worker fixture verified saturation, queue release on cancellation, interruption, shutdown and refusal of new work after shutdown. Persistent content reuse still requires verified content identity.
+
+## Native file-policy qualification
+
+`./gradlew --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --rerun-tasks --warning-mode fail` verified native Linux symbolic-link rejection, same-size same-timestamp approval rejection, and independently scoped roots. The linked native workflow runs the corresponding NTFS junction case on Windows. The test creates a real junction through `mklink /J` and confirms that it reaches its independent target before checking inventory and exact-byte approval refusal. The Linux symlink case uses a real symbolic link.
+
+The platform jobs generate a disposable directory with the existing pinned stock Paper connected fixture. They set `FAILGUARD_TEST_PAPER_ROOT` to the stopped server root and assert observed categories for its host settings, logs, plugin JAR and world members. The roadmap will retain partial status until those platform jobs pass after the manifest integration.
+
+In [native run 48629293664](https://github.com/Maticcm/FailGuard/actions/runs/48629293664), Linux passed all applicable controls. Windows classified the stopped stock Paper root successfully. The two Windows temporary-directory controls were rejected at root validation because the runner's temp path resolves through an alias. The fixture now uses the real directory before introducing the controlled junction. The policy still rejects redirected roots.
+
+The canonical fixture revision `6b58dbd` passed all three applicable controls on each hosted platform with no failures. Each platform skipped the other operating system's link test. A forced local rerun against a freshly produced stopped Paper directory also ran the three applicable Linux cases. The native workflow now forces the test invocation so a changed fixture cannot reuse a local Gradle test result. [Hosted run 48630164472](https://github.com/Maticcm/FailGuard/actions/runs/48630164472)
+
+The integrated manifest catalog checks the winner after a same-ID atomic move reports an existing file or access denial. It preserves the original filesystem error if the expected object cannot be verified. The native jobs exercise synchronized competing publishers and the error-handling controls.
+
+## Merkle comparison
+
+The experimental in-memory index derives a BLAKE3 digest for each manifest path and directory. It binds entry type, revision, category, content digest and size to ordered child names and child digests. It compares matching subtrees by digest and reports divergent paths. Incremental updates consume changes validated against a manifest, carry tombstones and reuse immutable nodes. Build from the validated manifest after restart. A persisted index and independent validation of its reload path remain open.
+
+```bash
+./gradlew --no-daemon :failguard-storage:test --warning-mode fail
+merkle_bcprov=$(rg --files --hidden ~/.gradle/caches/modules-2/files-2.1/org.bouncycastle/bcprov-jdk18on/1.87 -g '*.jar' | head -1)
+merkle_junit=$(rg --files --hidden ~/.gradle/caches/modules-2/files-2.1/org.junit.jupiter/junit-jupiter-api/5.13.4 -g '*.jar' | head -1)
+java -Xms128m -Xmx512m -cp "failguard-storage/build/classes/java/main:failguard-storage/build/classes/java/test:$merkle_bcprov:$merkle_junit" com.maticcm.failguard.storage.sync.MerkleBenchmark
+```
+
+On Zorin OS 18.2 with JDK 25 and an i7-5500U, the synthetic probe changed ten distinct entries at each size and compared a prebuilt index against a sorted linear merge. Reported values are medians after two warmup batches, in microseconds per operation.
+
+| Files | Layout | Index build | Incremental update | Indexed comparison | Linear comparison |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1,000 | Nested | 6,441.68 | 931.44 | 111.28 | 143.74 |
+| 1,000 | Flat | 4,704.14 | 610.82 | 128.02 | 150.44 |
+| 10,000 | Nested | 18,441.63 | 303.25 | 116.17 | 204.01 |
+| 10,000 | Flat | 22,736.45 | 3,294.14 | 1,080.36 | 206.05 |
+| 100,000 | Nested | 253,466.20 | 349.02 | 141.66 | 3,245.38 |
+| 100,000 | Flat | 297,542.74 | 33,956.53 | 13,411.55 | 3,259.08 |
+
+The nested 100,000-entry comparison was about 23 times faster once both indexes existed. Building an index for each one-off comparison costs more than a linear comparison, and flat layouts lose the subtree benefit. Keep the index experimental while measuring reuse, memory overhead and real manifest shapes.
+
+## Transfer planning
+
+The deployment planner takes an independently selected manifest ID, the installed manifest, a bounded list of direct successors and verified local observations. It verifies the complete extension and refuses to plan for a stale or unrelated selection. A bootstrap must begin at generation one. The planner produces a deterministic dry run in path order with a maximum download budget.
+
+Preparation distinguishes existing verified content, required local verification, new downloads, changed downloads, repair downloads, reuse from installed paths, reuse from an earlier staging operation, copies from verified rename sources and deferred content. Reuse compares size and BLAKE3 identity. Each staged dependency identifies the earlier source path. Reuse never takes arbitrary content from unknown local paths. An eligible destination already containing the expected content can supply other paths without a transfer.
+
+Retirements are a separate phase for installed paths with verified lineage tombstones. Each binds the old expected artifact and the tombstone revision. Execution must reverify the selected head and all required staged replacements before retiring old content, and compare the old bytes immediately before retirement. The planner records intent and performs no I/O. It grants no serving permissions.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified deterministic plans, exact-digest reuse, stale and incomplete lineage rejection, repair, rename-copy ordering, deferred dependencies and tombstone retirement gates.
+
+## Detached staging
+
+The staging worker takes a caller-selected deployment manifest, local policy and a content source. Before opening payloads it validates every live path and category and accounts for file, directory and byte limits. It writes into a private temporary directory, verifies exact length and digest while copying and forces each file. A tree audit then compares every file and expected directory with the manifest, refuses extras and rehashes the staged files. A validated tree is atomically published under its manifest ID. Existing trees are audited before reuse. Tombstones omit files from the new generation and leave older trees intact.
+
+The caller supplies stable private roots and current authorization before using the result. Staging carries no active server path, runtime command execution or world-activation permission. Retention and deletion of abandoned staging after process death are separate work. Same-filesystem atomic publication has process-crash evidence. Directory-entry persistence under power loss and native Windows behavior still need qualification.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified rejection of ineligible, oversized, malformed and corrupted payloads and unexpected tree members. Two child JVMs were forcibly killed on either side of directory publication. Restart rejected the unpublished tree and retried it. The published tree was independently rehashed and compared with the fixture bytes.
+
+The detached result identifies exact verified member paths and BLAKE3 descriptors, and records the durability achieved by that invocation. Rechecking an existing directory yields integrity evidence only. A successful new publication reports forced member files and a same-directory atomic move. No durability enum establishes directory-entry survival through power loss or authorizes serving.
