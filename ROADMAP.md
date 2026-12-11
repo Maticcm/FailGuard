@@ -94,7 +94,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | TICK-01 | [x] | Immutable tick identity and bounded deterministic codec | Standalone tests verify deterministic bytes and record immutability. [Journal](docs/JOURNAL.md) |
 | TICK-02 | 🔴 | Pipelined native tick capture and after-image propagation | Requires proven mutation coverage, ordering and complete effect gating. |
-| TICK-03 | 🧪 | Checkpoint-bound replay and protected degraded mode | The bounded fixture preserves the captured Paper tick and restores the verified committed prefix. It rejects stale menu revisions and identical input replay while effects are held. Continued protected gameplay, general simulation boundaries and production degraded-mode policy remain open. [Consistency model](docs/CONSISTENCY_MODEL.md) |
+| TICK-03 | 🧪 | Checkpoint-bound replay and protected degraded mode | The bounded fixture preserves the captured Paper tick, holds detached encoded effects and restores the verified committed prefix. It rejects stale menu revisions and identical input replay. Continued protected gameplay, general simulation boundaries and production degraded-mode policy remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 
 ## Durable transaction journals
 
@@ -226,7 +226,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | NET-01 | [ ] | Reconnect, retry and durable transfer resume | Distinguish late/duplicate acknowledgements, preserve credit and recover only from trusted replicas. |
-| NET-02 | 🧪 | Fault-aware healing and degraded operation | The connected fixture withholds effects after interrupted prepare or one-way receipt loss. It fails closed if the bounded output hold fills. The receipt-deadline control uses isolated terrain for reproducibility. Production healing and full fault coverage remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| NET-02 | 🧪 | Fault-aware healing and degraded operation | The connected fixture withholds effects after interrupted prepare or one-way receipt loss. Its encoded output hold closes the route at its 1,024-payload or 8 MiB limit. Production healing, representative memory qualification and full fault coverage remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 
 ## Setup wizard and administrative commands
 

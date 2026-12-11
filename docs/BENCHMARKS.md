@@ -49,3 +49,6 @@ The bounded prepare protocol now buffers its request and signed receipt fields b
 | Partial drain before crash | 474 ms | 462 ms |
 
 These six observations overlap and establish no repeatable end-to-end speedup. With buffered frames, the client saw the first effect 28 ms after verified authorization for the full drain and 1 ms after verification for the partial drain. The two abrupt crash recoveries verified in 13.38 s and 13.80 s. The separate receipt-loss and truncated-request controls verified safe refusal.
+## Encoded output hold
+
+The Windows stock-cluster full-drain fixture measured 23 queued payloads and 35,702 payload bytes at the withdrawal capture boundary, and 12 payloads and 29,210 bytes at the deposit boundary. Cumulative event-loop time spent copying and enqueueing those bytes was 0.492 ms and 0.423 ms respectively. The full drains released 31 and 29 payloads, with 0.537 ms and 0.531 ms of cumulative copying and enqueueing through drain time. Those counters exclude native encoding, downstream compression and flushing. The byte counts measure queued payload data. Promise, array, queue and allocator overhead require separate measurement, as do saturated queues and steady-state gameplay.

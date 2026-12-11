@@ -10,14 +10,18 @@ import net.minecraft.resources.Identifier;
 /** Replies to the fixture's reserved backend probe without producing gameplay state. */
 final class RouteHeartbeatResponder extends ChannelInboundHandlerAdapter {
     private static final Identifier CHANNEL = Identifier.fromNamespaceAndPath("failguard", "fixture_route_alive");
+    private final LiveOutputHold output;
+
+    RouteHeartbeatResponder(LiveOutputHold output) {
+        this.output = output;
+    }
 
     @Override
     public void channelRead(ChannelHandlerContext context, Object message) {
         if (message instanceof ServerboundCustomPayloadPacket packet
                 && packet.payload() instanceof DiscardedPayload probe && CHANNEL.equals(probe.id())) {
             if (probe.data().length == 16) {
-                // Start before the gameplay hold. This response is consumed by the proxy's backend handler.
-                context.writeAndFlush(new ClientboundCustomPayloadPacket(probe));
+                output.replyToProxyProbe(context, new ClientboundCustomPayloadPacket(probe));
             }
             return;
         }

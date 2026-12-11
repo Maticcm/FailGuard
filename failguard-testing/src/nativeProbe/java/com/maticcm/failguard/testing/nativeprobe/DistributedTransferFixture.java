@@ -51,6 +51,10 @@ import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.PacketEncoder;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.protocol.common.custom.DiscardedPayload;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -231,13 +235,16 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         try {
             Channel channel = player.connection.connection.channel;
             if (!standby) {
-                gate = new LiveOutputHold(plugin.getLogger());
-                channel.pipeline().addLast("failguard-fixture-hold", gate);
+                if (!(channel.pipeline().get(LiveOutputHold.ENCODER) instanceof PacketEncoder<?> encoder)) {
+                    throw new IllegalStateException("Pinned Paper packet encoder is unavailable");
+                }
+                gate = new LiveOutputHold(plugin.getLogger(), encoder);
+                channel.pipeline().addBefore(LiveOutputHold.ENCODER, "failguard-fixture-hold", gate);
             }
             var packetHandler = Objects.requireNonNull(channel.pipeline().context(player.connection.connection));
             if (!standby && linkPartitionFixture) {
                 channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-route-heartbeat",
-                        new RouteHeartbeatResponder());
+                        new RouteHeartbeatResponder(gate));
             }
             channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-input",
                     new LiveTransferInput(plugin.getLogger(), gate));
@@ -362,7 +369,10 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 if (gate.size() == 0) {
                     fail(new IllegalStateException("No authoritative output reached the live hold"));
                 } else {
-                    plugin.getLogger().info("M6_CLICK_HELD packets=" + gate.size());
+                    if ("proxy-drain".equals(boundary) && !queueMutationControl(channel)) {
+                        return;
+                    }
+                    plugin.getLogger().info("M6_CLICK_HELD " + gate.metrics());
                     if (!"before-prepare".equals(boundary)) {
                         io.execute(() -> commit(snapshot, inputNanos, false, channel));
                     }
@@ -372,6 +382,23 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             fail(failure);
             channel.close();
         }
+    }
+
+    private boolean queueMutationControl(Channel channel) {
+        var id = Identifier.fromNamespaceAndPath("failguard", "fixture_encoded_hold");
+        byte[] source = {37};
+        var packet = new ClientboundCustomPayloadPacket(new DiscardedPayload(id, source));
+        int before = gate.size();
+        channel.write(packet);
+        source[0] = 73;
+        channel.write(packet);
+        source[0] = 0;
+        if (gate.size() != before + 2) {
+            fail(new IllegalStateException("Mutation control did not reach the encoded hold synchronously"));
+            channel.close();
+            return false;
+        }
+        return true;
     }
 
     private void commit(CompoundTag snapshot, long inputNanos, boolean baseline, Channel channel) {
@@ -411,8 +438,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             || !Files.exists(directory.resolve("receipt-lane-cut"))) {
                         throw timeout;
                     }
-                    channel.eventLoop().execute(() -> plugin.getLogger().info("M6_RECEIPT_RETURN_TIMED_OUT held="
-                            + gate.size() + " packets=" + gate.packetMix()));
+                    channel.eventLoop().execute(() -> plugin.getLogger().info("M6_RECEIPT_RETURN_TIMED_OUT "
+                            + gate.metrics()));
                     return;
                 }
                 long receiptVerified = System.nanoTime();
@@ -527,7 +554,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             try {
                 int drained = gate.drain(Objects.requireNonNull(channel.pipeline().context(gate)), prefix);
                 String marker = prefix ? "M6_PRIMARY_PREFIX" : "M6_PRIMARY_DRAINED";
-                plugin.getLogger().info(marker + " packets=" + drained + " remaining=" + gate.size());
+                plugin.getLogger().info(marker + " drained=" + drained + " remaining " + gate.metrics());
             } catch (Exception failure) {
                 fail(failure);
                 channel.close();

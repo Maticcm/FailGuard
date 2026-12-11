@@ -8,6 +8,7 @@ const deposit = direction === 'deposit'
 const drains = mode === 'drain' || mode === 'prefix'
 const probingRoute = mode === 'link-hold'
 const heartbeatChannel = 'failguard:fixture_route_alive'
+const encodedHoldChannel = 'failguard:fixture_encoded_hold'
 const holding = mode === 'hold' || mode === 'proxy-held' || probingRoute
 const primaryFixture = holding || drains
 const prefixKill = mode === 'prefix' ? path.join(path.dirname(itemPath), 'kill-after-prefix') : undefined
@@ -44,6 +45,7 @@ let currentMenuState
 let initialInventoryVerified = false
 let rejectionSeen = false
 const wireOrder = []
+const heldPayloads = []
 const deadline = setTimeout(() => fail(new Error('Connected transfer timed out')), 20000)
 
 function fail (error) {
@@ -87,6 +89,15 @@ client.on('error', error => {
 client.on('packet', (packet, metadata) => {
   if (probingRoute && metadata.name === 'custom_payload' && packet.channel === heartbeatChannel) {
     fail(new Error('Internal backend probe reached the frontend'))
+  }
+  if (metadata.name === 'custom_payload' && packet.channel === encodedHoldChannel) {
+    const expected = [37, 73][heldPayloads.length]
+    if (mode !== 'drain' || !clicked || wireOrder.length === 0 || !Buffer.isBuffer(packet.data)
+        || packet.data.length !== 1 || packet.data[0] !== expected) {
+      fail(new Error('Encoded hold mutation control changed, escaped, or arrived out of order'))
+      return
+    }
+    heldPayloads.push(packet.data[0])
   }
   if (drains && clicked && effects.has(metadata.name)) {
     if (wireOrder.length === 0) console.log('First committed effect unixMillis=' + Date.now())
@@ -236,9 +247,16 @@ function check () {
 
 function complete () {
   if (failed) return
+  if (mode === 'drain' && heldPayloads.length !== 2) {
+    fail(new Error('Missing encoded hold mutation controls'))
+    return
+  }
   passed = true
   clearTimeout(deadline)
-  if (mode === 'drain') console.log('Committed packet order: ' + wireOrder.join(', '))
+  if (mode === 'drain') {
+    console.log('Committed packet order: ' + wireOrder.join(', '))
+    console.log('Detached native payloads verified: ' + heldPayloads.join(', '))
+  }
   console.log(`Connected ${direction} verified: recipeUpdates=${recipeUpdates} advancementUpdates=${advancementUpdates}`)
   if (mode !== 'drain') client.end()
 }

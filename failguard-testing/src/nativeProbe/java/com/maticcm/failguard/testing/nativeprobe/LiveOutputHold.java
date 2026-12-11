@@ -1,26 +1,36 @@
 package com.maticcm.failguard.testing.nativeprobe;
 
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.util.ReferenceCountUtil;
 import java.nio.channels.ClosedChannelException;
 import java.util.ArrayDeque;
-import java.util.TreeMap;
 import java.util.logging.Logger;
+import net.minecraft.network.PacketEncoder;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 
 /** Bounded, event-loop-confined hold for the connected transfer fixture. */
 final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
-    private static final int CAPACITY = 1024;
-    private record Held(Object message, ChannelPromise promise) { }
+    static final String ENCODER = "encoder";
+    private static final int MAX_PACKETS = 1024;
+    private static final int MAX_BYTES = 8 * 1024 * 1024;
+    private record Held(byte[] bytes, ChannelPromise promise) { }
 
     private final ArrayDeque<Held> held = new ArrayDeque<>();
     private final Logger logger;
+    private final PacketEncoder<?> encoder;
+    private int heldBytes;
+    private long copyNanos;
     private boolean armed;
-    private boolean overflowed;
+    private boolean failed;
+    private boolean heartbeat;
 
-    LiveOutputHold(Logger logger) {
+    LiveOutputHold(Logger logger, PacketEncoder<?> encoder) {
         this.logger = logger;
+        this.encoder = encoder;
     }
 
     void arm() {
@@ -35,16 +45,26 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
         return held.size();
     }
 
-    String packetMix() {
-        var counts = new TreeMap<String, Integer>();
-        for (Held packet : held) {
-            counts.merge(packet.message().getClass().getSimpleName(), 1, Integer::sum);
+    String metrics() {
+        return "packets=" + held.size() + " bytes=" + heldBytes + " copyNanos=" + copyNanos;
+    }
+
+    void replyToProxyProbe(ChannelHandlerContext context, ClientboundCustomPayloadPacket packet) {
+        if (!context.executor().inEventLoop() || failed || !sameEncoder(context)) {
+            throw new IllegalStateException("Backend probe has no qualified encoder");
         }
-        return counts.toString();
+        // The reserved fixture response must reach the proxy while gameplay output is held.
+        heartbeat = true;
+        try {
+            context.writeAndFlush(packet);
+        } finally {
+            heartbeat = false;
+        }
     }
 
     int drain(ChannelHandlerContext context, boolean prefix) {
-        if (!context.executor().inEventLoop() || !context.channel().isActive() || !armed || held.isEmpty()) {
+        if (!context.executor().inEventLoop() || !context.channel().isActive() || !armed
+                || failed || held.isEmpty() || !sameEncoder(context)) {
             throw new IllegalStateException("No active output hold to drain");
         }
         if (prefix && held.size() < 2) {
@@ -53,7 +73,8 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
         int count = prefix ? 1 : held.size();
         for (int index = 0; index < count; index++) {
             Held packet = held.removeFirst();
-            context.write(packet.message(), packet.promise());
+            heldBytes -= packet.bytes().length;
+            context.write(Unpooled.wrappedBuffer(packet.bytes()), packet.promise());
         }
         if (!prefix) {
             if (!held.isEmpty()) {
@@ -67,28 +88,54 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
 
     @Override
     public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
-        if (!armed) {
+        if (!failed && (!armed || heartbeat)) {
+            heartbeat = false;
             context.write(message, promise);
-        } else if (held.size() < CAPACITY) {
-            held.add(new Held(message, promise));
-        } else {
-            ReferenceCountUtil.release(message);
-            if (!overflowed) {
-                overflowed = true;
-                logger.severe("M6_FIXTURE_FAILED output hold exhausted at " + held.size() + " packets " + packetMix());
-            }
-            promise.tryFailure(new IllegalStateException("Output hold exhausted"));
-            context.close();
+            return;
         }
+        if (failed || !sameEncoder(context) || !(message instanceof ByteBuf encoded) || !encoded.isReadable()) {
+            reject(context, message, promise, "Unsupported output while holding encoded packets");
+            return;
+        }
+        int length = encoded.readableBytes();
+        if (held.size() >= MAX_PACKETS || length > MAX_BYTES - heldBytes) {
+            reject(context, message, promise, "Encoded output hold exhausted");
+            return;
+        }
+        long start = System.nanoTime();
+        byte[] detached = new byte[length];
+        try {
+            encoded.getBytes(encoded.readerIndex(), detached);
+        } finally {
+            encoded.release();
+        }
+        held.addLast(new Held(detached, promise));
+        heldBytes += length;
+        copyNanos += System.nanoTime() - start;
+    }
+
+    private boolean sameEncoder(ChannelHandlerContext context) {
+        return context.pipeline().get(ENCODER) == encoder;
+    }
+
+    private void reject(ChannelHandlerContext context, Object message, ChannelPromise promise, String reason) {
+        boolean first = !failed;
+        failed = true;
+        if (first) {
+            logger.severe("M6_FIXTURE_FAILED " + reason + " at " + metrics());
+        }
+        ReferenceCountUtil.release(message);
+        promise.tryFailure(new IllegalStateException(reason));
+        context.close();
     }
 
     @Override
     public void handlerRemoved(ChannelHandlerContext context) {
         var closed = new ClosedChannelException();
-        for (Held packet : held) {
-            ReferenceCountUtil.release(packet.message());
-            packet.promise().tryFailure(closed);
+        failed = true;
+        while (!held.isEmpty()) {
+            held.removeFirst().promise().tryFailure(closed);
         }
-        held.clear();
+        heldBytes = 0;
     }
 }
