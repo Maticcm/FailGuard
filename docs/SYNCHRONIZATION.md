@@ -55,3 +55,15 @@ On Zorin OS 18.2, Temurin 25.0.5.1 and an Intel Core i7-5500U, five warm-cache s
 A dedicated worker accepts immutable snapshot-read requests without inspecting the filesystem on submission. Worker count, queued requests, file size and shutdown deadline are bounded. Saturation rejects the new request. Cancellation removes queued work immediately and interrupts active reads. Shutdown interrupts outstanding work and waits off the simulation thread. A stopped pool rejects submissions.
 
 `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified a real asynchronous snapshot read and file-size rejection. A controlled worker fixture verified saturation, queue release on cancellation, interruption, shutdown and refusal of new work after shutdown. Persistent content reuse still requires verified content identity.
+
+## Native file-policy qualification
+
+`./gradlew --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --rerun-tasks --warning-mode fail` verified native Linux symbolic-link rejection, same-size same-timestamp approval rejection, and independently scoped roots. The linked native workflow runs the corresponding NTFS junction case on Windows. The test creates a real junction through `mklink /J` and confirms that it reaches its independent target before checking inventory and exact-byte approval refusal. The Linux symlink case uses a real symbolic link.
+
+The platform jobs generate a disposable directory with the existing pinned stock Paper connected fixture. They set `FAILGUARD_TEST_PAPER_ROOT` to the stopped server root and assert observed categories for its host settings, logs, plugin JAR and world members. The roadmap will retain partial status until those platform jobs pass after the manifest integration.
+
+In [native run 48629293664](https://github.com/Maticcm/FailGuard/actions/runs/48629293664), Linux passed all applicable controls. Windows classified the stopped stock Paper root successfully. The two Windows temporary-directory controls were rejected at root validation because the runner's temp path resolves through an alias. The fixture now uses the real directory before introducing the controlled junction. The policy still rejects redirected roots.
+
+The canonical fixture revision `6b58dbd` passed all three applicable controls on each hosted platform with no failures. Each platform skipped the other operating system's link test. A forced local rerun against a freshly produced stopped Paper directory also ran the three applicable Linux cases. The native workflow now forces the test invocation so a changed fixture cannot reuse a local Gradle test result. [Hosted run 48630164472](https://github.com/Maticcm/FailGuard/actions/runs/48630164472)
+
+The integrated manifest catalog checks the winner after a same-ID atomic move reports an existing file or access denial. It preserves the original filesystem error if the expected object cannot be verified. The native jobs exercise synchronized competing publishers and the error-handling controls.

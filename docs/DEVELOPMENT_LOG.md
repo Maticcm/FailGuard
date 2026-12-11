@@ -16,6 +16,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 addressed the Windows same-digest manifest publication regression. An access denial succeeds only if the existing object passes canonical manifest verification. Synchronized competing publishers and injected missing and corrupt destination controls are exercised in the native matrix.
+
 - AGENT-02 measured bounded zlib and an optional Java Zstandard probe on four stopped Paper 26.3 artifacts. Every decoded chunk matched its input. The output sizes and CPU samples differed across region, gzip NBT, YAML and fixture JAR. The Zstandard candidate remains outside the product build. [Codec measurements](CHUNK_COMPRESSION.md#offline-stock-paper-measurement)
 
 - AGENT-02 added bounded portable inventory and conservative classification under FILES-01. The Zorin OS baseline `./gradlew --no-daemon test` passed at `efa636b`. `./gradlew --no-daemon :failguard-storage:test` passed after adding category, exclusion, world datapack, portable name, collision, symlink and scan limit tests. Exact-byte approval and deployment integration remain open. [Synchronization foundations](SYNCHRONIZATION.md)
@@ -32,6 +34,8 @@
 - AGENT-02 measured a bounded JDK zlib and raw fallback experiment for BAND-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified corruption, expansion limits and capability refusal. The synthetic 1 MiB mixed input compressed to 531,669 bytes at level 3, with median encode and decode times of 16.208 ms and 2.890 ms. The raw preset bypassed already-compressed input. The merged-tree Windows codec tests passed. [Compression evidence](CHUNK_COMPRESSION.md) ? [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48633051721)
 - AGENT-02 measured a bounded fixed-block delta experiment for DELTA-02. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified whole-base and target checks and fallback. Four block-local edits used an estimated 18,752 of 1,048,576 bytes. A one-byte insertion selected complete bytes. [Delta evidence](FIXED_BLOCK_DELTAS.md) The merged-tree Windows fixed-block tests passed. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48627398161)
 - AGENT-02 added read-only pruning evidence review for PRUNE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked each missing semantic field, unknown or blocked safety status, context and state mismatches, and a synthetic matching review case. Native equivalence, deletion and undo remain open. [Pruning preview](PRUNE_PREVIEW.md) The merged-tree Windows pruning preview tests passed. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48627399577)
+
+- AGENT-02 added native FILES-01 qualification with strict exact-byte checks, Linux symlinks, Windows junctions and a pinned Paper directory oracle. Hosted run `48630164472` passed all applicable controls on Linux and Windows at `6b58dbd`. The same Linux controls passed in a forced local rerun using the generated Paper directory. The closure gate remains a rerun after manifest integration.
 
 ## 2026-12-09
 
@@ -180,3 +184,5 @@
 
 
 - AGENT-02 verified that DirtyReconciliation holds Linux OS custody against an independent child process after a rejected same-JVM duplicate open. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
+
+- AGENT-02 observed FILES-01 native Linux pass and Windows Paper classification in hosted run 48629293664. The Windows temporary roots resolved through an alias and tripped the policy precondition. Canonicalizing fixture roots permits qualification of the intended junction and exact-byte cases without changing production policy.

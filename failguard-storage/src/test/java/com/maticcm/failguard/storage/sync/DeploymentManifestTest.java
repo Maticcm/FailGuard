@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -14,8 +15,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -24,6 +27,11 @@ class DeploymentManifestTest {
     private static final UUID DEPLOYMENT = new UUID(0, 10);
     private static final ArtifactPath PAPER = new ArtifactPath("paper.jar");
     @TempDir Path temp;
+
+    @BeforeEach
+    void usePhysicalFixtureDirectory() throws IOException {
+        temp = temp.toRealPath();
+    }
 
     @Test
     void allowsLiveFilesToReplaceDirectoriesWithOnlyRetiredDescendants() throws IOException {
@@ -145,9 +153,17 @@ class DeploymentManifestTest {
     void persistsConcurrentlyAndRejectsCorruptBytes() throws Exception {
         var store = new LocalManifestStore(temp);
         var manifest = ManifestCrashWriter.manifest();
+        var barrier = new CyclicBarrier(2);
+        Runnable awaitBothPublications = () -> {
+            try {
+                barrier.await(10, TimeUnit.SECONDS);
+            } catch (Exception failure) {
+                throw new AssertionError("Expected two forced pending manifests", failure);
+            }
+        };
         try (var pool = Executors.newFixedThreadPool(2)) {
-            var first = pool.submit(() -> { store.save(manifest); return manifest.id(); });
-            var second = pool.submit(() -> { store.save(manifest); return manifest.id(); });
+            var first = pool.submit(() -> { store.save(manifest, awaitBothPublications); return manifest.id(); });
+            var second = pool.submit(() -> { store.save(manifest, awaitBothPublications); return manifest.id(); });
             assertEquals(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
         }
         assertArrayEquals(manifest.encode(), new LocalManifestStore(temp).load(manifest.id()).encode());
@@ -158,6 +174,38 @@ class DeploymentManifestTest {
         assertThrows(IOException.class, () -> store.load(manifest.id()));
         assertThrows(IOException.class, () -> store.save(manifest));
         assertThrows(IllegalArgumentException.class, () -> store.load("../server.properties"));
+    }
+
+    @Test
+    void acceptsDeniedMoveOnlyWhenAnIndependentPublisherSavedTheExpectedManifest() throws IOException {
+        var manifest = ManifestCrashWriter.manifest();
+        var winner = new LocalManifestStore(temp);
+        var competing = new LocalManifestStore(temp, (pending, destination) -> {
+            winner.save(manifest);
+            throw new AccessDeniedException(pending.toString(), destination.toString(), null);
+        });
+        competing.save(manifest);
+        assertArrayEquals(manifest.encode(), winner.load(manifest.id()).encode());
+    }
+
+    @Test
+    void preservesDeniedMoveWhenPublicationIsMissingOrCorrupt() throws IOException {
+        var manifest = ManifestCrashWriter.manifest();
+        for (boolean corrupt : List.of(false, true)) {
+            Path root = Files.createDirectory(temp.resolve(Boolean.toString(corrupt)));
+            var denied = new AccessDeniedException("fixture");
+            var store = new LocalManifestStore(root, (pending, destination) -> {
+                if (corrupt) {
+                    Files.writeString(destination, "invalid manifest");
+                }
+                throw denied;
+            });
+            assertSame(denied, assertThrows(AccessDeniedException.class, () -> store.save(manifest)));
+            assertEquals(1, denied.getSuppressed().length);
+            try (var paths = Files.list(root)) {
+                assertEquals(corrupt ? 1 : 0, paths.count());
+            }
+        }
     }
 
     @Test
