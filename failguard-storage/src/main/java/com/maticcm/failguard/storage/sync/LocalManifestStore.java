@@ -4,6 +4,7 @@ import com.maticcm.failguard.storage.MutationCodec;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -12,13 +13,25 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.HexFormat;
+import java.util.Objects;
 
 /** Local, worker-owned catalog inside a private directory with same-filesystem atomic moves. */
 public final class LocalManifestStore implements ManifestStore {
+    @FunctionalInterface
+    interface Publisher {
+        void move(Path pending, Path destination) throws IOException;
+    }
+
     private final Path directory;
+    private final Publisher publisher;
 
     public LocalManifestStore(Path directory) throws IOException {
+        this(directory, (pending, destination) -> Files.move(pending, destination, StandardCopyOption.ATOMIC_MOVE));
+    }
+
+    LocalManifestStore(Path directory, Publisher publisher) throws IOException {
         this.directory = directory.toAbsolutePath().normalize();
+        this.publisher = Objects.requireNonNull(publisher);
         validateDirectory();
     }
 
@@ -46,9 +59,14 @@ public final class LocalManifestStore implements ManifestStore {
             }
             beforePublish.run();
             try {
-                Files.move(pending, destination, StandardCopyOption.ATOMIC_MOVE);
-            } catch (FileAlreadyExistsException concurrentPublication) {
-                load(id);
+                publisher.move(pending, destination);
+            } catch (FileAlreadyExistsException | AccessDeniedException publication) {
+                try {
+                    load(id);
+                } catch (IOException verification) {
+                    publication.addSuppressed(verification);
+                    throw publication;
+                }
             }
         } finally {
             Files.deleteIfExists(pending);
