@@ -1,0 +1,63 @@
+name: Native file policy
+
+on:
+  pull_request:
+    branches: [failguard/foundation]
+    paths:
+      - '.github/workflows/native-file-policy.yml'
+      - 'failguard-storage/src/**/sync/**'
+      - 'tools/paper-integration.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: file-policy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+      - name: Produce an offline stock Paper directory
+        run: python tools/paper-integration.py --accept-minecraft-eula --direction withdrawal --output build/inventory-fixture
+      - name: Verify native file policy
+        shell: pwsh
+        run: |
+          $runs = @(Get-ChildItem -LiteralPath build/inventory-fixture -Directory -Filter 'paper-*')
+          if ($runs.Count -ne 1) { throw 'Expected one pinned Paper fixture.' }
+          $env:FAILGUARD_TEST_PAPER_ROOT = Join-Path $runs[0].FullName 'withdrawal'
+          if ($IsWindows) {
+            .\gradlew.bat --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --tests '*DeploymentManifestTest' --rerun-tasks --warning-mode fail
+          } else {
+            ./gradlew --no-daemon :failguard-storage:test --tests '*NativeFilePolicyTest' --tests '*DeploymentManifestTest' --rerun-tasks --warning-mode fail
+          }
+      - name: Upload qualification evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: native-file-policy-${{ matrix.runner }}
+          retention-days: 7
+          path: |
+            failguard-storage/build/test-results/test/TEST-*NativeFilePolicyTest.xml
+            failguard-storage/build/test-results/test/TEST-*DeploymentManifestTest.xml
+            build/inventory-fixture/paper-*/withdrawal/paper.log
+            build/inventory-fixture/paper-*/withdrawal/client.log

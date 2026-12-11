@@ -3,6 +3,7 @@ package com.maticcm.failguard.storage.transfer;
 import static com.maticcm.failguard.storage.transfer.TransferCrashWriter.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.maticcm.failguard.storage.fs.LockProbe;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.file.Files;
@@ -15,6 +16,31 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ChunkTransferTest {
     @TempDir Path temp;
+
+    @Test
+    void rejectedSameJvmOpenDoesNotLetAnIndependentProcessAcquireCustody() throws Exception {
+        var plan = plan();
+        Path lockFile = temp.resolve(plan.id()).resolve("transfer.lock");
+        try (var owner = ChunkTransfer.open(temp, plan, 5)) {
+            assertThrows(IOException.class, () -> ChunkTransfer.open(temp, plan, 5));
+            assertEquals("HELD", probeLock(lockFile));
+            assertEquals(List.of(), owner.verifiedChunks());
+        }
+        assertEquals("ACQUIRED", probeLock(lockFile));
+    }
+
+    private static String probeLock(Path file) throws Exception {
+        var probe = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", location(LockProbe.class), LockProbe.class.getName(), file.toString())
+                .redirectErrorStream(true).start();
+        try {
+            assertTrue(probe.waitFor(10, TimeUnit.SECONDS));
+            assertEquals(0, probe.exitValue());
+            return probe.inputReader().readLine();
+        } finally {
+            probe.destroyForcibly();
+        }
+    }
 
     @Test
     void acceptsOutOfOrderChunksAndDoesNotRequireResendingAValidDuplicate() throws IOException {
