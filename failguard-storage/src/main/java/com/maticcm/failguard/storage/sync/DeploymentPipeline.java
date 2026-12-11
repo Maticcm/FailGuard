@@ -30,6 +30,24 @@ public final class DeploymentPipeline {
     private static final int CHUNK_BYTES = 64 * 1024;
     private static final long MAX_ARTIFACT_BYTES = 1024L * 1024 * 1024;
 
+    private static final class DownloadBudget {
+        private long remaining;
+
+        private DownloadBudget(long bytes) {
+            if (bytes < 0) {
+                throw new IllegalArgumentException("Invalid deployment download budget");
+            }
+            remaining = bytes;
+        }
+
+        private void receive(int bytes) throws IOException {
+            if (bytes > remaining) {
+                throw new IOException("Deployment exceeds the remaining download budget");
+            }
+            remaining -= bytes;
+        }
+    }
+
     private final InventoryPolicy policy;
     private final FileInventory inventory;
     private final ManifestStore manifests;
@@ -155,6 +173,7 @@ public final class DeploymentPipeline {
     private DeploymentStaging.Staged stage(String selectedId, String installedId, List<String> extensionIds,
             Path privateSnapshot, long downloadBudget, Runnable afterChunk, ContentCatalog.ReadPin retained)
             throws IOException {
+        var downloads = new DownloadBudget(downloadBudget);
         Path root = StableFileHash.requireRoot(privateSnapshot);
         checkSourceRoot(root);
         if (extensionIds.size() > 64) {
@@ -189,11 +208,9 @@ public final class DeploymentPipeline {
             }
         }
         var retainedMembers = retained == null ? Map.<String, ContentCatalog.Blob>of() : retained.members();
+        // A restart can reuse verified disk chunks, which the dry-run planner cannot yet observe.
         var plan = DeploymentTransferPlan.build(selectedId, installed, extension, observations,
-                retainedMembers, downloadBudget);
-        if (plan.hasDeferredContent()) {
-            throw new IOException("Deployment exceeds the download budget");
-        }
+                retainedMembers, Long.MAX_VALUE);
         var operations = new HashMap<ArtifactPath, DeploymentTransferPlan.Operation>();
         for (var op : plan.preparation()) {
             operations.put(op.path(), op);
@@ -206,7 +223,7 @@ public final class DeploymentPipeline {
                 case REUSE_INSTALLED, COPY_RENAME_SOURCE -> StableFileHash.resolve(installedRoot, op.source());
                 case REUSE_STAGED -> readable.get(op.source());
                 case REUSE_RETAINED -> null;
-                case DOWNLOAD_NEW, DOWNLOAD_MODIFIED, DOWNLOAD_REPAIR -> receive(root, path, artifact, afterChunk);
+                case DOWNLOAD_NEW, DOWNLOAD_MODIFIED, DOWNLOAD_REPAIR -> receive(root, path, artifact, downloads, afterChunk);
                 case DEFERRED -> throw new IOException("Deployment still has deferred content");
             };
             if (op.action() == DeploymentTransferPlan.Action.REUSE_RETAINED) {
@@ -229,8 +246,8 @@ public final class DeploymentPipeline {
         return staging.verify(manifests.load(manifestId));
     }
 
-    private Path receive(Path root, ArtifactPath path, DeploymentManifest.Artifact artifact, Runnable afterChunk)
-            throws IOException {
+    private Path receive(Path root, ArtifactPath path, DeploymentManifest.Artifact artifact,
+                         DownloadBudget downloads, Runnable afterChunk) throws IOException {
         if (artifact.size() > artifactLimit) {
             throw new IOException("Artifact exceeds pipeline limit");
         }
@@ -259,8 +276,10 @@ public final class DeploymentPipeline {
                 for (int index = 0; index < digests.size(); index++) {
                     if (!ready.contains(index)) {
                         long offset = (long) index * CHUNK_BYTES;
+                        int length = (int) Math.min(CHUNK_BYTES, artifact.size() - offset);
+                        downloads.receive(length);
                         source.position(offset);
-                        receiver.accept(index, readChunk(source, (int) Math.min(CHUNK_BYTES, artifact.size() - offset)));
+                        receiver.accept(index, readChunk(source, length));
                         afterChunk.run();
                     }
                 }

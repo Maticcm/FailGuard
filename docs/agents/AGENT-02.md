@@ -1,5 +1,11 @@
 # AGENT-02 synchronization and storage
 
+## Resume byte budget
+
+On `agent02/sync/resume-byte-budget` from integrated foundation `e241864`, the detached pipeline now budgets only requested data for missing chunks. The targeted pipeline and transfer-plan tests passed with JDK 25. The real receiver crash test retries the missing single byte without spending the allowance again on the persisted chunk. Native workflow result and review remain pending. Network backpressure and authoritative bandwidth priority are separate work.
+
+## Earlier verification
+
 - **Scope** File inventory, hashing, manifests, transfer, staging, world indexing, priorities, caching, pruning analysis and storage retention. Shared checkpoint, transport and release interfaces require coordination in [issue #1](https://github.com/Maticcm/FailGuard/issues/1).
 - **Integration baseline** Inventory started at `efa636b`. Inventory PR #2 was integrated at `3294827`. The current manifest branch includes that commit and offline Anvil PR #4 at `49b05a8` and resumable staging PR #5 at `24d4cd5`.
 - **Active branches** Inventory and Anvil review fixes are on their originating branches. `agent02/sync/deployment-manifests` includes the reviewed snapshot layout fix on #2. Further Merkle and transfer planning drafts depend on the manifest branch. Independent source work is under the storage module's sync, transfer, reconcile and world packages.

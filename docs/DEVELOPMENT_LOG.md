@@ -16,6 +16,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 charged the offline download allowance only for missing verified chunks. The targeted pipeline and transfer-plan tests passed on Linux with JDK 25, including a forced receiver stop followed by a zero-budget refusal and a successful one-byte retry. [Offline pipeline](OFFLINE_PIPELINE.md#integrated-verification)
+
 - AGENT-02 qualified FILES-01 after manifest integration. Native Windows and Linux each passed nine manifest tests and three file-policy checks. The synchronized same-ID publishers passed on both hosts. [Hosted evidence](https://github.com/Maticcm/FailGuard/actions/runs/48772250830)
 
 - AGENT-02 connected retained local content to offline transfer planning and detached staging. `./gradlew --no-daemon clean test --warning-mode fail` passed 65 tests. The integrated case refused a corrupt retained object, then staged two duplicate artifacts with zero download budget and preserved the durable reference. Hosted run `48633571767` verified all five pipeline cases up through this one on Linux and Windows. [Retained content](OFFLINE_PIPELINE.md#retained-content-reuse)
