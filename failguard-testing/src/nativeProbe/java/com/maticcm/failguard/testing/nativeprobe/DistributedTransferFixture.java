@@ -60,6 +60,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.PacketEncoder;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.DiscardedPayload;
+import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.block.Block;
@@ -525,6 +526,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                                 requestDrain(database, owners, fence, mutation, channel);
                         case "hold-count-budget", "hold-byte-budget" ->
                                 channel.eventLoop().execute(() -> queuePressureControl(channel));
+                        case "hold-protocol-transition" ->
+                                channel.writeAndFlush(ClientboundStartConfigurationPacket.INSTANCE);
                         default -> { }
                     }
                 }

@@ -93,17 +93,22 @@ final class LiveOutputHold extends ChannelOutboundHandlerAdapter {
             context.write(message, promise);
             return;
         }
-        if (failed || !sameEncoder(context) || !(message instanceof ByteBuf encoded) || !encoded.isReadable()) {
+        if (!failed && !sameEncoder(context)) {
+            reject(context, message, promise, "M6_OUTPUT_REJECTED cause=protocol configuring="
+                    + (context.pipeline().get("outbound_config") != null));
+            return;
+        }
+        if (failed || !(message instanceof ByteBuf encoded) || !encoded.isReadable()) {
             reject(context, message, promise, "M6_FIXTURE_FAILED Unsupported output while holding encoded packets");
             return;
         }
         int length = encoded.readableBytes();
         if (held.size() >= MAX_PACKETS) {
-            reject(context, message, promise, "M6_OUTPUT_REJECTED limit=count attemptedBytes=" + length);
+            reject(context, message, promise, "M6_OUTPUT_REJECTED cause=count attemptedBytes=" + length);
             return;
         }
         if (length > MAX_BYTES - heldBytes) {
-            reject(context, message, promise, "M6_OUTPUT_REJECTED limit=bytes attemptedBytes=" + length);
+            reject(context, message, promise, "M6_OUTPUT_REJECTED cause=bytes attemptedBytes=" + length);
             return;
         }
         long start = System.nanoTime();

@@ -88,6 +88,9 @@ client.on('error', error => {
   if (error.code !== 'ECONNRESET' || (!confirmKilledPrimary() && !confirmClosedAdmission())) fail(error)
 })
 client.on('packet', (packet, metadata) => {
+  if (gated() && metadata.name === 'start_configuration') {
+    fail(new Error('Protocol transition reached the client while gameplay output was held'))
+  }
   if (metadata.name === 'custom_payload' && packet.channel === holdPressureChannel) {
     fail(new Error('Output pressure payload reached the client'))
   }
