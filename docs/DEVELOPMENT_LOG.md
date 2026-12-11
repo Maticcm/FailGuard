@@ -10,6 +10,7 @@
 - Added standalone streaming BLAKE3 observation for private snapshots. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked known vectors, buffer boundaries, limits and interruption. A real same-size rewrite between reads, with the original modification time restored, was rejected. Bounded worker integration and manifests remain open.
 
 - AGENT-02 added Paper 26.3 player-layout classification for `players/data`, with regression coverage for data, advancements and statistics in the same snapshot policy. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
+- AGENT-02 reproduced the DELTA-01 Linux lock regression with `./gradlew --no-daemon :failguard-storage:test --tests '*ChunkTransferTest.rejectedSameJvmOpenDoesNotLetAnIndependentProcessAcquireCustody'`. The child acquired custody after a rejected duplicate before the fix. With a JVM-local reservation in place, `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed, including child refusal and acquisition after owner close.
 
 ## 2026-12-09
 
