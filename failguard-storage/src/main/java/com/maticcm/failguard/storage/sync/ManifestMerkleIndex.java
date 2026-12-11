@@ -23,9 +23,25 @@ public final class ManifestMerkleIndex {
     }
 
     public static ManifestMerkleIndex build(DeploymentManifest manifest) {
+        return build(manifest, null);
+    }
+
+    static ManifestMerkleIndex build(DeploymentManifest manifest, ByteBuffer postorderDigests) {
         var builder = new Change();
         manifest.entries().forEach(builder::put);
-        return new ManifestMerkleIndex(builder.apply(null));
+        var index = new ManifestMerkleIndex(builder.apply(null, postorderDigests));
+        if (postorderDigests != null && postorderDigests.hasRemaining()) {
+            throw new IllegalArgumentException("Unexpected cached Merkle nodes");
+        }
+        return index;
+    }
+
+    int nodeCount() {
+        return root.nodeCount;
+    }
+
+    void writeDigests(ByteBuffer out) {
+        root.writeDigests(out);
     }
 
     /** Applies changes already checked against a validated manifest. Tombstones are entries. */
@@ -35,7 +51,7 @@ public final class ManifestMerkleIndex {
         }
         var builder = new Change();
         changes.forEach(builder::put);
-        return new ManifestMerkleIndex(builder.apply(root));
+        return new ManifestMerkleIndex(builder.apply(root, null));
     }
 
     public String rootDigest() {
@@ -101,11 +117,11 @@ public final class ManifestMerkleIndex {
             node.entry = Objects.requireNonNull(entry);
         }
 
-        Node apply(Node previous) {
+        Node apply(Node previous, ByteBuffer cached) {
             var entries = previous == null ? new TreeMap<String, Node>() : new TreeMap<>(previous.children);
-            children.forEach((name, child) -> entries.put(name, child.apply(entries.get(name))));
+            children.forEach((name, child) -> entries.put(name, child.apply(entries.get(name), cached)));
             var current = entry == null && previous != null ? previous.entry : entry;
-            return new Node(current, entries);
+            return new Node(current, entries, cached);
         }
     }
 
@@ -113,11 +129,29 @@ public final class ManifestMerkleIndex {
         private final DeploymentManifest.Entry entry;
         private final NavigableMap<String, Node> children;
         private final byte[] digest;
+        private final int nodeCount;
 
-        Node(DeploymentManifest.Entry entry, NavigableMap<String, Node> children) {
+        Node(DeploymentManifest.Entry entry, NavigableMap<String, Node> children, ByteBuffer cached) {
             this.entry = entry;
             this.children = Collections.unmodifiableNavigableMap(children);
-            this.digest = hashNode();
+            int count = 1;
+            for (Node child : children.values()) {
+                count += child.nodeCount;
+            }
+            this.nodeCount = count;
+            if (cached == null) {
+                this.digest = hashNode();
+            } else {
+                this.digest = new byte[32];
+                cached.get(digest);
+            }
+        }
+
+        private void writeDigests(ByteBuffer out) {
+            for (Node child : children.values()) {
+                child.writeDigests(out);
+            }
+            out.put(digest);
         }
 
         private byte[] hashNode() {

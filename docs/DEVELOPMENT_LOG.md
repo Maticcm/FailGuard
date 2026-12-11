@@ -16,6 +16,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added a bounded persistent cache experiment for HASH-03. The storage suite verified corrupt and mismatched cache rebuilds. The 100,000-entry nested benchmark measured 136.66 ms cached open and 255.55 ms clean build. [Merkle evidence](SYNCHRONIZATION.md#persistent-merkle-cache)
+
 - AGENT-02 added bounded local reader pins for BAND-02. The full Gradle storage test suite verified independent handle lifetimes, child-stream closure before pin release, refusal of corrupt bytes and preservation of permanent references.
 
 - AGENT-02 added bounded revisioned world/dimension protections for PRUNE-02. Gradle storage tests verified durable readback, stale and corrupt updates, and retention when a protected chunk otherwise matched the independent preview evidence.

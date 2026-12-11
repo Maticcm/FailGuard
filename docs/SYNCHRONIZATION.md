@@ -70,7 +70,7 @@ The integrated manifest catalog checks the winner after a same-ID atomic move re
 
 ## Merkle comparison
 
-The experimental in-memory index derives a BLAKE3 digest for each manifest path and directory. It binds entry type, revision, category, content digest and size to ordered child names and child digests. It compares matching subtrees by digest and reports divergent paths. Incremental updates consume changes validated against a manifest, carry tombstones and reuse immutable nodes. Build from the validated manifest after restart. A persisted index and independent validation of its reload path remain open.
+The experimental in-memory index derives a BLAKE3 digest for each manifest path and directory. It binds entry type, revision, category, content digest and size to ordered child names and child digests. It compares matching subtrees by digest and reports divergent paths. Incremental updates consume changes validated against a manifest, carry tombstones and reuse immutable nodes. The persistent cache reconstructs a local optimization index from a validated manifest and cached node digests. A cache miss or corrupt entry rebuilds from that manifest.
 
 ```bash
 ./gradlew --no-daemon :failguard-storage:test --warning-mode fail
@@ -91,6 +91,23 @@ On Zorin OS 18.2 with JDK 25 and an i7-5500U, the synthetic probe changed ten di
 | 100,000 | Flat | 297,542.74 | 33,956.53 | 13,411.55 | 3,259.08 |
 
 The nested 100,000-entry comparison was about 23 times faster once both indexes existed. Building an index for each one-off comparison costs more than a linear comparison, and flat layouts lose the subtree benefit. Keep the index experimental while measuring reuse, memory overhead and real manifest shapes.
+
+### Persistent Merkle cache
+
+The cache stores versioned postorder digests under the validated deployment manifest's content identity. The bounded decoder checks framing, manifest identity, count and a BLAKE3 integrity trailer. Truncated, corrupt and wrong-manifest data rebuilds from the verified manifest. The temporary file is forced and atomically published. A private local cache supplies comparison hints. Readiness and staging still depend on actual manifest and payload verification.
+
+The storage suite passed with truncation, corruption, manifest substitution and independent clean-build comparisons. For a cached-reload probe, use the same Merkle benchmark command with an empty private scratch directory as its last argument. The JDK 25 Linux rerun measured these warm medians in milliseconds.
+
+| Files | Layout | Clean index build | Cached open |
+| ---: | --- | ---: | ---: |
+| 1,000 | Nested | 7.42 | 3.19 |
+| 1,000 | Flat | 5.10 | 1.41 |
+| 10,000 | Nested | 18.53 | 8.34 |
+| 10,000 | Flat | 24.81 | 12.16 |
+| 100,000 | Nested | 255.55 | 136.66 |
+| 100,000 | Flat | 304.99 | 184.97 |
+
+A flat 100,000-entry comparison still took 14.91 ms through the index and 3.85 ms with a sorted linear merge. The cache reduces index reopening cost. Runtime workload selection and production cache retention remain open.
 
 ## Transfer planning
 
