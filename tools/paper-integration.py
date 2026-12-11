@@ -369,6 +369,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             "proxy-link-partition": "link-hold", "proxy-database-outage": "hold", "shared-database-outage": "hold",
             "proxy-active-restart": "hold", "proxy-prefix-restart": "prefix", "proxy-drain": "drain",
             "proxy-preownership-restart": "hold", "proxy-preclosure-restart": "hold",
+            "proxy-unreleased-restart": "hold",
             "proxy-prefix": "prefix",
             "proxy-rollback": "proxy-held", "proxy-ambiguous": "proxy-held",
             "proxy-ambiguous-database": "proxy-held", "proxy-rollback-database": "proxy-held",
@@ -376,7 +377,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
     live_revocation = boundary == "proxy-fence"
     simulation_stall = boundary == "proxy-stall"
     process_stall = boundary == "proxy-process-stall"
-    active_restart = boundary in ("proxy-active-restart", "proxy-prefix-restart",
+    unreleased_restart = boundary == "proxy-unreleased-restart"
+    active_restart = unreleased_restart or boundary in ("proxy-active-restart", "proxy-prefix-restart",
                                   "proxy-preownership-restart", "proxy-preclosure-restart")
     shared_database_outage = boundary == "shared-database-outage"
     rollback_database_crash = boundary == "proxy-rollback-database"
@@ -431,7 +433,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                                                            client, direction, True, database_control)
                 else:
                     wait_for_start(primary, primary_log, "M6_COMMITTED")
-                    wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
+                    if not unreleased_restart:
+                        wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
                 if active_restart:
                     if mode == "prefix":
                         wait_for_start(primary, primary_log, "M6_PRIMARY_PREFIX")
@@ -441,7 +444,9 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                             raise RuntimeError(f"Client received the prefix before release authorization. See {client_log}")
                         (case / "kill-after-prefix").touch(exist_ok=False)
                     else:
-                        wait_for_start(primary, primary_log, "M6_PRIMARY_HELD_AFTER_AUTHORIZATION")
+                        marker = ("M6_PRIMARY_HELD_WITHOUT_PERMIT" if unreleased_restart
+                                  else "M6_PRIMARY_HELD_AFTER_AUTHORIZATION")
+                        wait_for_start(primary, primary_log, marker)
                     verify_active_proxy_restart(proxy, replacement, primary_runtime, standby_runtime,
                                                 primary_client, client, direction, item, boundary)
                     return
@@ -820,6 +825,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "proxy-prefix-restart": "M6_COMMITTED",
         "proxy-preownership-restart": "M6_COMMITTED",
         "proxy-preclosure-restart": "M6_COMMITTED",
+        "proxy-unreleased-restart": "M6_COMMITTED",
         "proxy-restart": "M6_COMMITTED",
         "proxy-repeat-restart": "M6_COMMITTED",
     }[boundary]
@@ -948,6 +954,8 @@ def main():
                         help="kill the successor after durable closure and before standby ownership")
     parser.add_argument("--proxy-preclosure-restart", action="store_true",
                         help="kill the successor before durable closure")
+    parser.add_argument("--proxy-unreleased-restart", action="store_true",
+                        help="restart the original proxy after a commit without a release permit")
     parser.add_argument("--proxy-restart-tampered", action="store_true",
                         help="restart the proxy and verify refusal of tampered staged player state")
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
@@ -993,7 +1001,7 @@ def main():
         parser.error("Proxy loss fixtures require --proxy-fence and select their own cases")
     if (args.proxy_restart or args.proxy_repeat_restart or args.proxy_restart_tampered
             or args.proxy_active_restart or args.proxy_prefix_restart or args.proxy_preownership_restart
-            or args.proxy_preclosure_restart) and (
+            or args.proxy_preclosure_restart or args.proxy_unreleased_restart) and (
             not args.proxy_fence or args.proxy_drain):
         parser.error("Proxy restart fixtures require --proxy-fence and select their own cases")
     if not 0 <= args.transport_delay_ms <= 200:
@@ -1066,6 +1074,8 @@ def main():
                 recovery_cases += ("proxy-preownership-restart",)
             if args.proxy_preclosure_restart:
                 recovery_cases += ("proxy-preclosure-restart",)
+            if args.proxy_unreleased_restart:
+                recovery_cases += ("proxy-unreleased-restart",)
             drain_cases = ("proxy-fence", "proxy-drain", "proxy-prefix") if args.proxy_drain else ("proxy-fence",)
             proxy_cases = recovery_cases or (() if args.proxy_restart_tampered else drain_cases)
             for boundary in proxy_cases:

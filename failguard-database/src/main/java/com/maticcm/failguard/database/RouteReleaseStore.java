@@ -109,6 +109,19 @@ public final class RouteReleaseStore {
         return signature != null && verifies(message(owner, head.operation(), head.tick(), head.digest()), signature);
     }
 
+    /** Caller holds the ownership lock. Any recorded permit precludes an unreleased-head closure. */
+    static boolean hasRecordedPermit(Connection connection, CommittedHead head) throws SQLException {
+        try (var query = OwnershipStore.statement(connection, """
+                SELECT 1 FROM failguard_release_permit_v1 WHERE stream_id = ? AND operation_id = ? LIMIT 1
+                """)) {
+            query.setBytes(1, OwnershipStore.id(head.stream()));
+            query.setBytes(2, OwnershipStore.id(head.operation()));
+            try (var rows = query.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
     private byte[] find(Connection connection, UUID stream, UUID operation) throws SQLException {
         try (var query = OwnershipStore.statement(connection, FIND)) {
             bind(query, stream, operation);

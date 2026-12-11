@@ -148,6 +148,8 @@ The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyP
 
 The companion `-ProxyPreclosureRestart` case kills the first replacement before it can publish closure. The third boot holds the same local custody, refuses an independent login and publishes closure for the original serving boot using the verified chain of three signed boot records. The standby rechecks that evidence during acquisition and binds its readiness proof to the third boot. Recovery in this case still requires the original serving boot's signed permit for the exact committed head.
 
+The `-ProxyUnreleasedRestart` case stops after a confirmed commit while the original proxy has issued no release permit for the operation. The independent client stays connected until the runner kills that proxy. Its successor refuses a separate client before publishing closure. The standby confirms the exact committed head without any permit row, restores it after replacement ownership and publishes fresh readiness. The still-live Paper primary verifies that the old route remains closed and that it cannot drain the held effects.
+
 ### Standby journal disk exhaustion
 
 The connected Linux case first commits a supported checkpoint. A later client operation enters the same protected transfer path. The standby fills a private 2 MiB tmpfs after recording the baseline decision. The trial frame spans additional filesystem pages and the standby observes a partial write and ENOSPC. The primary observes the closed TLS reply without a receipt. The runner checks that the original client stays connected with effects held and that a separate client cannot join the standby.

@@ -121,8 +121,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean prefixRestartFixture = "proxy-prefix-restart".equals(boundary);
     private final boolean preownershipRestart = "proxy-preownership-restart".equals(boundary);
     private final boolean preclosureRestart = "proxy-preclosure-restart".equals(boundary);
+    private final boolean unreleasedRestart = "proxy-unreleased-restart".equals(boundary);
     private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary)
-            || prefixRestartFixture || preownershipRestart || preclosureRestart;
+            || prefixRestartFixture || preownershipRestart || preclosureRestart || unreleasedRestart;
     private final boolean repeatedRestart = "proxy-repeat-restart".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
@@ -524,6 +525,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                              "proxy-active-restart", "proxy-prefix-restart", "proxy-preownership-restart",
                              "proxy-preclosure-restart" ->
                                 requestDrain(database, owners, fence, mutation, channel);
+                        case "proxy-unreleased-restart" ->
+                                awaitRestartWithoutPermit(database, owners, fence, mutation, channel);
                         case "hold-count-budget", "hold-byte-budget" ->
                                 channel.eventLoop().execute(() -> queuePressureControl(channel));
                         case "hold-protocol-transition" ->
@@ -535,6 +538,18 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         } catch (Exception failure) {
             fail(failure);
         }
+    }
+
+    private void awaitRestartWithoutPermit(MariaDbDataSource database, OwnershipStore owners,
+                                           OwnershipStore.Fence owner, TickMutation mutation, Channel channel)
+            throws Exception {
+        var permits = new RouteReleaseStore(database, UUID.fromString(proxySession),
+                keys("proxy-cert").getCertificate("peer").getPublicKey());
+        if (permits.allows(owner, mutation)) {
+            throw new IllegalStateException("The committed mutation already has a release permit");
+        }
+        plugin.getLogger().info("M6_PRIMARY_HELD_WITHOUT_PERMIT");
+        awaitStaleDrain(owners, permits, owner, mutation, channel);
     }
 
     private void queuePressureControl(Channel channel) {
@@ -717,10 +732,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                                         .orElse(null)
                                 : currentSuccessor(Objects.requireNonNull(boots), Objects.requireNonNull(proxyIdentity));
                         if (boot != null) {
-                            var successor = preclosureRestart
-                                    ? RouteSuccessorStore.afterInterruptedSuccession(database, proxyIdentity,
-                                            boot.session(), proxyKey)
-                                    : new RouteSuccessorStore(database, proxyIdentity, boot.session(), proxyKey);
+                            var successor = switch (boundary) {
+                                case "proxy-preclosure-restart" -> RouteSuccessorStore.afterInterruptedSuccession(
+                                        database, proxyIdentity, boot.session(), proxyKey);
+                                case "proxy-unreleased-restart" -> RouteSuccessorStore.afterUnreleasedCommit(
+                                        database, proxyIdentity, boot.session(), proxyKey);
+                                default -> new RouteSuccessorStore(database, proxyIdentity, boot.session(), proxyKey);
+                            };
                             if (successor.isClosed(stream, 1)) {
                                 successorClosure = successor;
                                 servingProxy = boot.session();

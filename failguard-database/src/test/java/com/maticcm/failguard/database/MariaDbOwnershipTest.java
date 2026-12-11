@@ -243,6 +243,8 @@ class MariaDbOwnershipTest {
             assertFalse(oldRelease.allows(primary, head));
             assertFalse(successorRelease.grantCurrentHead(primary, proxyKey.getPrivate()));
             assertFalse(closes.isClosed(stream, 1));
+            var unreleased = RouteSuccessorStore.afterUnreleasedCommit(source, predecessor, successor, proxyKey.getPublic());
+            assertThrows(IllegalStateException.class, () -> unreleased.publish(primary, proxyKey.getPrivate()));
             assertThrows(IllegalArgumentException.class, () -> closes.publish(primary, standbyKey.getPrivate()));
             var wrongOwner = new OwnershipStore.Fence(stream, UUID.randomUUID(), 1);
             assertThrows(IllegalStateException.class, () -> closes.publish(wrongOwner, proxyKey.getPrivate()));
@@ -296,8 +298,17 @@ class MariaDbOwnershipTest {
         boots.claim(stream, successor, Optional.of(predecessor), proxyKey.getPrivate());
         var close = new RouteSuccessorStore(source, predecessor, successor, proxyKey.getPublic());
         assertThrows(IllegalStateException.class, () -> close.publish(primary, proxyKey.getPrivate()));
+        var unreleased = RouteSuccessorStore.afterUnreleasedCommit(source, predecessor, successor, proxyKey.getPublic());
+        assertFalse(unreleased.isClosed(stream, 1));
+        unreleased.publish(primary, proxyKey.getPrivate());
+        assertTrue(unreleased.hasPublished(primary));
+        assertFalse(close.hasPublished(primary));
+        assertTrue(unreleased.isClosed(stream, 1));
+        assertTrue(unreleased.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
         expire();
         assertTrue(close.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+        assertEquals(2, unreleased.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).orElseThrow().epoch());
+        assertEquals(later.operation(), commits.committedHead(stream).orElseThrow().operation());
     }
 
     @Test

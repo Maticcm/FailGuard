@@ -64,8 +64,9 @@ public final class ProxyRouteFixture {
             || "proxy-rollback-database".equals(boundary);
     private final boolean preownershipRestart = "proxy-preownership-restart".equals(boundary);
     private final boolean preclosureRestart = "proxy-preclosure-restart".equals(boundary);
+    private final boolean unreleasedRestart = "proxy-unreleased-restart".equals(boundary);
     private final boolean activeRestart = "proxy-active-restart".equals(boundary)
-            || "proxy-prefix-restart".equals(boundary) || preownershipRestart || preclosureRestart;
+            || "proxy-prefix-restart".equals(boundary) || preownershipRestart || preclosureRestart || unreleasedRestart;
     private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary)
             || "proxy-repeat-restart".equals(boundary);
     private OwnershipStore ownership;
@@ -138,7 +139,9 @@ public final class ProxyRouteFixture {
                     route = "primary";
                 } else if (activeRestart && boot != null && boot.generation() == 2
                         && recordedOwner.filter(owner -> owner.epoch() == 1).isPresent()) {
-                    restartClosure = new RouteSuccessorStore(database, boot.predecessor(), boot.session(), proxyKey);
+                    restartClosure = unreleasedRestart
+                            ? RouteSuccessorStore.afterUnreleasedCommit(database, boot.predecessor(), boot.session(), proxyKey)
+                            : new RouteSuccessorStore(database, boot.predecessor(), boot.session(), proxyKey);
                     restartOwner = recordedOwner.orElseThrow();
                     logger.info("M6_PROXY_BOOT_SUCCESSOR");
                 } else if (preclosureRestart && boot != null && boot.generation() == 3
@@ -335,7 +338,7 @@ public final class ProxyRouteFixture {
                 checkServingAuthority();
             }
             if (!revoked || failed) {
-                if (!failed && !releaseGranted) {
+                if (!failed && !releaseGranted && !unreleasedRestart) {
                     authorizeRelease();
                 }
                 return;

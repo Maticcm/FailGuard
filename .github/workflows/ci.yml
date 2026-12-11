@@ -106,6 +106,7 @@ jobs:
           - suite: proxy-recovery
           - suite: proxy-database
           - suite: proxy-restart
+          - suite: proxy-release-restart
     services:
       mariadb:
         image: mariadb:11.8.6
@@ -177,7 +178,7 @@ jobs:
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
         run: bash tools/container-database-crash.sh
-      - name: Verify stock Velocity restart during live release and staged recovery
+      - name: Verify stock Velocity restart during staged recovery
         if: matrix.suite == 'proxy-restart'
         env:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
@@ -185,8 +186,17 @@ jobs:
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
         run: >-
           python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
-          --proxy-restart --proxy-repeat-restart --proxy-restart-tampered --proxy-active-restart
-          --proxy-prefix-restart --proxy-preownership-restart --proxy-preclosure-restart
+          --proxy-restart --proxy-repeat-restart --proxy-restart-tampered
+      - name: Verify stock Velocity restart around release and closure
+        if: matrix.suite == 'proxy-release-restart'
+        env:
+          FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
+          FAILGUARD_TEST_MARIADB_USER: failguard_fixture
+          FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
+        run: >-
+          python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
+          --proxy-active-restart --proxy-prefix-restart --proxy-preownership-restart
+          --proxy-preclosure-restart --proxy-unreleased-restart
       - name: Verify the shipped fetch command and boot logs
         if: matrix.suite == 'proxy'
         run: python3 tools/paper-integration.py --accept-minecraft-eula --fetch

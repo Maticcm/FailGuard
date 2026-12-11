@@ -20,9 +20,17 @@ import javax.sql.DataSource;
 
 /** Records the closure of a predecessor's frontend after an exclusively held same-host proxy restart. */
 public final class RouteSuccessorStore {
-    private static final byte[] DOMAIN = "FailGuard successor route close v1\0".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] INTERRUPTED_DOMAIN =
-            "FailGuard interrupted successor route close v1\0".getBytes(StandardCharsets.US_ASCII);
+    private enum ProofKind {
+        DIRECT("FailGuard successor route close v1\0"),
+        INTERRUPTED("FailGuard interrupted successor route close v1\0"),
+        UNRELEASED("FailGuard unreleased successor route close v1\0");
+
+        private final byte[] domain;
+
+        ProofKind(String domain) {
+            this.domain = domain.getBytes(StandardCharsets.US_ASCII);
+        }
+    }
     private static final String FIND = """
             SELECT owner_session, predecessor_session, successor_session, boot_generation,
                    operation_id, committed_tick, commit_digest, signature
@@ -45,10 +53,10 @@ public final class RouteSuccessorStore {
     private final UUID predecessor;
     private final UUID successor;
     private final PublicKey proxyKey;
-    private final boolean interruptedSuccession;
+    private final ProofKind proofKind;
 
     public RouteSuccessorStore(DataSource source, UUID predecessor, UUID successor, PublicKey proxyKey) {
-        this(source, predecessor, successor, proxyKey, false);
+        this(source, predecessor, successor, proxyKey, ProofKind.DIRECT);
     }
 
     /**
@@ -57,16 +65,22 @@ public final class RouteSuccessorStore {
      */
     public static RouteSuccessorStore afterInterruptedSuccession(DataSource source, UUID servingBoot,
                                                                  UUID currentBoot, PublicKey proxyKey) {
-        return new RouteSuccessorStore(source, servingBoot, currentBoot, proxyKey, true);
+        return new RouteSuccessorStore(source, servingBoot, currentBoot, proxyKey, ProofKind.INTERRUPTED);
+    }
+
+    /** The immediate successor must hold the original boot's exclusive same-host frontend custody. */
+    public static RouteSuccessorStore afterUnreleasedCommit(DataSource source, UUID servingBoot,
+                                                            UUID currentBoot, PublicKey proxyKey) {
+        return new RouteSuccessorStore(source, servingBoot, currentBoot, proxyKey, ProofKind.UNRELEASED);
     }
 
     private RouteSuccessorStore(DataSource source, UUID predecessor, UUID successor, PublicKey proxyKey,
-                                boolean interruptedSuccession) {
+                                ProofKind proofKind) {
         ownership = new OwnershipStore(source);
         this.predecessor = Objects.requireNonNull(predecessor);
         this.successor = Objects.requireNonNull(successor);
         this.proxyKey = Objects.requireNonNull(proxyKey);
-        this.interruptedSuccession = interruptedSuccession;
+        this.proofKind = proofKind;
         if (predecessor.equals(successor)) {
             throw new IllegalArgumentException("Expected distinct proxy boots");
         }
@@ -86,8 +100,8 @@ public final class RouteSuccessorStore {
                 throw new IllegalStateException("Successor closure does not match the current signed boot");
             }
             var head = CommitStore.readHead(connection, owner.stream());
-            if (head == null || !predecessorPermits.hasSignedHead(connection, owner, head)) {
-                throw new IllegalStateException("Predecessor had no signed release for the committed head");
+            if (head == null || head.epoch() != owner.epoch() || !matchesReleaseHistory(connection, owner, head)) {
+                throw new IllegalStateException("Release history does not qualify the committed head for closure");
             }
             var existing = find(connection, owner.stream(), owner.epoch());
             if (existing != null) {
@@ -145,7 +159,7 @@ public final class RouteSuccessorStore {
             throws SQLException {
         var closure = find(connection, stream, epoch);
         var current = boots.readVerified(connection, stream);
-        if (interruptedSuccession || closure == null || current == null || !current.session().equals(followingBoot)
+        if (proofKind != ProofKind.DIRECT || closure == null || current == null || !current.session().equals(followingBoot)
                 || !current.predecessor().equals(successor) || current.generation() - 1 != closure.generation()
                 || !OwnershipStore.hasRecordedOwner(connection, closure.owner())) {
             return false;
@@ -165,15 +179,29 @@ public final class RouteSuccessorStore {
             throws SQLException {
         return boot != null && boot.generation() == closure.generation()
                 && matchesBoot(connection, boot)
-                && closure.head().equals(head) && verifies(closure);
+                && closure.head().equals(head) && verifies(closure)
+                && (proofKind != ProofKind.UNRELEASED || matchesReleaseHistory(connection, closure.owner(), head));
+    }
+
+    private boolean matchesReleaseHistory(Connection connection, Fence owner, CommittedHead head) throws SQLException {
+        return proofKind == ProofKind.UNRELEASED
+                ? !RouteReleaseStore.hasRecordedPermit(connection, head)
+                : predecessorPermits.hasSignedHead(connection, owner, head);
     }
 
     private boolean matchesBoot(Connection connection, ProxyBootStore.Proof boot) throws SQLException {
         if (boot == null || !boot.session().equals(successor)) {
             return false;
         }
-        if (!interruptedSuccession) {
+        if (proofKind == ProofKind.DIRECT) {
             return boot.predecessor().equals(predecessor);
+        }
+        if (proofKind == ProofKind.UNRELEASED) {
+            if (boot.generation() != 2 || !boot.predecessor().equals(predecessor)) {
+                return false;
+            }
+            var serving = boots.readVerified(connection, boot.stream(), 1);
+            return serving != null && serving.session().equals(predecessor);
         }
         if (boot.generation() != 3) {
             return false;
@@ -225,7 +253,7 @@ public final class RouteSuccessorStore {
     }
 
     private byte[] message(Fence owner, UUID predecessor, UUID successor, long generation, CommittedHead head) {
-        var domain = interruptedSuccession ? INTERRUPTED_DOMAIN : DOMAIN;
+        var domain = proofKind.domain;
         return ByteBuffer.allocate(domain.length + 5 * 16 + 3 * Long.BYTES + DurabilityReceipt.DIGEST_BYTES)
                 .put(domain).put(OwnershipStore.id(owner.stream())).putLong(owner.epoch())
                 .put(OwnershipStore.id(owner.session())).put(OwnershipStore.id(predecessor))
