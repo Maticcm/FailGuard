@@ -91,3 +91,13 @@ On Zorin OS 18.2 with JDK 25 and an i7-5500U, the synthetic probe changed ten di
 | 100,000 | Flat | 297,542.74 | 33,956.53 | 13,411.55 | 3,259.08 |
 
 The nested 100,000-entry comparison was about 23 times faster once both indexes existed. Building an index for each one-off comparison costs more than a linear comparison, and flat layouts lose the subtree benefit. Keep the index experimental while measuring reuse, memory overhead and real manifest shapes.
+
+## Transfer planning
+
+The deployment planner takes an independently selected manifest ID, the installed manifest, a bounded list of direct successors and verified local observations. It verifies the complete extension and refuses to plan for a stale or unrelated selection. A bootstrap must begin at generation one. The planner produces a deterministic dry run in path order with a maximum download budget.
+
+Preparation distinguishes existing verified content, required local verification, new downloads, changed downloads, repair downloads, reuse from installed paths, reuse from an earlier staging operation, copies from verified rename sources and deferred content. Reuse compares size and BLAKE3 identity. Each staged dependency identifies the earlier source path. Reuse never takes arbitrary content from unknown local paths. An eligible destination already containing the expected content can supply other paths without a transfer.
+
+Retirements are a separate phase for installed paths with verified lineage tombstones. Each binds the old expected artifact and the tombstone revision. Execution must reverify the selected head and all required staged replacements before retiring old content, and compare the old bytes immediately before retirement. The planner records intent and performs no I/O. It grants no serving permissions.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified deterministic plans, exact-digest reuse, stale and incomplete lineage rejection, repair, rename-copy ordering, deferred dependencies and tombstone retirement gates.

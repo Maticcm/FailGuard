@@ -16,6 +16,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added dry-run deployment planning for FILES-02. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed lineage, deterministic download and copy planning, corrupt-destination repair, deferred dependency and conditional retirement tests. Execution and authoritative activation remain open. [Transfer planning](SYNCHRONIZATION.md#transfer-planning)
+
 - AGENT-02 measured experimental in-memory Merkle comparison for HASH-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified incremental rebuild equivalence, ordering, duplicate content, rename and tombstone detection. At 100,000 nested files, indexed comparison took 141.66 µs and the sorted linear baseline took 3,245.38 µs. A 100,000-file flat layout favored the linear scan. [Benchmark command, method and results](SYNCHRONIZATION.md#merkle-comparison)
 
 - AGENT-02 added bounded local content addressing and recorded reachability for BAND-02 and PRUNE-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified concurrent deduplication, reference corruption refusal, capacity bounds and two abrupt child JVM terminations after blob and reference publication. Cleanup and garbage collection remain open. [Content catalog evidence](CONTENT_CATALOG.md)

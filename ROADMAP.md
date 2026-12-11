@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **17** partial · **14** experimental · **2** blocked · **36** not implemented
+**14/83** verified requirements · **18** partial · **14** experimental · **2** blocked · **35** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -34,7 +34,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Automatic failover and failback | 0/3 | 0.0% | 1 | 0 | 0 | 2 |
 | Planned maintenance and seamless player transfers | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
 | Velocity waiting lobby and reconnection handling | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
-| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 2 | 0 | 0 | 1 |
+| Plugin, configuration and server software synchronization | 0/3 | 0.0% | 3 | 0 | 0 | 0 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
@@ -172,7 +172,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | FILES-01 | 🟡 | File inventory and deployment policy | Hosted Linux and Windows verified stopped stock Paper classification, exact-byte controls, separate roots, Linux symlinks and Windows NTFS junction rejection. The post-manifest integration check remains open. [Native file-policy qualification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) |
-| FILES-02 | [ ] | Staged install, deletions and revision control | Validate destinations, allowlists, manifests, restarts, licensing and rollback. Prevent stale resurrection. |
+| FILES-02 | 🟡 | Staged install, deletions and revision control | Deterministic deployment dry runs verify the selected manifest lineage, plan content reuse and defer guarded retirements. Execution, activation and rollback remain open. [Transfer planning](docs/SYNCHRONIZATION.md#transfer-planning) |
 | FILES-03 | 🟡 | Stable updates and reconciliation | Bounded watcher hints, periodic reconciliation and a durable coalesced dirty marker passed Linux and process-restart tests. Inventory and revision integration remain open. The independent Linux child-process custody probe passed. [Reconciliation](docs/RECONCILIATION.md) |
 
 ## File hashing, Merkle trees and integrity verification
