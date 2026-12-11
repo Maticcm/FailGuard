@@ -1,9 +1,9 @@
 # Development state
 
 - **Milestone** M6, autonomous protected gameplay on stock Paper and Velocity.
-- **Latest hosted-verified baseline** `c1d0bb0`, which passed all eight jobs in [run 48724657677](https://github.com/Maticcm/FailGuard/actions/runs/48724657677), including the Linux same-container restart with a confirmed release held.
+- **Latest hosted-verified baseline** `c363eed`, which passed all eight jobs in [run 48725990311](https://github.com/Maticcm/FailGuard/actions/runs/48725990311), including the Linux same-container restarts with a confirmed commit, a withheld reply and an open transaction.
 - **Latest locally verified code** The connected MariaDB process-crash cases verified both transfer directions. An open transaction rolled back and replay kept the earlier head. Confirmed and withheld-reply cases recovered the committed transfer.
-- **Active task** Qualify rejection of replayed gameplay input while the primary's authorized transfer is still pending. Review eligible AGENT-02 pull requests in parallel.
+- **Active task** Fix the hosted pause regression where a suspended primary left the ownership row locked and Velocity's telemetry query timed out. Review eligible AGENT-02 pull requests in parallel.
 - **Parallel work** Inventory [#2](https://github.com/Maticcm/FailGuard/pull/2), deployment manifests [#3](https://github.com/Maticcm/FailGuard/pull/3), offline Anvil inspection [#4](https://github.com/Maticcm/FailGuard/pull/4), resumable staging [#5](https://github.com/Maticcm/FailGuard/pull/5), reconciliation hints [#7](https://github.com/Maticcm/FailGuard/pull/7), chunk scheduling [#10](https://github.com/Maticcm/FailGuard/pull/10), background hashing [#17](https://github.com/Maticcm/FailGuard/pull/17) and the Linux custody fix [#19](https://github.com/Maticcm/FailGuard/pull/19) are merged. AGENT-02 owns the remaining synchronization and storage work. See [coordination](COORDINATION.md).
 - **Completed in the baseline** Forced standby prepare, fenced SQL commitment, signed proxy closure for replacement ownership, read-only client recovery and interruption tests before durability and during packet delivery. These paths are exercised by pinned fixtures. The two production entry points advertise unavailable protection.
 - **Remaining M6 gates** Qualify input and effect boundaries, storage faults, wider network faults, repeated proxy death before standby ownership, representative performance and the production artifacts. M7 through M13 remain in the [technical roadmap](ROADMAP.md).
@@ -11,7 +11,7 @@
 - **Performance** Read-only recovery after one-way backend cuts verified in 14.40 s and 14.02 s. Whole-process suspension verified in 14.20 s and 13.96 s. Earlier event-to-commit samples with preloaded credentials took 181 ms and 421 ms. See [benchmarks](BENCHMARKS.md) and the [distributed fixture](DISTRIBUTED_PAPER_FIXTURE.md).
 - **Pending hosted CI** The connected database lane covers proxy-only and cluster-wide cuts and same-container restarts with a confirmed commit, a withheld reply and an open transaction.
 - **Known regression** The Windows full build saw an intermittent `AccessDeniedException` in the concurrent same-digest manifest test. AGENT-02 has the exact stack location and reproduction. [Coordination issue](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7611644659)
-- **Next development action** Send the authorized decoded click twice on one connection. Verify that only the first reaches Paper's menu logic while the transaction is held and that both drain and recovery preserve exact contents.
+- **Next development action** Use the exact serving owner's committed telemetry for the stall signal. Close the frontend before waiting for SQL, then verify authoritative closure once the row unlocks. Qualify MariaDB's idle transaction limit on the tested connection.
 
 The [commercial release plan](COMMERCIAL_RELEASE.md) records the current terms and Java 25 tool evidence. The proposed paid distribution is pending clearance. Technical qualification can continue independently.
 

@@ -384,6 +384,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
                     (case / "begin-open-sql-trial").touch(exist_ok=False)
                 wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered")
+                wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=consumed held=true")
                 if before_release:
                     if rollback:
                         wait_for_start(primary, primary_log, "M6_BASELINE_COMMITTED")
@@ -780,6 +781,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                     stdout=output, stderr=subprocess.STDOUT) as primary_client:
                 try:
                     wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered")
+                    wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=consumed held=true")
                     if boundary in ("before-durability", "interrupted-prepare", "before-receipt", "receipt-return-partition"):
                         wait_for_start(standby, standby_log, marker)
                     else:

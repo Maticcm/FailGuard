@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48724657677) passed all eight jobs, including abrupt MariaDB restart with a confirmed release held. Local stock-server tests verified rollback of open transactions and read-only recovery across two proxy deaths. [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: [Hosted Linux CI](https://github.com/Maticcm/FailGuard/actions/runs/48725990311) passed all eight jobs, including MariaDB restarts before and after commitment. Local stock-server tests verified rejection of duplicate input before packet release and read-only recovery across two proxy deaths. [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -94,7 +94,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | TICK-01 | [x] | Immutable tick identity and bounded deterministic codec | Standalone tests verify deterministic bytes and record immutability. [Journal](docs/JOURNAL.md) |
 | TICK-02 | 🔴 | Pipelined native tick capture and after-image propagation | Requires proven mutation coverage, ordering and complete effect gating. |
-| TICK-03 | 🧪 | Checkpoint-bound replay and protected degraded mode | The bounded fixture restores the verified committed prefix and rejects stale or unsupported client inputs. Continued protected gameplay, general simulation boundaries and production degraded-mode policy remain open. [Consistency model](docs/CONSISTENCY_MODEL.md) |
+| TICK-03 | 🧪 | Checkpoint-bound replay and protected degraded mode | The bounded fixture restores the verified committed prefix and rejects stale menu revisions and identical input replay while effects are held. Continued protected gameplay, general simulation boundaries and production degraded-mode policy remain open. [Consistency model](docs/CONSISTENCY_MODEL.md) |
 
 ## Durable transaction journals
 
