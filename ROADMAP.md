@@ -201,7 +201,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| CACHE-01 | 🟡 | Explainable chunk scoring | Standalone tier, numeric weight, reason and aged-budget tests passed. Required work bypasses background scores. Persistent observations and runtime integration remain open. [Chunk priority](docs/CHUNK_PRIORITY.md) |
+| CACHE-01 | 🟡 | Explainable chunk scoring | Background scoring and a compact persistent observation index passed standalone tests. Required work bypasses background scores. Runtime collection and scheduling remain open. The independent Linux child-process custody probe passed. [Chunk metadata](docs/CHUNK_METADATA.md) |
 | CACHE-02 | 🧪 | Bounded candidate prefetch | Deterministic motion and destination planning passed budget, cancellation and synthetic accuracy tests. Cache execution and authoritative integration remain open. [Prefetch experiment](docs/CHUNK_PREFETCH.md) |
 
 ## World pruning and storage management

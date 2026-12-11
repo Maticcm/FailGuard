@@ -16,6 +16,9 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added bounded persistent observations for CACHE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified cross-region queries, negative coordinates, corruption recovery and two child JVM kills around derived-region publication. Runtime collection and checkpoint binding remain open. [Chunk metadata](CHUNK_METADATA.md)
+- AGENT-02 verified that ChunkMetadataIndex holds Linux OS custody against an independent child process after a rejected same-JVM duplicate open. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
+
 - AGENT-02 added explainable chunk scoring and bounded batch selection for CACHE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified dwell thresholds, reasons, required-order refusal, surplus capacity for aged jobs, duplicate handling and deterministic shuffled inputs. [Chunk priority evidence](CHUNK_PRIORITY.md)
 - AGENT-02 measured a deterministic prefetch experiment for CACHE-02. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified budget and cancellation controls. Synthetic one-step samples hit 97 of 97 straight visits and 85 of 97 mostly straight visits. The two-direction confidence rule skipped all 97 zigzag predictions. [Prefetch evidence](CHUNK_PREFETCH.md)
 
