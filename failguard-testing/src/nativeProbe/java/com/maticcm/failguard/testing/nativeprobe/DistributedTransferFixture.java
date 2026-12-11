@@ -119,8 +119,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             || ambiguousDatabaseCrash || rollbackDatabaseCrash;
     private final boolean prefixRestartFixture = "proxy-prefix-restart".equals(boundary);
     private final boolean preownershipRestart = "proxy-preownership-restart".equals(boundary);
+    private final boolean preclosureRestart = "proxy-preclosure-restart".equals(boundary);
     private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary)
-            || prefixRestartFixture || preownershipRestart;
+            || prefixRestartFixture || preownershipRestart || preclosureRestart;
     private final boolean repeatedRestart = "proxy-repeat-restart".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
@@ -519,7 +520,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     switch (boundary) {
                         case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
                              "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
-                             "proxy-active-restart", "proxy-prefix-restart", "proxy-preownership-restart" ->
+                             "proxy-active-restart", "proxy-prefix-restart", "proxy-preownership-restart",
+                             "proxy-preclosure-restart" ->
                                 requestDrain(database, owners, fence, mutation, channel);
                         case "hold-count-budget", "hold-byte-budget" ->
                                 channel.eventLoop().execute(() -> queuePressureControl(channel));
@@ -707,9 +709,15 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             while (true) {
                 if (activeRestartFixture) {
                     if (journal.pending().isPresent()) {
-                        var boot = currentSuccessor(Objects.requireNonNull(boots), Objects.requireNonNull(proxyIdentity));
+                        var boot = preclosureRestart
+                                ? Objects.requireNonNull(boots).current(stream).filter(proof -> proof.generation() == 3)
+                                        .orElse(null)
+                                : currentSuccessor(Objects.requireNonNull(boots), Objects.requireNonNull(proxyIdentity));
                         if (boot != null) {
-                            var successor = new RouteSuccessorStore(database, proxyIdentity, boot.session(), proxyKey);
+                            var successor = preclosureRestart
+                                    ? RouteSuccessorStore.afterInterruptedSuccession(database, proxyIdentity,
+                                            boot.session(), proxyKey)
+                                    : new RouteSuccessorStore(database, proxyIdentity, boot.session(), proxyKey);
                             if (successor.isClosed(stream, 1)) {
                                 successorClosure = successor;
                                 servingProxy = boot.session();

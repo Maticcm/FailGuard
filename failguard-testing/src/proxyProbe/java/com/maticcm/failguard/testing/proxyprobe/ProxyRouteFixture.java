@@ -63,8 +63,9 @@ public final class ProxyRouteFixture {
             || "shared-database-outage".equals(boundary) || "proxy-ambiguous-database".equals(boundary)
             || "proxy-rollback-database".equals(boundary);
     private final boolean preownershipRestart = "proxy-preownership-restart".equals(boundary);
+    private final boolean preclosureRestart = "proxy-preclosure-restart".equals(boundary);
     private final boolean activeRestart = "proxy-active-restart".equals(boundary)
-            || "proxy-prefix-restart".equals(boundary) || preownershipRestart;
+            || "proxy-prefix-restart".equals(boundary) || preownershipRestart || preclosureRestart;
     private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary)
             || "proxy-repeat-restart".equals(boundary);
     private OwnershipStore ownership;
@@ -140,6 +141,13 @@ public final class ProxyRouteFixture {
                     restartClosure = new RouteSuccessorStore(database, boot.predecessor(), boot.session(), proxyKey);
                     restartOwner = recordedOwner.orElseThrow();
                     logger.info("M6_PROXY_BOOT_SUCCESSOR");
+                } else if (preclosureRestart && boot != null && boot.generation() == 3
+                        && recordedOwner.filter(owner -> owner.epoch() == 1).isPresent()) {
+                    var original = UUID.fromString(System.getProperty("failguard.fixture.originalProxySession"));
+                    restartClosure = RouteSuccessorStore.afterInterruptedSuccession(database, original, boot.session(),
+                            proxyKey);
+                    restartOwner = recordedOwner.orElseThrow();
+                    logger.info("M6_PROXY_BOOT_AWAITS_ORIGINAL_CLOSURE");
                 } else if (preownershipRestart && boot != null && boot.generation() == 3
                         && recordedOwner.filter(owner -> owner.epoch() == 1).isPresent()) {
                     revoked = true;

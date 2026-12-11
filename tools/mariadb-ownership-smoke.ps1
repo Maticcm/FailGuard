@@ -19,6 +19,7 @@ param(
     [switch]$ProxyActiveRestart,
     [switch]$ProxyPrefixRestart,
     [switch]$ProxyPreownershipRestart,
+    [switch]$ProxyPreclosureRestart,
     [switch]$ProxyRestartTampered,
     [string[]]$Boundary,
     [string[]]$Direction,
@@ -101,6 +102,7 @@ try {
         if ($ProxyActiveRestart) { $options += '--proxy-active-restart' }
         if ($ProxyPrefixRestart) { $options += '--proxy-prefix-restart' }
         if ($ProxyPreownershipRestart) { $options += '--proxy-preownership-restart' }
+        if ($ProxyPreclosureRestart) { $options += '--proxy-preclosure-restart' }
         if ($ProxyRestartTampered) { $options += '--proxy-restart-tampered' }
         foreach ($transfer in $Direction) { $options += @('--direction', $transfer) }
         foreach ($stage in $Boundary) { $options += @('--boundary', $stage) }

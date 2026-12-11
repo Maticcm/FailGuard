@@ -144,6 +144,8 @@ The serving proxy dies while it has a connected player and Paper holds the verif
 
 The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyPreownershipRestart` verified both directions. The original Paper process stayed alive and rejected the stale drain. An independent client verified the committed read-only inventory and progression after the two abrupt proxy deaths.
 
+The companion `-ProxyPreclosureRestart` case kills the first replacement before it can publish closure. The third boot holds the same local custody, refuses an independent login and publishes closure for the original serving boot using the verified chain of three signed boot records. The standby rechecks that evidence during acquisition and binds its readiness proof to the third boot. Recovery in this case still requires the original serving boot's signed permit for the exact committed head.
+
 ### Standby journal disk exhaustion
 
 The connected Linux case first commits a supported checkpoint. A later client operation enters the same protected transfer path. The standby fills a private 2 MiB tmpfs after recording the baseline decision. The trial frame spans additional filesystem pages and the standby observes a partial write and ENOSPC. The primary observes the closed TLS reply without a receipt. The runner checks that the original client stays connected with effects held and that a separate client cannot join the standby.

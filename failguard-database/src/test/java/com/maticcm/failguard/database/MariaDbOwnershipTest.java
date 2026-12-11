@@ -326,6 +326,8 @@ class MariaDbOwnershipTest {
         assertFalse(closes.isClosedOnFollowingBoot(stream, 1, third));
 
         boots.claim(stream, third, Optional.of(second), proxy.getPrivate());
+        var interrupted = RouteSuccessorStore.afterInterruptedSuccession(source, first, third, proxy.getPublic());
+        assertThrows(IllegalStateException.class, () -> interrupted.publish(owner, proxy.getPrivate()));
         try (var connection = source.getConnection(); var tamper = connection.prepareStatement("""
                 UPDATE failguard_proxy_boot_v1 SET signature = ? WHERE stream_id = ? AND boot_generation = 2
                 """)) {
@@ -355,6 +357,49 @@ class MariaDbOwnershipTest {
         assertEquals(2, replacement.epoch());
         assertEquals(head.operation(), new CommitStore(source, standby.getPublic()).committedHead(stream)
                 .orElseThrow().operation());
+    }
+
+    @Test
+    void thirdBootCanCloseTheOriginalRouteWhenTheSecondBootDiedBeforePublishing(@TempDir java.nio.file.Path directory)
+            throws Exception {
+        var keys = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var proxy = keys.generateKeyPair();
+        var standby = keys.generateKeyPair();
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        var third = UUID.randomUUID();
+        var boots = new ProxyBootStore(source, proxy.getPublic());
+        var owner = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var checkpoint = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
+        var commits = new CommitStore(source, standby.getPublic());
+        boots.claim(stream, first, Optional.empty(), proxy.getPrivate());
+        try (var journal = TickJournal.open(directory.resolve("interrupted-boot.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            commits.commit(owner, checkpoint, new StandbyPrepare(journal, standby.getPrivate()).prepare(checkpoint));
+        }
+        assertTrue(new RouteReleaseStore(source, first, proxy.getPublic()).grantCurrentHead(owner, proxy.getPrivate()));
+        var skipped = RouteSuccessorStore.afterInterruptedSuccession(source, first, third, proxy.getPublic());
+        boots.claim(stream, second, Optional.of(first), proxy.getPrivate());
+        assertThrows(IllegalStateException.class, () -> skipped.publish(owner, proxy.getPrivate()));
+        boots.claim(stream, third, Optional.of(second), proxy.getPrivate());
+        var unrelated = RouteSuccessorStore.afterInterruptedSuccession(source, second, third, proxy.getPublic());
+        assertThrows(IllegalStateException.class, () -> unrelated.publish(owner, proxy.getPrivate()));
+        var direct = new RouteSuccessorStore(source, first, third, proxy.getPublic());
+        assertThrows(IllegalStateException.class, () -> direct.publish(owner, proxy.getPrivate()));
+        assertFalse(skipped.isClosed(stream, 1));
+        var uncertain = RouteSuccessorStore.afterInterruptedSuccession(withLostCommitResponse(source),
+                first, third, proxy.getPublic());
+        assertThrows(SQLException.class, () -> uncertain.publish(owner, proxy.getPrivate()));
+        assertTrue(skipped.hasPublished(owner));
+        skipped.publish(owner, proxy.getPrivate());
+        assertTrue(skipped.isClosed(stream, 1));
+        assertFalse(direct.hasPublished(owner));
+        assertFalse(direct.isClosed(stream, 1));
+        assertTrue(skipped.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+        expire();
+        assertTrue(direct.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+        assertEquals(2, skipped.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).orElseThrow().epoch());
+        assertEquals(checkpoint.operation(), commits.committedHead(stream).orElseThrow().operation());
     }
 
     @Test
