@@ -9,6 +9,7 @@ import java.security.PublicKey;
 import java.sql.SQLException;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntSupplier;
 import java.util.logging.Logger;
 import javax.sql.DataSource;
 import org.bukkit.Bukkit;
@@ -46,7 +47,7 @@ public final class PaperReleaseService {
     }
 
     /** A probe can add a wire-order witness immediately before the drain. */
-    public Future<Integer> release(Fence owner, TickMutation mutation, EncodedOutputHold.Batch batch, boolean prefix,
+    public Future<Integer> release(Fence owner, TickMutation mutation, EncodedOutputHold.Batch batch, IntSupplier prefixLength,
                                    Runnable beforeDrain) throws SQLException, InterruptedException {
         var hold = batch.hold;
         var channel = hold.channel();
@@ -67,6 +68,7 @@ public final class PaperReleaseService {
                     throw new IllegalStateException("Protected output hold is unavailable");
                 }
                 var flushed = channel.newPromise();
+                int prefix = prefixLength.getAsInt();
                 beforeDrain.run();
                 int count = hold.drain(batch, prefix, flushed);
                 flushed.addListener(outcome -> {

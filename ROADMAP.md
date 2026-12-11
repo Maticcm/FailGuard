@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The pinned proxy closes the frontend after backend loss, stalls and database isolation. The hosted whole-JVM stall test induced a standby closure query timeout while the primary held the ownership row. Admission stayed closed until the retry read durable signed closure and standby readiness was verified. Production timeout qualification and playable readiness remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) · [Hosted recovery job](https://github.com/Maticcm/FailGuard/actions/runs/48842917173/job/150187634292) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The shipped Velocity service closes the withdrawn frontend before signing and retries publication of the exact old owner's closure. Connected regressions exercise stalls, link cuts and database isolation. Production detection, timeout and playable-readiness qualification remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) · [Hosted recovery job](https://github.com/Maticcm/FailGuard/actions/runs/48842917173/job/150187634292) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

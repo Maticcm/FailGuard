@@ -63,7 +63,8 @@ def main():
         print(f"Fixture supervisor PID {process.pid}. Result: {result}")
         return
     with record_result(args.result):
-        code = subprocess.run(command, check=False).returncode
+        code = subprocess.run(command, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr,
+                              check=False).returncode
         raise SystemExit(code if code >= 0 else 128 - code)
 
 

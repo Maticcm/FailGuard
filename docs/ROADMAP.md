@@ -45,7 +45,7 @@ Connected qualification records run and case exit states. The detached superviso
 
 Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.
 
-The [simulation health store](DATABASE_OWNERSHIP.md#separate-simulation-liveness) supplies independent heartbeat ages to the experimental Velocity watchdog. The connected fixture exercises tick-thread and whole-process stalls before release, including a timed-out standby closure read while the primary is suspended. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
+The simulation health store supplies independent heartbeat ages to the experimental watchdog. The shipped Velocity closure service confirms that the old frontend is closed before signing and retries transient publication failures. The connected fixture exercises tick-thread and whole-process stalls, including a timed-out standby closure read while the primary is suspended. [Health evidence](DATABASE_OWNERSHIP.md#separate-simulation-liveness) · [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 
 The [backend partition fixture](DISTRIBUTED_PAPER_FIXTURE.md) holds one authorized release through each one-way cut and rejects frontend traffic on its reserved backend health channel.
 

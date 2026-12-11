@@ -95,16 +95,16 @@ public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
     }
 
     /** Caller must verify the permit for this exact held batch before calling on the event loop. */
-    int drain(Batch batch, boolean prefix, ChannelPromise completion) {
+    int drain(Batch batch, int prefixLength, ChannelPromise completion) {
         if (!isUsable() || !armed || held.isEmpty() || !isCurrentBatch(batch)) {
             throw new IllegalStateException("No active output hold to drain");
         }
         var context = channel.pipeline().context(this);
-        if (prefix && held.size() < 2) {
-            throw new IllegalStateException("Partial drain needs at least two held packets");
+        if (prefixLength < 0 || prefixLength >= held.size()) {
+            throw new IllegalStateException("Partial drain must leave packets held");
         }
         currentBatch = null;
-        int count = prefix ? 1 : held.size();
+        int count = prefixLength == 0 ? held.size() : prefixLength;
         var writes = completion == null ? null : new PromiseCombiner(context.executor());
         for (int index = 0; index < count; index++) {
             Held packet = held.removeFirst();
@@ -116,7 +116,7 @@ public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
             }
             context.write(Unpooled.wrappedBuffer(packet.bytes()), promise);
         }
-        if (!prefix) {
+        if (prefixLength == 0) {
             if (!held.isEmpty()) {
                 throw new IllegalStateException("The held queue changed during drain");
             }

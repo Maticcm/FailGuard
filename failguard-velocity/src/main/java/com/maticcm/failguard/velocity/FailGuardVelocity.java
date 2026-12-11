@@ -40,11 +40,21 @@ public final class FailGuardVelocity {
 
     public VelocityReleaseService protectedReleaseService(DataSource database, UUID proxySession,
                                                            PublicKey proxyKey, PrivateKey signingKey) {
+        requirePinnedVelocity();
+        return new VelocityReleaseService(database, proxySession, proxyKey, signingKey);
+    }
+
+    public VelocityRouteClosure protectedRouteClosure(DataSource database, UUID proxySession,
+                                                       PublicKey proxyKey, PrivateKey signingKey) {
+        requirePinnedVelocity();
+        return new VelocityRouteClosure(database, proxySession, proxyKey, signingKey);
+    }
+
+    private void requirePinnedVelocity() {
         var runtime = proxy.getVersion();
         if (!"Velocity".equals(runtime.getName()) || !"4.3.1".equals(runtime.getVersion())) {
-            throw new IllegalStateException("Protected release requires Velocity 4.3.1");
+            throw new IllegalStateException("Protected routing requires Velocity 4.3.1");
         }
-        return new VelocityReleaseService(database, proxySession, proxyKey, signingKey);
     }
 
     LocalStatus localStatus() {

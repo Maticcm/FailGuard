@@ -49,7 +49,8 @@ class FixtureResultTest(unittest.TestCase):
             path = Path(directory) / "result.json"
             subprocess.run(
                 [sys.executable, str(Path(__file__).with_name("fixture_result.py")), "--detach", "--result",
-                 str(path), "--", sys.executable, "-c", "import time; time.sleep(0.25); raise SystemExit(19)"],
+                 str(path), "--", sys.executable, "-c",
+                 "import time; time.sleep(0.25); print('durable child log'); raise SystemExit(19)"],
                 stdout=subprocess.DEVNULL, check=True)
             deadline = time.monotonic() + 10
             while time.monotonic() < deadline:
@@ -57,6 +58,7 @@ class FixtureResultTest(unittest.TestCase):
                     state = json.loads(path.read_text(encoding="utf-8"))
                     if state["state"] == "finished":
                         self.assertEqual(state["exitCode"], 19)
+                        self.assertIn("durable child log", path.with_name(path.name + ".log").read_text(encoding="utf-8"))
                         return
                 time.sleep(0.05)
             self.fail("Detached supervisor did not record the child outcome")

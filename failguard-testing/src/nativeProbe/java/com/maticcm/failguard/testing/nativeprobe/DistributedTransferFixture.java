@@ -71,6 +71,7 @@ import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.DiscardedPayload;
 import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
+import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.level.block.Block;
@@ -283,6 +284,10 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 outputControls = new FixtureOutputControls(channel, gate);
                 channel.pipeline().addBefore(EncodedOutputHold.ENCODER, "failguard-output-hold", gate);
                 channel.pipeline().addBefore(EncodedOutputHold.ENCODER, "failguard-fixture-controls", outputControls);
+                if ("proxy-prefix".equals(boundary) || prefixRestartFixture) {
+                    channel.pipeline().addAfter(EncodedOutputHold.ENCODER, "failguard-fixture-prefix",
+                            outputControls.tracePrefix());
+                }
             }
             var packetHandler = Objects.requireNonNull(channel.pipeline().context(player.connection.connection));
             if (!standby && linkPartitionFixture) {
@@ -441,6 +446,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
         clicked = true;
         var player = ((CraftPlayer) event.getWhoClicked()).getHandle();
+        if ("proxy-prefix".equals(boundary) || prefixRestartFixture) {
+            player.connection.send(new ClientboundSetExperiencePacket(0, 0, 0));
+        }
         long sequence = rollbackFixture ? 2 : serialSequence;
         pendingCapture = new PendingCapture(player, player.connection.connection.channel, System.nanoTime(),
                 sequence, transferDeposits());
@@ -743,7 +751,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         boolean prefix = "proxy-prefix".equals(boundary) || prefixRestartFixture;
         var hold = Objects.requireNonNull(channel.pipeline().get(EncodedOutputHold.class));
         var controls = Objects.requireNonNull(channel.pipeline().get(FixtureOutputControls.class));
-        release.release(fence, mutation, Objects.requireNonNull(batch), prefix,
+        release.release(fence, mutation, Objects.requireNonNull(batch), prefix ? controls::firstEffectPrefix : () -> 0,
                 () -> controls.writeReleaseWitness(mutation.tick()))
                 .addListener(result -> {
             if (!result.isSuccess()) {
@@ -779,7 +787,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         if (!release.allows(first.owner(), first.mutation(), channel)) {
             throw new IllegalStateException("First serial permit must still be valid before the next commit");
         }
-        var retry = release.release(first.owner(), first.mutation(), first.batch(), false, () -> {
+        var retry = release.release(first.owner(), first.mutation(), first.batch(), () -> 0, () -> {
             throw new IllegalStateException("A consumed batch reached the encoder again");
         });
         if (!(retry.cause() instanceof IllegalStateException stale) || !"Release batch is stale".equals(stale.getMessage())) {
