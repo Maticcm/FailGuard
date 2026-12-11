@@ -39,4 +39,4 @@ unshare --user --map-root-user --mount --propagation private bash -c '
 ' _ "$journal_tmpfs"
 ```
 
-Ubuntu on WSL with Temurin 25.0.1 passed all eight journal tests. This exercises the standby prepare worker and local journal. The connected cluster, disk device failures and power loss require additional evidence.
+Ubuntu on WSL with Temurin 25.0.1 passed all eight journal tests. A separate connected Paper case also exercises real exhaustion during standby prepare. Disk device failures and power loss require additional evidence. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md#standby-journal-disk-exhaustion)

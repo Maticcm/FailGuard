@@ -102,7 +102,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | WAL-01 | [x] | Local forced journal with bounded worker | Process-kill, torn-tail, corruption, ordering, backpressure and replay tests. An independent process verified that same-JVM duplicate opens preserve writer custody on Linux and Windows. [Journal](docs/JOURNAL.md) |
 | WAL-02 | [ ] | Retention, segmentation and compaction | Pin referenced frames and snapshots before compaction. Implement atomic lineage replacement and safe cleanup. |
-| WAL-03 | 🧪 | Storage durability qualification | A real Linux filesystem exhaustion test prevents a standby receipt after a partial journal write, preserves the committed prefix and verifies retry after reopen. Connected fault, I/O error and power-loss qualification remain open. [Journal](docs/JOURNAL.md) |
+| WAL-03 | 🧪 | Storage durability qualification | A real Linux tmpfs exhaustion test verifies standby receipt refusal, preserved committed bytes and retry after reopen. The connected Paper fixture withholds effects and restores the earlier SQL-selected checkpoint after a partial standby journal write. Other I/O errors, disk device faults and power-loss qualification remain open. [Journal](docs/JOURNAL.md) · [Connected fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md#standby-journal-disk-exhaustion) |
 
 ## Distributed commit protocol
 

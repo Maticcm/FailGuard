@@ -751,7 +751,7 @@ def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False):
 
 
 def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None,
-                     tampered_restart=False, database_control_root=None):
+                     tampered_restart=False, database_control_root=None, journal_directory=None):
     label = f"{boundary}-tampered" if tampered_restart else boundary
     if database_control_root is not None and boundary == "shared-database-outage":
         label = f"{boundary}-process-crash"
@@ -776,6 +776,7 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
         "receipt-return-partition": "M6_STANDBY_DURABLE",
         "after-prepare": "M6_RECEIPT_VERIFIED",
         "baseline-rollback": "M6_RECEIPT_VERIFIED",
+        "standby-disk-full": "M6_STANDBY_DISK_FULL",
         "stale-owner": "M6_RECEIPT_VERIFIED",
         "ambiguous-commit": "M6_SQL_REPLY_HELD",
         "after-commit": "M6_COMMITTED",
@@ -804,13 +805,17 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
     link_cut = case / "proxy-backend-cut" if boundary == "proxy-link-partition" else None
     shared_cut = case / "shared-database-cut" if boundary == "shared-database-outage" else None
     authority_cut = case / "proxy-database-cut" if boundary == "proxy-database-outage" else shared_cut
-    quiet_terrain = response_cut is not None or link_cut is not None or authority_cut is not None
+    quiet_terrain = (response_cut is not None or link_cut is not None
+                     or authority_cut is not None or journal_directory is not None)
+    standby_properties = properties + (f"-Dfailguard.fixture.transportPort={transport_port}",)
+    if journal_directory is not None:
+        standby_properties += (f"-Dfailguard.fixture.journal={Path(journal_directory) / 'standby.wal'}",)
     with ExitStack() as database_routes, delayed_transport(
             transport_port, delay_ms, response_cut) as primary_transport, launch_paper(
             case, java, paper, runtime, direction, "distributed-standby",
             forwarding_secret=forwarding_secret, quiet_terrain=quiet_terrain,
             database_url=fixture_database_path(database_routes, shared_cut if database_control is None else None),
-            properties=properties + (f"-Dfailguard.fixture.transportPort={transport_port}",)) as (
+            properties=standby_properties) as (
             standby, standby_log, standby_port):
         wait_for_start(standby, standby_log, "M6_STANDBY_READY")
         with launch_paper(case, java, paper, runtime, direction, "distributed-primary",
@@ -837,7 +842,8 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                     wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=offered", output_limit=output_limit)
                     wait_for_start(primary, primary_log, "M6_CLIENT_CLICK_REJECTED scope=consumed held=true",
                                    output_limit=output_limit)
-                    if boundary in ("before-durability", "interrupted-prepare", "before-receipt", "receipt-return-partition"):
+                    if boundary in ("before-durability", "interrupted-prepare", "before-receipt",
+                                    "receipt-return-partition", "standby-disk-full"):
                         wait_for_start(standby, standby_log, marker)
                     else:
                         wait_for_start(primary, primary_log, marker, output_limit=output_limit)
@@ -845,6 +851,12 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                         verify_output_limit(primary, primary_log, output_limit)
                         if primary_client.wait(timeout=10) != 0 or primary.poll() is not None:
                             raise RuntimeError(f"Expected client closure with the Paper JVM still alive. See {client_log}")
+                    if journal_directory is not None:
+                        wait_for_start(primary, primary_log, "M6_PRIMARY_NO_STORAGE_RECEIPT")
+                        run(client_command(client, standby_port, direction, "denied"),
+                            case, 10, case / "standby-unready-client.log")
+                        if primary_client.poll() is not None:
+                            raise RuntimeError(f"Client disconnected before the disk-failure control killed Paper. See {client_log}")
                     if response_cut is not None:
                         response_cut.touch(exist_ok=False)
                         wait_for_start(standby, standby_log, "M6_STANDBY_RECEIPT_SENT")
@@ -867,14 +879,15 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                         primary_client.kill()
                         primary_client.wait(timeout=10)
         (case / "primary-killed").touch(exist_ok=False)
-        if not output_limit and boundary not in ("after-commit", "ambiguous-commit", "baseline-rollback"):
+        baseline_rollback = boundary in ("baseline-rollback", "standby-disk-full")
+        if not output_limit and not baseline_rollback and boundary not in ("after-commit", "ambiguous-commit"):
             wait_for_start(standby, standby_log, "M6_UNCOMMITTED_REJECTED")
             run(client_command(client, standby_port, direction, "denied"),
                 case, 35, case / "standby-client.log")
         else:
             wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
-            verify_recovered_source_tick(primary_log, standby_log, baseline=boundary == "baseline-rollback")
-            mode = "recover-baseline" if boundary == "baseline-rollback" else "recover"
+            verify_recovered_source_tick(primary_log, standby_log, baseline=baseline_rollback)
+            mode = "recover-baseline" if baseline_rollback else "recover"
             run(client_command(client, standby_port, direction, mode, item),
                 case, 35, case / "standby-client.log")
             wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
@@ -918,10 +931,20 @@ def main():
     boundaries = ("receipt-return-partition", "after-commit", "ambiguous-commit", "after-prepare",
                   "before-receipt", "before-prepare", "stale-owner", "baseline-rollback",
                   "before-durability", "interrupted-prepare", "hold-count-budget", "hold-byte-budget")
-    parser.add_argument("--boundary", action="append", choices=boundaries)
+    parser.add_argument("--boundary", action="append", choices=boundaries + ("standby-disk-full",))
+    parser.add_argument("--journal-tmpfs", type=Path,
+                        help="include standby-disk-full using a private 2 MiB Linux tmpfs")
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")
     args = parser.parse_args()
+    direct_boundaries = args.boundary or (boundaries + ("standby-disk-full",) if args.journal_tmpfs else boundaries)
+    disk_full = "standby-disk-full" in direct_boundaries
+    if disk_full != (args.journal_tmpfs is not None) or (disk_full and (not args.distributed or args.proxy_fence)):
+        parser.error("standby-disk-full requires --distributed and --journal-tmpfs")
+    if disk_full:
+        args.journal_tmpfs = args.journal_tmpfs.resolve()
+        if not args.journal_tmpfs.is_dir() or any(args.journal_tmpfs.iterdir()):
+            parser.error("--journal-tmpfs must be an empty fixture mount")
     if args.database_crash_control is not None:
         args.database_crash_control = args.database_crash_control.resolve()
         if not (args.shared_database_outage or args.ambiguous_database_crash or args.rollback_database_crash) or (
@@ -1026,8 +1049,14 @@ def main():
                                  args.transport_delay_ms, velocity=velocity, tampered_restart=True)
             continue
         if args.distributed:
-            for boundary in args.boundary or boundaries:
-                distributed_case(root, java, paper, runtime, client, direction, boundary, args.transport_delay_ms)
+            for boundary in direct_boundaries:
+                with ExitStack() as case_resources:
+                    journal_directory = None
+                    if boundary == "standby-disk-full":
+                        journal_directory = case_resources.enter_context(
+                            tempfile.TemporaryDirectory(prefix="journal-", dir=args.journal_tmpfs))
+                    distributed_case(root, java, paper, runtime, client, direction, boundary, args.transport_delay_ms,
+                                     journal_directory=journal_directory)
             continue
         exercise(root, java, paper, runtime, client, direction)
         if args.progression:

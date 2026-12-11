@@ -143,3 +143,24 @@ With all three database paths cut, withdrawal and deposit verified read-only rec
 The serving proxy dies while it has a connected player and Paper holds the verified committed release. The first replacement refuses an independent login and durably publishes successor closure. The standby observes closure, then the supervisor kills the first replacement before allowing epoch acquisition. The final boot also refuses a login. Under the ownership lock, the standby verifies the latest boot's signed immediate link to the boot that persisted closure, the historical boot signature, the unchanged committed head and the recorded owner. It then verifies and restores the checkpoint under replacement ownership. Only fresh readiness for the final boot permits admission. The current path covers one direct successor after durable closure within verified same-host custody.
 
 The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyPreownershipRestart` verified both directions. The original Paper process stayed alive and rejected the stale drain. An independent client verified the committed read-only inventory and progression after the two abrupt proxy deaths.
+
+### Standby journal disk exhaustion
+
+The connected Linux case first commits a supported checkpoint. A later client operation enters the same protected transfer path. The standby fills a private 2 MiB tmpfs after recording the baseline decision. The trial frame spans additional filesystem pages and the standby observes a partial write and ENOSPC. The primary observes the closed TLS reply without a receipt. The runner checks that the original client stays connected with effects held and that a separate client cannot join the standby.
+
+The runner abruptly terminates the primary. With the fixture filesystem still full, the standby reopens the journal, removes the incomplete tail and reconciles the surviving prefix against MariaDB. The independent reconnect verifies the earlier checkpoint and confirms that another quick-move remains blocked. Only the fixture journal resides on the mount. This case covers a standby prepare write failure with an earlier committed checkpoint. Broader device and storage faults remain open.
+
+With the normal disposable MariaDB fixture environment and pinned Java and Node.js available, run this from a Linux checkout. Omitting `--boundary` while supplying `--journal-tmpfs` adds the disk-full case to the existing direct Paper batch.
+
+```bash
+journal_tmpfs=$(mktemp -d)
+trap 'rmdir "$journal_tmpfs"' EXIT
+export GRADLE_USER_HOME="${GRADLE_USER_HOME:-$HOME/.gradle}"
+unshare --user --map-root-user --mount --propagation private bash -c '
+  set -eu
+  mount -t tmpfs -o size=2m,nosuid,nodev,noexec tmpfs "$1"
+  trap '\''umount "$1"'\'' EXIT
+  python3 tools/paper-integration.py --accept-minecraft-eula --distributed \
+    --boundary standby-disk-full --journal-tmpfs "$1"
+' _ "$journal_tmpfs"
+```

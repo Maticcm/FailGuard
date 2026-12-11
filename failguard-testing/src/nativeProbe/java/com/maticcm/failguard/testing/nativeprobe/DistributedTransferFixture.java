@@ -21,6 +21,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.EOFException;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -28,10 +29,15 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.PublicKey;
+import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
+import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -96,9 +102,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final Path playerData;
     private final Path playerAdvancements;
     private final String boundary = System.getProperty("failguard.fixture.boundary");
+    private final boolean standbyDiskFull = "standby-disk-full".equals(boundary);
+    private final Path journalPath = Path.of(System.getProperty("failguard.fixture.journal",
+            directory.resolve("standby.wal").toString()));
     private final boolean rollbackDatabaseCrash = "proxy-rollback-database".equals(boundary);
     private final boolean rollbackFixture = "baseline-rollback".equals(boundary)
-            || "proxy-rollback".equals(boundary) || rollbackDatabaseCrash;
+            || "proxy-rollback".equals(boundary) || rollbackDatabaseCrash || standbyDiskFull;
     private final boolean ambiguousDatabaseCrash = "proxy-ambiguous-database".equals(boundary);
     private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary)
             || "proxy-ambiguous".equals(boundary) || ambiguousDatabaseCrash;
@@ -418,6 +427,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             var proofKey = Objects.requireNonNull(standbyProofKey);
             long credentialsResolved = System.nanoTime();
             var payload = new ByteArrayOutputStream();
+            if (standbyDiskFull && !baseline) {
+                // Force the trial frame to need a new filesystem page even after NBT compression.
+                byte[] padding = new byte[16 * 1024];
+                new Random(0).nextBytes(padding);
+                snapshot.putByteArray("fixtureDiskPressurePadding", padding);
+            }
             NbtIo.writeCompressed(snapshot, payload);
             long parent = rollbackFixture && !baseline ? 1 : 0;
             var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), parent + 1, parent,
@@ -435,6 +450,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 DurabilityReceipt receipt;
                 try {
                     receipt = PrepareProtocol.send(socket, mutation, proofKey);
+                } catch (EOFException closedWithoutReceipt) {
+                    if (!standbyDiskFull || baseline) {
+                        throw closedWithoutReceipt;
+                    }
+                    plugin.getLogger().info("M6_PRIMARY_NO_STORAGE_RECEIPT");
+                    return;
                 } catch (java.net.SocketTimeoutException timeout) {
                     if (!"receipt-return-partition".equals(boundary)
                             || !Files.exists(directory.resolve("receipt-lane-cut"))) {
@@ -659,7 +680,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     }
 
     private void runStandby() {
-        try (var journal = TickJournal.open(directory.resolve("standby.wal"), stream, TickJournal.DEFAULT_LIMIT);
+        try (var journal = TickJournal.open(journalPath, stream, TickJournal.DEFAULT_LIMIT);
                 var listener = (SSLServerSocket) identity("standby").getServerSocketFactory()
                         .createServerSocket(transportPort, 1, InetAddress.getLoopbackAddress())) {
             journal.adoptEpoch(1);
@@ -739,6 +760,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     PrepareProtocol.serve(socket, mutation -> {
                         if (rollbackFixture && mutation.parent() == 1) {
                             confirmBaseline(journal, commits);
+                            if (standbyDiskFull) {
+                                rejectOnFullJournal(target, mutation);
+                            }
                         }
                         if ("before-durability".equals(boundary)) {
                             requireEmptyJournal(journal);
@@ -763,6 +787,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     if ("receipt-return-partition".equals(boundary)) {
                         plugin.getLogger().info("M6_STANDBY_RECEIPT_SENT");
                     }
+                } catch (JournalFull expected) {
+                    awaitMarker("primary-killed");
+                    break;
                 } catch (ReceiptInterrupted expected) {
                     break;
                 } catch (EOFException incomplete) {
@@ -794,16 +821,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     acquired = standbyOwnership.tryAcquire(stream, session, 1, lifetime);
                 }
                 if (acquired.isPresent()) {
-                    var replay = commits.recover(acquired.get(), journal);
+                    var replay = recoverJournal(commits, acquired.get(), journal);
                     if (replay.isEmpty()) {
                         if ("stale-owner".equals(boundary)) {
                             Files.createFile(directory.resolve("replacement-elected"));
                         }
                         plugin.getLogger().info("M6_UNCOMMITTED_REJECTED");
                         return;
-                    }
-                    if (replay.size() != 1 || commits.recover(acquired.get(), journal).size() != 1) {
-                        throw new IllegalStateException("Unexpected committed prefix");
                     }
                     if (rollbackFixture && (commits.head(stream) != 1 || replay.getFirst().tick() != 1)) {
                         throw new IllegalStateException("Recovery departed from the committed baseline");
@@ -864,6 +888,65 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             throw new IllegalStateException("Replacement ownership did not become available");
         } catch (Exception failure) {
             fail(failure);
+        }
+    }
+
+    private void rejectOnFullJournal(StandbyPrepare target, TickMutation mutation)
+            throws IOException, GeneralSecurityException {
+        int capacity = 2 * 1024 * 1024;
+        var space = Files.getFileStore(journalPath);
+        if (!"tmpfs".equals(space.type()) || space.getTotalSpace() != capacity) {
+            throw new IOException("Storage fault requires a private 2 MiB tmpfs");
+        }
+        Path pressure = journalPath.resolveSibling("test-pressure");
+        long baselineBytes = Files.size(journalPath);
+        try {
+            Files.write(pressure, new byte[capacity], StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            throw new IllegalStateException("Storage pressure did not fill the fixture mount");
+        } catch (IOException full) {
+            if (space.getUsableSpace() != 0 || !Files.isRegularFile(pressure)) {
+                throw full;
+            }
+        }
+        try {
+            target.prepare(mutation);
+        } catch (IOException refused) {
+            long written = Files.size(journalPath) - baselineBytes;
+            if (written <= 0 || space.getUsableSpace() != 0) {
+                throw refused;
+            }
+            plugin.getLogger().info("M6_STANDBY_DISK_FULL partialBytes=" + written);
+            throw new JournalFull(refused);
+        }
+        throw new IllegalStateException("Standby signed a receipt on the exhausted filesystem");
+    }
+
+    private List<TickMutation> recoverJournal(CommitStore commits, OwnershipStore.Fence replacement,
+                                              TickJournal journal) throws IOException, SQLException {
+        if (!standbyDiskFull) {
+            return reconcileJournal(commits, replacement, journal);
+        }
+        journal.close();
+        try (var reopened = TickJournal.open(journalPath, stream, TickJournal.DEFAULT_LIMIT)) {
+            if (reopened.pending().isPresent() || Files.getFileStore(journalPath).getUsableSpace() != 0) {
+                throw new IllegalStateException("Expected a repaired journal on the exhausted filesystem");
+            }
+            return reconcileJournal(commits, replacement, reopened);
+        }
+    }
+
+    private static List<TickMutation> reconcileJournal(CommitStore commits,
+            OwnershipStore.Fence replacement, TickJournal journal) throws IOException, SQLException {
+        var replay = commits.recover(replacement, journal);
+        if (!replay.isEmpty() && (replay.size() != 1 || !replay.equals(commits.recover(replacement, journal)))) {
+            throw new IllegalStateException("Unexpected committed prefix");
+        }
+        return replay;
+    }
+
+    private static final class JournalFull extends IOException {
+        private JournalFull(IOException cause) {
+            super(cause);
         }
     }
 

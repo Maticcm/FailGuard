@@ -28,7 +28,7 @@ M2 evidence: the bounded connected transaction captures native progression and h
 
 The local WAL retains its operating-system writer lock after a rejected same-JVM open through either the original path or a hard link. Linux and Windows tests use an independent process to inspect the lock. [Journal](JOURNAL.md)
 
-The standby journal withholds its signed receipt on a real Linux ENOSPC. Reopen repairs the incomplete frame and preserves the exact earlier committed bytes. The connected-cluster storage and platform power-loss gates remain open. [Journal](JOURNAL.md#real-filesystem-exhaustion)
+The standby journal withholds its signed receipt on Linux ENOSPC. Reopen repairs the incomplete frame and preserves the earlier committed prefix. Connected Paper clients observed no held effects and recovered the SQL-selected baseline after primary death with the standby journal filesystem still full. Other storage faults and platform power loss remain open. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md#standby-journal-disk-exhaustion)
 
 
 M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for signed route closure, staged recovery, client evidence and the open fault envelope.

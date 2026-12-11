@@ -143,7 +143,11 @@ jobs:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
-        run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --direction "${{ matrix.direction }}"
+        run: |
+          journal_tmpfs=$(mktemp -d)
+          trap 'sudo umount "$journal_tmpfs"; rmdir "$journal_tmpfs"' EXIT
+          sudo mount -t tmpfs -o "size=2m,nosuid,nodev,noexec,uid=$(id -u),gid=$(id -g),mode=0700" tmpfs "$journal_tmpfs"
+          python3 tools/paper-integration.py --accept-minecraft-eula --distributed --direction "${{ matrix.direction }}" --journal-tmpfs "$journal_tmpfs"
       - name: Run stock Velocity route and packet drain fixtures
         if: matrix.suite == 'proxy'
         env:
