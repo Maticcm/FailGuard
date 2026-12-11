@@ -107,6 +107,14 @@ public final class ProxyBootStore {
         });
     }
 
+    /** Returns the authenticated historical generation for a bounded recovery decision. */
+    public Optional<Proof> generation(UUID stream, long generation) throws SQLException {
+        return ownership.inTransaction(connection -> {
+            OwnershipStore.lockEpoch(connection, OwnershipStore.id(stream));
+            return Optional.ofNullable(readVerified(connection, stream, generation));
+        });
+    }
+
     Proof readVerified(Connection connection, UUID stream) throws SQLException {
         try (var query = OwnershipStore.statement(connection, FIND)) {
             query.setBytes(1, OwnershipStore.id(stream));

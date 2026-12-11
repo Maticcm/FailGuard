@@ -63,6 +63,12 @@ public final class FailGuardPaper extends JavaPlugin {
         }
     }
 
+    public PaperReplacementService protectedReplacementService(DataSource database, UUID stream, UUID originalProxy,
+                                                               PublicKey proxyKey, PublicKey standbyKey) {
+        requirePinnedPaper();
+        return new PaperReplacementService(database, stream, originalProxy, proxyKey, standbyKey);
+    }
+
     /**
      * Installs the pinned decoded ingress gate. A null output hold selects acknowledgement-only admission.
      * The owner thread must supply a channel already in the play protocol.

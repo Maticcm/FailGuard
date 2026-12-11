@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Hosted commit `bbc4253` passed all nine jobs. Signed boot custody recorded exit 0 for eight Windows and ten Ubuntu WSL connected cases. Both platforms refused reused proxy sessions before recovering through the signed successor. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48887033109) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: Hosted commit `e83df1e` passed all nine jobs. Installed replacement acquisition recorded exit 0 for twelve Windows and twelve Ubuntu WSL connected cases, including recovery after proxy deaths on both sides of durable closure. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48892117187) · [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | The shipped Velocity service closes the withdrawn frontend before signing and retries publication of the exact old owner's closure. Connected regressions exercise stalls, link cuts and database isolation. Production detection, timeout and playable-readiness qualification remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) · [Hosted recovery job](https://github.com/Maticcm/FailGuard/actions/runs/48842917173/job/150187634292) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Velocity closes the old frontend and publishes signed closure. Installed Paper selects the closure from signed boot and route records, acquires the next owner under the SQL lock and reconciles the journal before read-only readiness. Connected regressions exercise stalls, link cuts and proxy succession. Route supervision and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

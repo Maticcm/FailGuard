@@ -44,6 +44,7 @@ class PluginPackagingTest {
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperRecoveryService.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperRecoveryCustody.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperChestRecovery.class"));
+            assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperReplacementService.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/EncodedOutputHold.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/ProtectedTransferInput.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperTransferPackets.class"));

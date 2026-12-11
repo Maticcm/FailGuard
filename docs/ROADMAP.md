@@ -12,7 +12,7 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies two serial protected operations, detached encoded holds, signed release, standby ENOSPC, pinned player and chest recovery, stalls, cuts, MariaDB crashes and same-host proxy deaths | Move route loss detection and replacement orchestration into the plugins. Qualify deployment membership, restore-before-admission, the complete connected fault matrix and protected writes after redundancy is restored |
+| M6 First protected operation | M2–M5 | Connected fixture verifies two serial protected operations, detached encoded holds, signed release, standby ENOSPC, installed replacement acquisition, pinned player and chest recovery, stalls, cuts, MariaDB crashes and same-host proxy deaths | Move remaining route supervision and admission orchestration into the plugins. Qualify deployment membership, the complete connected fault matrix and protected writes after redundancy is restored |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
 | M8 Files/world baseline | M6 for activation | Linux and Windows verified offline deployment synchronization, retained-content reuse, missing-byte-only retries and exact committed recovery pins | Qualify runtime deployment, rollback, world activation and authenticated transfer |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
@@ -43,7 +43,7 @@ Integration-branch CI allows an active fault matrix to finish while a newer comm
 
 Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. [Test runners](TESTING.md)
 
-The shipped Paper recovery service retains and pins the exact, SQL-verified lineage before staging the native player files and applying the chest. A separate fixture deployment manifest identifies the approved plugin. Paper verifies every pinned member before readiness and read-only admission. Autonomous promotion, complete deployment coverage, broader world and entity recovery and safe writable promotion remain open. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
+The shipped Paper replacement service selects signed closure, acquires the next epoch and reconciles the local journal. The recovery service retains and pins its exact SQL-verified lineage before staging the native player files and applying the chest. A separate fixture deployment manifest identifies the approved plugin. Paper verifies every pinned member before readiness and read-only admission. Full runtime promotion, complete deployment coverage, broader world and entity recovery and safe writable promotion remain open. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 
 Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.
 

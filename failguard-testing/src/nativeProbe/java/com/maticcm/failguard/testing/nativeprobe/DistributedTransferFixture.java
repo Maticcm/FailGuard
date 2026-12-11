@@ -5,7 +5,6 @@ import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
-import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.paper.EncodedOutputHold;
@@ -13,6 +12,7 @@ import com.maticcm.failguard.paper.FailGuardPaper;
 import com.maticcm.failguard.paper.PaperCheckpointCapture;
 import com.maticcm.failguard.paper.PaperReleaseService;
 import com.maticcm.failguard.paper.PaperRecoveryService;
+import com.maticcm.failguard.paper.PaperReplacementService;
 import com.maticcm.failguard.paper.ProtectedTransferInput;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
@@ -927,6 +927,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             var closures = proxyIdentity == null ? null : new RouteClosureStore(database, proxyIdentity,
                     proxyKey);
             var boots = proxyKey == null ? null : new ProxyBootStore(database, proxyKey);
+            var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
+            var replacements = proxyIdentity == null ? null : Objects.requireNonNull(installed)
+                    .protectedReplacementService(database, stream, proxyIdentity, proxyKey, proofKey);
+            if (replacements != null && replacements.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                throw new IllegalStateException("Replacement service was not loaded from the Paper plugin");
+            }
             var target = new StandbyPrepare(journal, key);
             plugin.getLogger().info("M6_STANDBY_READY");
             String recoveryTrigger = "stale-owner".equals(boundary) ? "promote-live-primary" : "primary-killed";
@@ -934,62 +940,47 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             boolean expiredLeaseChallenged = false;
             boolean standbyDatabaseUnavailable = false;
             int closureTimeouts = 0;
-            RouteSuccessorStore successorClosure = null;
+            PaperReplacementService.ClosedRoute closedRoute = null;
             UUID servingProxy = proxyIdentity;
             while (true) {
-                if (activeRestartFixture) {
-                    if (journal.pending().isPresent()) {
-                        var boot = preclosureRestart
-                                ? Objects.requireNonNull(boots).current(stream).filter(proof -> proof.generation() == 3)
-                                        .orElse(null)
-                                : currentSuccessor(Objects.requireNonNull(boots), Objects.requireNonNull(proxyIdentity));
-                        if (boot != null) {
-                            var successor = switch (boundary) {
-                                case "proxy-preclosure-restart" -> RouteSuccessorStore.afterInterruptedSuccession(
-                                        database, proxyIdentity, boot.session(), proxyKey);
-                                case "proxy-unreleased-restart" -> RouteSuccessorStore.afterUnreleasedCommit(
-                                        database, proxyIdentity, boot.session(), proxyKey);
-                                default -> new RouteSuccessorStore(database, proxyIdentity, boot.session(), proxyKey);
-                            };
-                            if (successor.isClosed(stream, 1)) {
-                                successorClosure = successor;
-                                servingProxy = boot.session();
-                                plugin.getLogger().info("M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED");
-                                if (preownershipRestart) {
-                                    awaitMarker("verify-following-boot");
-                                    servingProxy = awaitProxySuccessor(boots, boot.session());
-                                    if (!successor.isClosedOnFollowingBoot(stream, 1, servingProxy)) {
-                                        throw new IllegalStateException("Current proxy boot cannot use the recorded closure");
-                                    }
-                                    plugin.getLogger().info("M6_STANDBY_FOLLOWING_BOOT_VERIFIED");
-                                }
-                                break;
+                if (replacements == null && Files.exists(directory.resolve(recoveryTrigger))) {
+                    break;
+                }
+                try {
+                    if (replacements != null && (journal.pending().isPresent() || !journal.replayAfter(0).isEmpty())) {
+                        closedRoute = replacements.observe(1).orElse(null);
+                    }
+                    if (standbyDatabaseUnavailable) {
+                        plugin.getLogger().info("M6_STANDBY_DATABASE_RESTORED");
+                        standbyDatabaseUnavailable = false;
+                    }
+                    if (closedRoute != null) {
+                        servingProxy = closedRoute.servingProxy();
+                        if (activeRestartFixture) {
+                            plugin.getLogger().info("M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED");
+                            if (preownershipRestart) {
+                                awaitMarker("verify-following-boot");
+                                var following = awaitProxySuccessor(Objects.requireNonNull(boots), servingProxy);
+                                closedRoute = Objects.requireNonNull(replacements).observe(1)
+                                        .filter(route -> route.servingProxy().equals(following)).orElseThrow();
+                                servingProxy = following;
+                                plugin.getLogger().info("M6_STANDBY_FOLLOWING_BOOT_VERIFIED");
                             }
                         }
+                        break;
                     }
-                } else {
-                    try {
-                        boolean recover = canBeginRecovery(closures, journal, recoveryTrigger);
-                        if (standbyDatabaseUnavailable) {
-                            plugin.getLogger().info("M6_STANDBY_DATABASE_RESTORED");
-                            standbyDatabaseUnavailable = false;
-                        }
-                        if (recover) {
-                            break;
-                        }
-                    } catch (java.sql.SQLException failure) {
-                        if (processStallFixture && failure instanceof SQLTimeoutException && closureTimeouts < 3) {
-                            closureTimeouts++;
-                            plugin.getLogger().info("M6_STANDBY_CLOSURE_RETRY_TIMEOUT attempt=" + closureTimeouts);
-                        } else if (!sharedOutageFixture || !SqlFailures.connectionUnavailable(failure)) {
-                            throw failure;
-                        } else if (!standbyDatabaseUnavailable) {
-                            standbyDatabaseUnavailable = true;
-                            plugin.getLogger().info("M6_STANDBY_DATABASE_UNAVAILABLE");
-                        }
-                        Thread.sleep(200);
-                        continue;
+                } catch (java.sql.SQLException failure) {
+                    if (processStallFixture && failure instanceof SQLTimeoutException && closureTimeouts < 3) {
+                        closureTimeouts++;
+                        plugin.getLogger().info("M6_STANDBY_CLOSURE_RETRY_TIMEOUT attempt=" + closureTimeouts);
+                    } else if (!sharedOutageFixture || !SqlFailures.connectionUnavailable(failure)) {
+                        throw failure;
+                    } else if (!standbyDatabaseUnavailable) {
+                        standbyDatabaseUnavailable = true;
+                        plugin.getLogger().info("M6_STANDBY_DATABASE_UNAVAILABLE");
                     }
+                    Thread.sleep(200);
+                    continue;
                 }
                 if (databaseOutageFixture && !expiredLeaseChallenged && journal.pending().isPresent()
                         && Files.exists(directory.resolve("proxy-database-cut")) && standbyOwnership.current(stream).isEmpty()) {
@@ -1054,17 +1045,17 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             while (System.nanoTime() < expiry) {
                 var lifetime = Duration.ofSeconds(30);
                 java.util.Optional<OwnershipStore.Fence> acquired;
-                if (successorClosure != null) {
-                    acquired = preownershipRestart
-                            ? successorClosure.tryAcquireOnFollowingBoot(stream, session, 1, lifetime, servingProxy)
-                            : successorClosure.tryAcquireAfterClose(stream, session, 1, lifetime);
-                } else if (closures != null) {
-                    acquired = closures.tryAcquireAfterClose(stream, session, 1, lifetime);
+                if (replacements != null) {
+                    acquired = Objects.requireNonNull(closedRoute).tryAcquire(session, lifetime);
+                    if (acquired.isEmpty()) {
+                        closedRoute = replacements.observe(1).orElse(closedRoute);
+                        servingProxy = closedRoute.servingProxy();
+                    }
                 } else {
                     acquired = standbyOwnership.tryAcquire(stream, session, 1, lifetime);
                 }
                 if (acquired.isPresent()) {
-                    var replay = recoverJournal(commits, acquired.get(), journal);
+                    var replay = recoverJournal(commits, replacements, acquired.get(), journal);
                     if (replay.isEmpty()) {
                         if ("stale-owner".equals(boundary)) {
                             Files.createFile(directory.resolve("replacement-elected"));
@@ -1081,7 +1072,6 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     int sourceTick = recovered.getInt("sourceTick").orElseThrow();
                     plugin.getLogger().info("M6_RECOVERY_PROVENANCE paperTick=" + sourceTick
                             + " sequence=" + checkpoint.tick() + " epoch=" + checkpoint.epoch());
-                    var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
                     var recovery = Objects.requireNonNull(installed).protectedRecoveryService(database, proofKey,
                             proxyKey, key);
                     if (recovery.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
@@ -1198,23 +1188,24 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         throw new IllegalStateException("Standby signed a receipt on the exhausted filesystem");
     }
 
-    private List<TickMutation> recoverJournal(CommitStore commits, OwnershipStore.Fence replacement,
-                                              TickJournal journal) throws IOException, SQLException {
+    private List<TickMutation> recoverJournal(CommitStore commits, PaperReplacementService replacements,
+                                              OwnershipStore.Fence replacement, TickJournal journal)
+            throws IOException, SQLException {
         if (!standbyDiskFull) {
-            return reconcileJournal(commits, replacement, journal);
+            return reconcileJournal(commits, replacements, replacement, journal);
         }
         journal.close();
         try (var reopened = TickJournal.open(journalPath, stream, TickJournal.DEFAULT_LIMIT)) {
             if (reopened.pending().isPresent() || Files.getFileStore(journalPath).getUsableSpace() != 0) {
                 throw new IllegalStateException("Expected a repaired journal on the exhausted filesystem");
             }
-            return reconcileJournal(commits, replacement, reopened);
+            return reconcileJournal(commits, replacements, replacement, reopened);
         }
     }
 
-    private List<TickMutation> reconcileJournal(CommitStore commits,
+    private List<TickMutation> reconcileJournal(CommitStore commits, PaperReplacementService replacements,
             OwnershipStore.Fence replacement, TickJournal journal) throws IOException, SQLException {
-        var replay = commits.recover(replacement, journal);
+        var replay = replacements == null ? commits.recover(replacement, journal) : replacements.reconcile(replacement, journal);
         int expected = serialTransfers ? 2 : 1;
         if ((!replay.isEmpty() || serialTransfers)
                 && (replay.size() != expected || !replay.equals(commits.recover(replacement, journal)))) {
@@ -1266,14 +1257,6 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             Thread.sleep(1000);
         } while (System.nanoTime() < deadline);
         throw new IllegalStateException("Staged recovery was never released for verification");
-    }
-
-    private boolean canBeginRecovery(RouteClosureStore closures, TickJournal journal, String trigger)
-            throws java.sql.SQLException {
-        if (closures == null) {
-            return Files.exists(directory.resolve(trigger));
-        }
-        return journal.pending().isPresent() && closures.isClosed(stream, 1);
     }
 
     private static void requireEmptyJournal(TickJournal journal) {
