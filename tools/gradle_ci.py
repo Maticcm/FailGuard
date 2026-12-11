@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+from fixture_result import record_result
 
 ROOT = Path(__file__).resolve().parents[1]
 PAPER_GATEWAY_ERROR = re.compile(r"https://repo\.papermc\.io/.*Received status code 50[234]")
@@ -36,7 +37,8 @@ def main():
     parser.add_argument("tasks", nargs="+")
     args = parser.parse_args()
     try:
-        build(args.tasks, args.log)
+        with record_result(args.log.with_suffix(".result.json")):
+            build(args.tasks, args.log)
     finally:
         if args.log.exists():
             print(args.log.read_text(encoding="utf-8", errors="replace"))

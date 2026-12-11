@@ -19,6 +19,7 @@ from contextlib import ExitStack, contextmanager
 
 from fixture_database_relay import database_relay
 from fixture_process import suspend_fixture
+from fixture_result import record_result
 from gradle_ci import build
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -825,6 +826,13 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
                         if database_control_root is not None else None)
     case = root / f"distributed-{direction}-{label}"
     case.mkdir()
+    with record_result(case / "result.json"):
+        run_distributed_case(case, java, paper, runtime, client, direction, boundary, delay_ms,
+                             velocity, tampered_restart, database_control, journal_directory)
+
+
+def run_distributed_case(case, java, paper, runtime, client, direction, boundary, delay_ms,
+                         velocity, tampered_restart, database_control, journal_directory):
     fixture_keys(java, case, proxy=velocity is not None)
     transport_port = free_port()
     forwarding_secret = uuid.uuid4().hex if velocity else None
@@ -1063,6 +1071,11 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix="paper-", dir=args.output.resolve()))
     print(f"Fixture logs: {root}", flush=True)
+    with record_result(root / "result.json"):
+        run_fixtures(args, root, direct_boundaries)
+
+
+def run_fixtures(args, root, direct_boundaries):
     paper = args.paper_jar.resolve() if args.paper_jar else root / "paper.jar"
     if args.paper_jar:
         verify(paper, PAPER_DIGEST)

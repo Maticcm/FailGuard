@@ -30,6 +30,7 @@ jobs:
           java-version: '25'
           cache: gradle
       - run: python3 tools/gradle_ci.py --log build/ci-gradle.log build
+      - run: python3 -m unittest discover -s tools -p test_fixture_result.py
 
       - name: Upload build evidence
         if: always()
@@ -39,6 +40,7 @@ jobs:
           retention-days: 7
           path: |
             build/ci-gradle.log
+            build/ci-gradle.result.json
             **/build/test-results/test/*.xml
             failguard-paper/build/libs/*.jar
             failguard-velocity/build/libs/*.jar
@@ -76,7 +78,7 @@ jobs:
       - name: Run real MariaDB integration tests
         env:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
-        run: ./gradlew --no-daemon :failguard-database:mariadbTest --warning-mode fail
+        run: python3 tools/fixture_result.py --result build/mariadb-result.json -- ./gradlew --no-daemon :failguard-database:mariadbTest --warning-mode fail
       - name: Save MariaDB diagnostics
         if: always()
         run: docker logs "${{ job.services.mariadb.id }}" > mariadb-fixture.log 2>&1
@@ -88,6 +90,7 @@ jobs:
           retention-days: 7
           path: |
             mariadb-fixture.log
+            build/mariadb-result.json
             failguard-database/build/test-results/mariadbTest/*.xml
             failguard-database/build/reports/tests/mariadbTest/
 
@@ -179,7 +182,7 @@ jobs:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
-        run: bash tools/container-database-crash.sh
+        run: python3 tools/fixture_result.py --result build/container-database-result.json -- bash tools/container-database-crash.sh
       - name: Verify stock Velocity restart during staged recovery
         if: matrix.suite == 'proxy-restart'
         env:
@@ -210,10 +213,13 @@ jobs:
           retention-days: 7
           path: |
             build/integration/paper-*/*.log
+            build/integration/paper-*/result.json
+            build/container-database-result.json
             build/integration/paper-*/client/*.log
             build/integration/paper-*/deposit*/*.log
             build/integration/paper-*/withdrawal*/*.log
             build/integration/paper-*/velocity-fetch/*.log
             build/integration/paper-*/distributed-*/*.log
+            build/integration/paper-*/distributed-*/result.json
             build/integration/paper-*/distributed-*/*/paper.log
             build/integration/paper-*/distributed-*/velocity*/velocity.log

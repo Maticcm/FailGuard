@@ -41,6 +41,8 @@ M6 performance evidence includes phase-separated connected transactions over loo
 
 Integration-branch CI allows an active fault matrix to finish while a newer commit is queued. Feature branches run the same checks through their pull requests. See the [CI test strategy](TESTING.md) for trigger scope and command coverage.
 
+Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. [Test runners](TESTING.md)
+
 Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.
 
 The [simulation health store](DATABASE_OWNERSHIP.md#separate-simulation-liveness) supplies independent heartbeat ages to the experimental Velocity watchdog. The connected fixture exercises tick-thread and whole-process stalls before release, including a timed-out standby closure read while the primary is suspended. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
