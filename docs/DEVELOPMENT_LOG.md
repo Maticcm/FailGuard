@@ -16,6 +16,9 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added bounded local content addressing and recorded reachability for BAND-02 and PRUNE-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified concurrent deduplication, reference corruption refusal, capacity bounds and two abrupt child JVM terminations after blob and reference publication. Cleanup and garbage collection remain open. [Content catalog evidence](CONTENT_CATALOG.md)
+- AGENT-02 verified that ContentCatalog holds Linux OS custody against an independent child process after a rejected same-JVM duplicate open. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
+
 - AGENT-02 fixed recovery-floor accounting for writes that already reduced filesystem free space. The full Gradle suite passed 39 tests, including a real private Linux `tmpfs` allocation that preserved required capacity while its background reservation remained open. [Recovery headroom](RECOVERY_HEADROOM.md)
 - AGENT-02 added local recovery-headroom reservations for PRUNE-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed concurrent capacity, simulated shrinking space and real filesystem observation tests. Actual exhaustion and staging cleanup remain open. [Headroom evidence](RECOVERY_HEADROOM.md)
 

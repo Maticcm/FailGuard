@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **16** partial · **13** experimental · **2** blocked · **38** not implemented
+**14/83** verified requirements · **17** partial · **13** experimental · **2** blocked · **37** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -37,7 +37,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 2 | 0 | 0 | 1 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
-| Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
+| Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 1 | 1 | 0 | 0 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | World pruning and storage management | 0/3 | 0.0% | 1 | 1 | 0 | 1 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
@@ -195,7 +195,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | BAND-01 | 🧪 | Negotiated compression | Bounded JDK zlib and raw fallback passed tests. Stock Paper samples measured zlib and a development-only Java Zstandard probe. Runtime Zstandard qualification, transport negotiation and live CPU budgets remain open. [Compression experiment](docs/CHUNK_COMPRESSION.md) |
-| BAND-02 | [ ] | Deduplication and stream credit | Qualify content-addressing, fair bandwidth limits and priority reservation for mandatory traffic. |
+| BAND-02 | 🟡 | Deduplication and stream credit | Local BLAKE3 content reuse and retained references passed Linux tests. Authenticated stream credit, mandatory bandwidth reservation and performance qualification remain open. The independent Linux child-process custody probe passed. [Content catalog](docs/CONTENT_CATALOG.md) |
 
 ## Intelligent chunk prioritization and predictive caching
 
@@ -210,7 +210,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | PRUNE-01 | 🧪 | Conservative equivalence and operator preview | The read-only evaluator retains candidates with unknown status or missing equivalence evidence in synthetic tests. Native evidence collection and operator integration remain open. [Pruning preview](docs/PRUNE_PREVIEW.md) |
 | PRUNE-02 | [ ] | Coordinated prune, undo and retention | Provide scan, preview, execute, status, protect, unprotect, stats, schedule and undo with audit, tombstones and recovery limits. |
-| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local reservations preserve recovery capacity while real Linux filesystem allocations consume background reservations. Unified staging, retained-generation accounting and Windows qualification remain open. [Recovery headroom](docs/RECOVERY_HEADROOM.md) |
+| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local recovery reserves and read-only catalog reachability passed independently. Unified worker admission, cleanup and safe reclamation remain open. [Headroom](docs/RECOVERY_HEADROOM.md) · [Catalog](docs/CONTENT_CATALOG.md) |
 
 ## Performance and adaptive resource management
 
