@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Hosted commit `e540a8b` passed all nine jobs, including two live transfers on one route and read-only recovery after primary termination. Recent local tests exercise the installed Paper output fence and require the release witness before the corresponding gameplay batch. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48836884631) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: Hosted commit `7e837ef` passed all nine jobs, including native baseline compatibility and connected standby disk exhaustion. Local tests exercise the installed route release services and reject reuse of the first batch while its SQL permit remains valid. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48846118416) · [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -109,7 +109,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | COMMIT-01 | [x] | Standalone authenticated prepare and MariaDB marker | Nine real MariaDB tests passed with the buffered v1 exchange, including mutual TLS, forced prepare, receipt verification, ambiguous COMMIT readback and replay. [Database evidence](docs/DATABASE_OWNERSHIP.md) |
-| COMMIT-02 | 🧪 | Complete distributed gameplay commit | The shipped Paper JAR performs authenticated prepare and the fenced SQL decision in connected full-drain and serial transfers. After an injected lost SQL reply it reads back the second decision before release. Connected tests also cover abrupt MariaDB failure with the shipped service at the commit boundary. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| COMMIT-02 | 🧪 | Complete distributed gameplay commit | The shipped Paper JAR performs authenticated prepare and the fenced SQL decision. The shipped Velocity service signs the live route permit and Paper verifies it before scheduling the exact held batch. Serial trials require readback after an injected lost SQL reply and reject reuse of the first batch while its permit remains valid. General production activation and fault qualification remain open. [Evidence](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | COMMIT-03 | 🟡 | Checkpoint reconciliation and receipt key lifecycle | Detached recovery verifies the journal against the SQL head and resolves older prepares. MariaDB readback exposes an immutable, digest-checked checkpoint identity to synchronization. Retention pinning, general plugin application and peer-key rotation remain open. [Evidence](docs/DATABASE_OWNERSHIP.md#committed-checkpoint-reference) |
 
 ## MariaDB integration and ownership fencing

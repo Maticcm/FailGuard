@@ -6,13 +6,13 @@ import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
-import com.maticcm.failguard.database.RouteReleaseStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.paper.EncodedOutputHold;
 import com.maticcm.failguard.paper.FailGuardPaper;
 import com.maticcm.failguard.paper.PaperCheckpointCapture;
+import com.maticcm.failguard.paper.PaperReleaseService;
 import com.maticcm.failguard.paper.ProtectedTransferInput;
 import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.MutationCodec;
@@ -145,6 +145,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private boolean clicked;
     private int offeredSlot;
     private long serialSequence = 1;
+    private record ReleasedBatch(OwnershipStore.Fence owner, TickMutation mutation, EncodedOutputHold.Batch batch) { }
+    private ReleasedBatch firstSerialRelease;
     private boolean baselineReady;
     private PendingCapture pendingCapture;
     private EncodedOutputHold gate;
@@ -329,7 +331,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                                             ? new BaselineReference(captureReferenceBaseline(player, sourceTick),
                                                     snapshotStarted, System.currentTimeMillis()) : null;
                                     plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=baseline paperTick=" + sourceTick);
-                                    io.execute(() -> commit(baseline, reference, System.nanoTime(), true, 1, channel));
+                                    io.execute(() -> commit(baseline, reference, System.nanoTime(), true, 1, channel, null));
                                 } catch (Exception failure) {
                                     fail(failure);
                                     channel.close();
@@ -472,16 +474,19 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             plugin.getLogger().info("M6_CAPTURE_PROVENANCE kind=transfer paperTick=" + sourceTick
                     + " sequence=" + sequence);
             channel.eventLoop().execute(() -> {
-                if (gate.size() == 0) {
-                    fail(new IllegalStateException("No authoritative output reached the live hold"));
-                } else {
+                try {
                     if ("proxy-drain".equals(boundary) && !queueMutationControl(channel)) {
                         return;
                     }
-                    plugin.getLogger().info("M6_CLICK_HELD " + gate.metrics());
+                    var hold = Objects.requireNonNull(channel.pipeline().get(EncodedOutputHold.class));
+                    var batch = hold.bindBatch(sequence);
+                    plugin.getLogger().info("M6_CLICK_HELD " + hold.metrics());
                     if (!"before-prepare".equals(boundary)) {
-                        io.execute(() -> commit(snapshot, null, inputNanos, false, sequence, channel));
+                        io.execute(() -> commit(snapshot, null, inputNanos, false, sequence, channel, batch));
                     }
+                } catch (RuntimeException failure) {
+                    fail(failure);
+                    channel.close();
                 }
             });
         } catch (Exception failure) {
@@ -508,12 +513,15 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     }
 
     private void commit(PaperCheckpointCapture.Checkpoint snapshot, BaselineReference reference, long inputNanos,
-                        boolean baseline, long sequence, Channel channel) {
+                        boolean baseline, long sequence, Channel channel, EncodedOutputHold.Batch batch) {
         try {
             long workerStarted = System.nanoTime();
             var database = database();
             var owners = new OwnershipStore(database);
             var fence = Objects.requireNonNull(owner);
+            if (serialTransfers && sequence == 2) {
+                verifyConsumedBatch(database, channel);
+            }
             Duration prepareLease = "stale-owner".equals(boundary) ? STALE_TEST_LEASE : LEASE;
             if (!owners.renew(fence, prepareLease)) {
                 throw new IllegalStateException("Primary lost ownership before prepare");
@@ -656,7 +664,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                          "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
                          "proxy-active-restart", "proxy-prefix-restart", "proxy-preownership-restart",
                          "proxy-preclosure-restart", "proxy-serial-transfers" ->
-                            requestDrain(database, owners, fence, mutation, channel);
+                            requestDrain(database, owners, fence, mutation, channel, batch);
                     case "proxy-unreleased-restart" ->
                             awaitRestartWithoutPermit(database, owners, fence, mutation, channel);
                     case "hold-count-budget", "hold-byte-budget" ->
@@ -674,13 +682,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private void awaitRestartWithoutPermit(MariaDbDataSource database, OwnershipStore owners,
                                            OwnershipStore.Fence owner, TickMutation mutation, Channel channel)
             throws Exception {
-        var permits = new RouteReleaseStore(database, UUID.fromString(proxySession),
-                keys("proxy-cert").getCertificate("peer").getPublicKey());
-        if (permits.allows(owner, mutation)) {
+        var release = releaseService(database);
+        if (release.allows(owner, mutation, channel)) {
             throw new IllegalStateException("The committed mutation already has a release permit");
         }
         plugin.getLogger().info("M6_PRIMARY_HELD_WITHOUT_PERMIT");
-        awaitStaleDrain(owners, permits, owner, mutation, channel);
+        awaitStaleDrain(owners, release, owner, mutation, channel);
     }
 
     private void queuePressureControl(Channel channel) {
@@ -717,20 +724,12 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     }
 
     private void requestDrain(MariaDbDataSource database, OwnershipStore owners, OwnershipStore.Fence fence,
-                              TickMutation mutation, Channel channel) throws Exception {
-        var permits = new RouteReleaseStore(database, UUID.fromString(proxySession),
-                keys("proxy-cert").getCertificate("peer").getPublicKey());
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!permits.allows(fence, mutation)) {
-            if (System.nanoTime() >= deadline || !channel.isActive()) {
-                throw new IllegalStateException("Signed proxy release permit unavailable");
-            }
-            Thread.sleep(25);
-        }
-        plugin.getLogger().info("M6_RELEASE_AUTHORIZED sequence=" + mutation.tick());
+                              TickMutation mutation, Channel channel, EncodedOutputHold.Batch batch) throws Exception {
+        var release = releaseService(database);
         if ("proxy-fence".equals(boundary) || stallFixture || processStallFixture || linkPartitionFixture
                 || databaseOutageFixture || sharedOutageFixture || (activeRestartFixture && !prefixRestartFixture)) {
             // Pause at the check/use boundary with the real release permit already verified.
+            release.awaitPermit(fence, mutation, channel);
             plugin.getLogger().info("M6_PRIMARY_HELD_AFTER_AUTHORIZATION");
             if (stallFixture) {
                 plugin.getServer().getScheduler().runTask(plugin, this::stallSimulation);
@@ -738,45 +737,65 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             if (processStallFixture) {
                 holdOwnershipTransaction(database, fence);
             }
-            awaitStaleDrain(owners, permits, fence, mutation, channel);
+            awaitStaleDrain(owners, release, fence, mutation, channel);
             return;
         }
         boolean prefix = "proxy-prefix".equals(boundary) || prefixRestartFixture;
-        channel.eventLoop().execute(() -> {
-            try {
-                var completion = serialTransfers ? channel.newPromise() : null;
-                var hold = Objects.requireNonNull(channel.pipeline().get(EncodedOutputHold.class));
-                var controls = Objects.requireNonNull(channel.pipeline().get(FixtureOutputControls.class));
-                controls.writeReleaseWitness(mutation.tick());
-                int drained = hold.drain(prefix, completion);
-                String marker = prefix ? "M6_PRIMARY_PREFIX" : "M6_PRIMARY_DRAINED";
-                plugin.getLogger().info(marker + " drained=" + drained + " remaining " + hold.metrics()
-                        + " sequence=" + mutation.tick());
-                if (completion != null) {
-                    completion.addListener(result -> {
-                        if (!result.isSuccess()) {
-                            fail(new IllegalStateException("Serial transfer batch could not be flushed", result.cause()));
-                            channel.close();
-                            return;
-                        }
-                        plugin.getServer().getScheduler().runTask(plugin, () -> {
-                            try {
-                                finishSerialStep(channel, mutation.tick());
-                            } catch (RuntimeException failure) {
-                                fail(failure);
-                                channel.close();
-                            }
-                        });
-                    });
-                }
-            } catch (Exception failure) {
-                fail(failure);
+        var hold = Objects.requireNonNull(channel.pipeline().get(EncodedOutputHold.class));
+        var controls = Objects.requireNonNull(channel.pipeline().get(FixtureOutputControls.class));
+        release.release(fence, mutation, Objects.requireNonNull(batch), prefix,
+                () -> controls.writeReleaseWitness(mutation.tick()))
+                .addListener(result -> {
+            if (!result.isSuccess()) {
+                fail(new IllegalStateException("Protected transfer batch could not be flushed", result.cause()));
                 channel.close();
+                return;
+            }
+            String marker = prefix ? "M6_PRIMARY_PREFIX" : "M6_PRIMARY_DRAINED";
+            plugin.getLogger().info(marker + " drained=" + result.getNow() + " remaining " + hold.metrics()
+                    + " sequence=" + mutation.tick());
+            if (serialTransfers) {
+                plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    try {
+                        finishSerialStep(channel, mutation.tick());
+                    } catch (RuntimeException failure) {
+                        fail(failure);
+                        channel.close();
+                    }
+                });
             }
         });
-        if (prefixRestartFixture) {
-            awaitStaleDrain(owners, permits, fence, mutation, channel);
+        if (serialTransfers && mutation.tick() == 1) {
+            firstSerialRelease = new ReleasedBatch(fence, mutation, batch);
         }
+        if (prefixRestartFixture) {
+            awaitStaleDrain(owners, release, fence, mutation, channel);
+        }
+    }
+
+    private void verifyConsumedBatch(MariaDbDataSource database, Channel channel) throws Exception {
+        var first = Objects.requireNonNull(firstSerialRelease);
+        var release = releaseService(database);
+        if (!release.allows(first.owner(), first.mutation(), channel)) {
+            throw new IllegalStateException("First serial permit must still be valid before the next commit");
+        }
+        var retry = release.release(first.owner(), first.mutation(), first.batch(), false, () -> {
+            throw new IllegalStateException("A consumed batch reached the encoder again");
+        });
+        if (!(retry.cause() instanceof IllegalStateException stale) || !"Release batch is stale".equals(stale.getMessage())) {
+            throw new IllegalStateException("A valid permit could be reused for a consumed batch");
+        }
+        plugin.getLogger().info("M6_CONSUMED_BATCH_REJECTED sequence=1");
+    }
+
+    private PaperReleaseService releaseService(MariaDbDataSource database) throws Exception {
+        var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
+        var release = Objects.requireNonNull(installed).protectedReleaseService(database, UUID.fromString(proxySession),
+                keys("proxy-cert").getCertificate("peer").getPublicKey());
+        if (release.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+            throw new IllegalStateException("Release verifier was not loaded from the Paper plugin");
+        }
+        return release;
     }
 
     private void finishSerialStep(Channel channel, long released) {
@@ -822,7 +841,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         }
     }
 
-    private void awaitStaleDrain(OwnershipStore owners, RouteReleaseStore permits, OwnershipStore.Fence fence,
+    private void awaitStaleDrain(OwnershipStore owners, PaperReleaseService release, OwnershipStore.Fence fence,
                                  TickMutation mutation, Channel channel) throws Exception {
         try {
             awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
@@ -830,7 +849,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             resumeSimulation.countDown();
         }
         var current = owners.current(stream).orElseThrow();
-        if (current.epoch() <= fence.epoch() || permits.allows(fence, mutation)) {
+        if (current.epoch() <= fence.epoch() || release.allows(fence, mutation, channel)) {
             throw new IllegalStateException("Former owner was not fenced from the revoked route");
         }
         channel.eventLoop().execute(() -> verifyRevokedDrain(channel, fence.epoch(), current.epoch()));

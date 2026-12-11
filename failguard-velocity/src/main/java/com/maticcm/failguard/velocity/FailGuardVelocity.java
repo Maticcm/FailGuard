@@ -7,7 +7,11 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
+import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.time.Duration;
+import java.util.UUID;
+import javax.sql.DataSource;
 import org.slf4j.Logger;
 
 @Plugin(id = "failguard", name = "FailGuard", version = "0.1.0-SNAPSHOT")
@@ -32,6 +36,15 @@ public final class FailGuardVelocity {
                 new VelocityFetchCommand(this, proxy));
         showBootBanner();
         logger.info("FailGuard Velocity loaded. Cluster routing is unavailable in this build.");
+    }
+
+    public VelocityReleaseService protectedReleaseService(DataSource database, UUID proxySession,
+                                                           PublicKey proxyKey, PrivateKey signingKey) {
+        var runtime = proxy.getVersion();
+        if (!"Velocity".equals(runtime.getName()) || !"4.3.1".equals(runtime.getVersion())) {
+            throw new IllegalStateException("Protected release requires Velocity 4.3.1");
+        }
+        return new VelocityReleaseService(database, proxySession, proxyKey, signingKey);
     }
 
     LocalStatus localStatus() {

@@ -30,6 +30,19 @@ public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
     private long copyNanos;
     private boolean armed;
     private boolean failed;
+    private boolean batchBound;
+    private volatile Batch currentBatch;
+
+    /** A single captured packet batch on this channel. */
+    public static final class Batch {
+        final EncodedOutputHold hold;
+        final long sequence;
+
+        private Batch(EncodedOutputHold hold, long sequence) {
+            this.hold = hold;
+            this.sequence = sequence;
+        }
+    }
 
     EncodedOutputHold(Logger logger, Channel channel, ChannelHandler encoder) {
         this.logger = logger;
@@ -42,6 +55,7 @@ public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
             throw new IllegalStateException("Output hold cannot be armed");
         }
         armed = true;
+        batchBound = false;
     }
 
     public boolean isArmed() {
@@ -61,15 +75,35 @@ public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
                 && channel.pipeline().context(this) != null;
     }
 
+    /** Binds the active capture to its logical sequence on the connection event loop. */
+    public Batch bindBatch(long sequence) {
+        if (!isUsable() || !armed || held.isEmpty() || batchBound || sequence < 1) {
+            throw new IllegalStateException("Output hold cannot bind a protected batch");
+        }
+        batchBound = true;
+        var batch = new Batch(this, sequence);
+        currentBatch = batch;
+        return batch;
+    }
+
+    Channel channel() {
+        return channel;
+    }
+
+    boolean isCurrentBatch(Batch batch) {
+        return currentBatch == batch;
+    }
+
     /** Caller must verify the permit for this exact held batch before calling on the event loop. */
-    public int drain(boolean prefix, ChannelPromise completion) {
-        if (!isUsable() || !armed || held.isEmpty()) {
+    int drain(Batch batch, boolean prefix, ChannelPromise completion) {
+        if (!isUsable() || !armed || held.isEmpty() || !isCurrentBatch(batch)) {
             throw new IllegalStateException("No active output hold to drain");
         }
         var context = channel.pipeline().context(this);
         if (prefix && held.size() < 2) {
             throw new IllegalStateException("Partial drain needs at least two held packets");
         }
+        currentBatch = null;
         int count = prefix ? 1 : held.size();
         var writes = completion == null ? null : new PromiseCombiner(context.executor());
         for (int index = 0; index < count; index++) {
@@ -150,6 +184,7 @@ public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
     public void handlerRemoved(ChannelHandlerContext context) {
         var closed = new ClosedChannelException();
         failed = true;
+        currentBatch = null;
         while (!held.isEmpty()) {
             held.removeFirst().promise().tryFailure(closed);
         }

@@ -788,6 +788,7 @@ def verify_serial_delivery(primary_log, proxy_log, client_log):
         raise RuntimeError(f"Second transfer did not reconcile the lost SQL reply. See {primary_log}")
     if (permits != ["1", "2"] or verified != permits
             or primary.count("M6_CLIENT_CLICK_REJECTED scope=offered") != 2
+            or primary.count("M6_CONSUMED_BATCH_REJECTED sequence=1") != 1
             or re.findall(r"M6_CLIENT_CLICK_ADMITTED rejectedWhileOffered=(\d+)\b", primary) != ["7", "7"]
             or primary.count("M6_CLIENT_CLICK_REJECTED scope=consumed held=true") != 2):
         raise RuntimeError(f"Each transfer requires its own input rejections and signed permit. See {client_log}")

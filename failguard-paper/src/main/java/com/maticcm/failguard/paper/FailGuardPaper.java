@@ -9,6 +9,7 @@ import java.net.InetSocketAddress;
 import java.security.PublicKey;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.UUID;
 import javax.net.ssl.SSLContext;
 import javax.sql.DataSource;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -44,6 +45,11 @@ public final class FailGuardPaper extends JavaPlugin {
     public EncodedOutputHold protectedOutputHold(Channel channel, ChannelHandler playEncoder) {
         requirePinnedPaper();
         return new EncodedOutputHold(getLogger(), channel, playEncoder);
+    }
+
+    public PaperReleaseService protectedReleaseService(DataSource database, UUID proxySession, PublicKey proxyKey) {
+        requirePinnedPaper();
+        return new PaperReleaseService(database, proxySession, proxyKey, getLogger());
     }
 
     /**

@@ -5,17 +5,19 @@ import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
-import com.maticcm.failguard.database.RouteReleaseStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.storage.CommittedHead;
+import com.maticcm.failguard.velocity.FailGuardVelocity;
+import com.maticcm.failguard.velocity.VelocityReleaseService;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
+import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
@@ -38,6 +40,7 @@ import java.security.PublicKey;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -46,7 +49,8 @@ import org.mariadb.jdbc.MariaDbDataSource;
 import org.slf4j.Logger;
 
 /** Loopback-only test harness for one player, one route and a forced reconnect. */
-@Plugin(id = "failguard-proxy-probe", name = "FailGuard Proxy Probe", version = "0.1.0-SNAPSHOT")
+@Plugin(id = "failguard-proxy-probe", name = "FailGuard Proxy Probe", version = "0.1.0-SNAPSHOT",
+        dependencies = @Dependency(id = "failguard"))
 public final class ProxyRouteFixture {
     private static final Duration FRESH_PROCESS_AGE = Duration.ofSeconds(1);
     private static final Duration STALLED_PROCESS_AGE = Duration.ofSeconds(2);
@@ -74,12 +78,13 @@ public final class ProxyRouteFixture {
     private OwnershipStore ownership;
     private RouteClosureStore closures;
     private RouteReadinessStore readiness;
-    private RouteReleaseStore permits;
+    private VelocityReleaseService release;
     private SimulationHealthStore health;
     private PrivateKey closureKey;
     private FileLock custody;
     private String route;
     private Channel admitted;
+    private Channel watchedFrontend;
     private MinecraftConnection watchedPrimary;
     private BackendRouteHeartbeat routeHeartbeat;
     private boolean revoked;
@@ -128,7 +133,12 @@ public final class ProxyRouteFixture {
                 proxy.getChannelRegistrar().register(MinecraftChannelIdentifier.from(BackendRouteHeartbeat.CHANNEL));
             }
             closures = new RouteClosureStore(database, proxySession, proxyKey);
-            permits = new RouteReleaseStore(database, proxySession, proxyKey);
+            var installed = (FailGuardVelocity) proxy.getPluginManager().getPlugin("failguard").orElseThrow()
+                    .getInstance().orElseThrow();
+            release = installed.protectedReleaseService(database, proxySession, proxyKey, closureKey);
+            if (release.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                throw new IllegalStateException("Release authority was not loaded from the Velocity plugin");
+            }
             var standbyTrust = KeyStore.getInstance("PKCS12");
             try (var input = Files.newInputStream(directory.resolve("standby-cert.p12"))) {
                 standbyTrust.load(input, password);
@@ -250,6 +260,7 @@ public final class ProxyRouteFixture {
                 if (!"primary".equals(route) || admitted != frontend || watchedPrimary == connection) {
                     return;
                 }
+                watchedFrontend = frontend;
                 watchedPrimary = connection;
             }
             if (!connection.getChannel().isActive()) {
@@ -395,7 +406,8 @@ public final class ProxyRouteFixture {
     }
 
     private synchronized boolean backendLinkTimedOut() {
-        if (!"primary".equals(route) || admitted == null || !admitted.isActive() || watchedPrimary == null
+        if (!"primary".equals(route) || admitted == null || watchedFrontend != admitted || !admitted.isActive()
+                || watchedPrimary == null
                 || !watchedPrimary.getChannel().isActive() || routeHeartbeat == null || !routeHeartbeat.timedOut()) {
             return false;
         }
@@ -405,7 +417,8 @@ public final class ProxyRouteFixture {
 
     private boolean backendStalled() throws SQLException {
         synchronized (this) {
-            if (health == null || !"primary".equals(route) || admitted == null || !admitted.isActive()
+            if (health == null || !"primary".equals(route) || admitted == null || watchedFrontend != admitted
+                    || !admitted.isActive()
                     || watchedPrimary == null || !watchedPrimary.getChannel().isActive()) {
                 return false;
             }
@@ -439,20 +452,23 @@ public final class ProxyRouteFixture {
 
     private void authorizeRelease() throws SQLException {
         Channel frontend;
+        Channel backend;
         synchronized (this) {
             boolean liveLink = !watchLink || (routeHeartbeat != null && routeHeartbeat.verified());
-            frontend = "primary".equals(route) && watchedPrimary != null && !primaryTransportLost && liveLink
-                    ? admitted : null;
+            if (!"primary".equals(route) || admitted == null || watchedFrontend != admitted || watchedPrimary == null
+                    || primaryTransportLost || !liveLink) {
+                return;
+            }
+            frontend = admitted;
+            backend = watchedPrimary.getChannel();
         }
-        if (frontend == null || !frontend.isActive()) {
-            return;
-        }
-        var current = ownership.current(stream);
+        var current = ownership.current(stream).filter(owner -> owner.epoch() == 1
+                && (authorizedOwner == null || authorizedOwner.equals(owner)));
         if (current.isPresent()) {
-            var grant = permits.grantCurrentHead(current.orElseThrow(), closureKey,
-                    java.util.Optional.ofNullable(releasedHead));
+            var owner = current.orElseThrow();
+            var grant = release.grant(frontend, backend, owner, Optional.ofNullable(releasedHead));
             if (grant.isPresent()) {
-                authorizedOwner = current.orElseThrow();
+                authorizedOwner = owner;
                 releasedHead = grant.get();
                 logger.info("M6_PROXY_RELEASE_GRANTED sequence={}", releasedHead.tick());
             }

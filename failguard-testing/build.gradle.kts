@@ -10,8 +10,9 @@ if (nativeVelocityJar.isPresent) {
     dependencies {
         add(proxyProbe.compileOnlyConfigurationName, files(runtime))
         add(proxyProbe.annotationProcessorConfigurationName, "com.velocitypowered:velocity-api:4.3.1")
-        add(proxyProbe.implementationConfigurationName, project(":failguard-database"))
-        add(proxyProbe.implementationConfigurationName, project(":failguard-storage"))
+        add(proxyProbe.compileOnlyConfigurationName, project(":failguard-velocity"))
+        add(proxyProbe.compileOnlyConfigurationName, project(":failguard-database"))
+        add(proxyProbe.compileOnlyConfigurationName, project(":failguard-storage"))
         add(proxyProbe.implementationConfigurationName, "org.mariadb.jdbc:mariadb-java-client:3.5.7")
     }
     tasks.register<Jar>("proxyProbeJar") {

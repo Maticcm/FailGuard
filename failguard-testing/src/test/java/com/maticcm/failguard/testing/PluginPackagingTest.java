@@ -40,6 +40,7 @@ class PluginPackagingTest {
     void paperJarContainsProtectedCommitAndBundledCodecLicense() throws IOException {
         try (JarFile paper = new JarFile(System.getProperty("failguard.paperJar"))) {
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/ProtectedCommitService.class"));
+            assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperReleaseService.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/EncodedOutputHold.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/ProtectedTransferInput.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperTransferPackets.class"));
@@ -63,6 +64,13 @@ class PluginPackagingTest {
     void velocityJarContainsGeneratedMetadataAndEntrypoint() throws IOException {
         try (JarFile jar = new JarFile(System.getProperty("failguard.velocityJar"))) {
             assertEntrypoint(jar, "velocity-plugin.json", "com.maticcm.failguard.velocity.FailGuardVelocity");
+            assertNotNull(jar.getEntry("com/maticcm/failguard/velocity/VelocityReleaseService.class"));
+            assertNotNull(jar.getEntry("com/maticcm/failguard/database/RouteReleaseStore.class"));
+            assertTrue(new String(read(jar, "META-INF/LICENSE.md"), StandardCharsets.UTF_8)
+                    .contains("Bouncy Castle"));
+            assertNull(jar.getEntry("org/mariadb/jdbc/MariaDbDataSource.class"));
+            assertNull(jar.getEntry("io/netty/channel/Channel.class"));
+            assertNull(jar.getEntry("com/maticcm/failguard/testing/proxyprobe/ProxyRouteFixture.class"));
             assertNull(jar.getEntry("com/velocitypowered/api/plugin/Plugin.class"));
         }
     }
