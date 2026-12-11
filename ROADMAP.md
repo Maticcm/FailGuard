@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **15** partial · **10** experimental · **2** blocked · **42** not implemented
+**14/83** verified requirements · **15** partial · **11** experimental · **2** blocked · **41** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -37,7 +37,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Plugin, configuration and server software synchronization | 0/3 | 0.0% | 2 | 0 | 0 | 1 |
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
-| Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
 | Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
@@ -194,7 +194,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| BAND-01 | [ ] | Negotiated compression | Benchmark Zstandard and qualify platform fallback, limits and corruption handling. |
+| BAND-01 | 🧪 | Negotiated compression | Bounded JDK zlib and raw fallback passed tests. Stock Paper samples measured zlib and a development-only Java Zstandard probe. Runtime Zstandard qualification, transport negotiation and live CPU budgets remain open. [Compression experiment](docs/CHUNK_COMPRESSION.md) |
 | BAND-02 | [ ] | Deduplication and stream credit | Qualify content-addressing, fair bandwidth limits and priority reservation for mandatory traffic. |
 
 ## Intelligent chunk prioritization and predictive caching

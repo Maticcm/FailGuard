@@ -9,6 +9,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 measured bounded zlib and an optional Java Zstandard probe on four stopped Paper 26.3 artifacts. Every decoded chunk matched its input. The output sizes and CPU samples differed across region, gzip NBT, YAML and fixture JAR. The Zstandard candidate remains outside the product build. [Codec measurements](CHUNK_COMPRESSION.md#offline-stock-paper-measurement)
+
 - AGENT-02 added bounded portable inventory and conservative classification under FILES-01. The Zorin OS baseline `./gradlew --no-daemon test` passed at `efa636b`. `./gradlew --no-daemon :failguard-storage:test` passed after adding category, exclusion, world datapack, portable name, collision, symlink and scan limit tests. Exact-byte approval and deployment integration remain open. [Synchronization foundations](SYNCHRONIZATION.md)
 - Added standalone streaming BLAKE3 observation for private snapshots. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` checked known vectors, buffer boundaries, limits and interruption. A real same-size rewrite between reads, with the original modification time restored, was rejected. Bounded worker integration and manifests remain open.
 
@@ -20,6 +22,7 @@
 - AGENT-02 added bounded background hashing for HASH-02. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified asynchronous streaming, saturation, cancellation, byte limits and shutdown. The Windows merged-tree storage suite also passed. [Pull request #17](https://github.com/Maticcm/FailGuard/pull/17) ? [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48630615724)
 - AGENT-02 added explainable chunk scoring and bounded batch selection for CACHE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified dwell thresholds, reasons, required-order refusal, surplus capacity for aged jobs, duplicate handling and deterministic shuffled inputs. The merged-tree Windows storage suite also passed. [Chunk priority evidence](CHUNK_PRIORITY.md) ? [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48630615494)
 - AGENT-02 strengthened CACHE-01 review coverage with fixed weights, caps and an independent one-slot selection oracle. The targeted ChunkPriorityTest suite passed.
+- AGENT-02 measured a bounded JDK zlib and raw fallback experiment for BAND-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified corruption, expansion limits and capability refusal. The synthetic 1 MiB mixed input compressed to 531,669 bytes at level 3, with median encode and decode times of 16.208 ms and 2.890 ms. The raw preset bypassed already-compressed input. The merged-tree Windows codec tests passed. [Compression evidence](CHUNK_COMPRESSION.md) ? [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48633051721)
 
 ## 2026-12-09
 
