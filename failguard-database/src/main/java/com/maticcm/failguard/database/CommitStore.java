@@ -129,6 +129,34 @@ public final class CommitStore {
                         && selected.equals(readHead(connection, owner.stream())));
     }
 
+    /** Verifies the complete committed prefix from the trusted starting cut under replacement ownership. */
+    public CommittedHead verifyRecoveryLineage(Fence owner, List<TickMutation> lineage) throws SQLException {
+        if (lineage.isEmpty()) {
+            throw new IllegalArgumentException("Recovery requires a committed lineage");
+        }
+        byte[] stream = OwnershipStore.id(owner.stream());
+        return ownership.inTransaction(connection -> {
+            OwnershipStore.lockEpoch(connection, stream);
+            if (OwnershipStore.currentLocked(connection, owner.stream(), stream).filter(owner::equals).isEmpty()) {
+                throw new IllegalStateException("Recovery lineage requires current replacement ownership");
+            }
+            long previous = 0;
+            for (var mutation : lineage) {
+                if (!owner.stream().equals(mutation.stream()) || mutation.epoch() >= owner.epoch()
+                        || mutation.parent() != previous
+                        || verifyRecord(connection, stream, mutation) != Outcome.COMMITTED) {
+                    throw new IllegalStateException("Recovery lineage differs from authoritative commits");
+                }
+                previous = mutation.tick();
+            }
+            var head = readHead(connection, owner.stream());
+            if (head == null || !head.matches(lineage.getLast())) {
+                throw new IllegalStateException("Recovery lineage does not reach the authoritative head");
+            }
+            return head;
+        });
+    }
+
     /**
      * Reconcile a detached candidate journal after acquiring replacement ownership.
      * The caller must stop journal admission before this call and recheck serving authority

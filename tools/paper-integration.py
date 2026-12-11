@@ -130,7 +130,13 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
         artifacts.append(("testing", "FailGuard-NativeTransferProbe"))
     for project, artifact in artifacts:
         jar, = (ROOT / f"failguard-{project}" / "build" / "libs").glob(f"{artifact}-*.jar")
-        shutil.copyfile(jar, plugins / jar.name)
+        destination = plugins / jar.name
+        shutil.copyfile(jar, destination)
+        if project == "paper":
+            selected = next((value.split("=", 1)[1] for value in properties
+                             if value.startswith("-Dfailguard.fixture.paperPluginDigest=")), None)
+            if selected is not None:
+                verify(destination, selected)
     port = free_port()
     (work / "eula.txt").write_text("eula=true\n", encoding="ascii")
     generator = ""
@@ -728,18 +734,25 @@ def verify_restart_after_staging(original, replacement, primary_log, standby_run
             wait_for_log(proxy, log, "M6_PROXY_READINESS_DENIED")
             if "M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace"):
                 raise RuntimeError(f"The standby admitted gameplay before verifying the latest boot. See {standby_log}")
-        if tampered:
+        if tampered == "pin":
+            blob, = (standby_log.parent / "failguard-recovery" / "blobs").iterdir()
+            payload = bytearray(blob.read_bytes())
+            payload[-1] ^= 1
+            blob.write_bytes(payload)
+        elif tampered:
             tamper_staged_player(standby_log.parent, direction)
         (case / "verify-restart-readiness").touch(exist_ok=False)
         if tampered:
-            wait_for_log(standby, standby_log, "M6_STAGED_RECOVERY_REJECTED",
-                         "Staged native player files differ from the committed checkpoint")
+            failure = ("Content object digest or length mismatch" if tampered == "pin"
+                       else "Staged native player files differ from the committed checkpoint")
+            wait_for_log(standby, standby_log, "M6_STAGED_RECOVERY_REJECTED", failure)
             run(client_command(client, port, direction, "denied-readiness"),
                 case, 10, case / "proxy-restart-tampered-client.log")
             if ("M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace")
                     or "M6_PROXY_STANDBY_ROUTE" in log.read_text(encoding="utf-8", errors="replace")):
                 raise RuntimeError(f"Staged corruption opened a recovery route. See {standby_log}")
-            print(f"{direction} restart: staged corruption refused before client admission", flush=True)
+            target = "pinned lineage" if tampered == "pin" else "staged file"
+            print(f"{direction} restart: {target} corruption refused before client admission", flush=True)
             return
         if repeated:
             wait_for_start(standby, standby_log, "M6_STANDBY_LATEST_BOOT_VERIFIED")
@@ -821,7 +834,8 @@ def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False, se
 
 def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None,
                      tampered_restart=False, database_control_root=None, journal_directory=None):
-    label = f"{boundary}-tampered" if tampered_restart else boundary
+    label = (f"{boundary}-pin-tampered" if tampered_restart == "pin"
+             else f"{boundary}-tampered" if tampered_restart else boundary)
     if database_control_root is not None and boundary == "shared-database-outage":
         label = f"{boundary}-process-crash"
     database_control = (database_control_root / f"request-{uuid.uuid4()}"
@@ -836,11 +850,15 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
 def run_distributed_case(case, java, paper, runtime, client, direction, boundary, delay_ms,
                          velocity, tampered_restart, database_control, journal_directory):
     fixture_keys(java, case, proxy=velocity is not None)
+    artifact, = (ROOT / "failguard-paper" / "build" / "libs").glob("FailGuard-Paper-*.jar")
+    with artifact.open("rb") as installed:
+        artifact_digest = hashlib.file_digest(installed, "sha256").hexdigest()
     transport_port = free_port()
     forwarding_secret = uuid.uuid4().hex if velocity else None
     properties = (
         f"-Dfailguard.fixture.directory={case}", f"-Dfailguard.fixture.boundary={boundary}",
         f"-Dfailguard.fixture.stream={uuid.uuid4()}",
+        f"-Dfailguard.fixture.paperPluginDigest={artifact_digest}",
     )
     if velocity:
         proxy_session = uuid.uuid4()
@@ -1018,6 +1036,8 @@ def main():
                         help="restart the original proxy after a commit without a release permit")
     parser.add_argument("--proxy-restart-tampered", action="store_true",
                         help="restart the proxy and verify refusal of tampered staged player state")
+    parser.add_argument("--proxy-restart-pin-tampered", action="store_true",
+                        help="restart the proxy and verify refusal of a corrupted pinned recovery member")
     parser.add_argument("--progression", action="store_true", help="also test detached progression replay")
     parser.add_argument("--output", type=Path, default=ROOT / "build" / "integration")
     parser.add_argument("--benchmark", action="store_true", help="sample warmed detached capture on separate ticks")
@@ -1061,7 +1081,7 @@ def main():
             or args.ambiguous_database_crash or args.rollback_database_crash) and (
             not args.proxy_fence or args.proxy_drain):
         parser.error("Proxy loss fixtures require --proxy-fence and select their own cases")
-    if (args.proxy_restart or args.proxy_repeat_restart or args.proxy_restart_tampered
+    if (args.proxy_restart or args.proxy_repeat_restart or args.proxy_restart_tampered or args.proxy_restart_pin_tampered
             or args.proxy_active_restart or args.proxy_prefix_restart or args.proxy_preownership_restart
             or args.proxy_preclosure_restart or args.proxy_unreleased_restart) and (
             not args.proxy_fence or args.proxy_drain):
@@ -1144,7 +1164,8 @@ def run_fixtures(args, root, direct_boundaries):
             if args.proxy_unreleased_restart:
                 recovery_cases += ("proxy-unreleased-restart",)
             drain_cases = ("proxy-fence", "proxy-drain", "proxy-prefix") if args.proxy_drain else ("proxy-fence",)
-            proxy_cases = recovery_cases or (() if args.proxy_restart_tampered else drain_cases)
+            tampering = args.proxy_restart_tampered or args.proxy_restart_pin_tampered
+            proxy_cases = recovery_cases or (() if tampering else drain_cases)
             if args.proxy_serial_transfers:
                 proxy_cases = (*proxy_cases, "proxy-serial-transfers") if args.proxy_drain or recovery_cases else (
                     "proxy-serial-transfers",)
@@ -1157,6 +1178,9 @@ def run_fixtures(args, root, direct_boundaries):
             if args.proxy_restart_tampered:
                 distributed_case(root, java, paper, runtime, client, direction, "proxy-restart",
                                  args.transport_delay_ms, velocity=velocity, tampered_restart=True)
+            if args.proxy_restart_pin_tampered:
+                distributed_case(root, java, paper, runtime, client, direction, "proxy-restart",
+                                 args.transport_delay_ms, velocity=velocity, tampered_restart="pin")
             continue
         if args.distributed:
             for boundary in direct_boundaries:

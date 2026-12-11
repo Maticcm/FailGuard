@@ -7,8 +7,8 @@ import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore.Fence;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.storage.CommittedHead;
-import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.TickMutation;
+import com.maticcm.failguard.storage.content.ContentCatalog;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,6 +25,7 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.sql.SQLException;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -33,6 +34,7 @@ import org.bukkit.Bukkit;
 /** Stages a fenced, exact native checkpoint while player admission is closed. */
 public final class PaperRecoveryService {
     private static final long NBT_LIMIT = 1024 * 1024L;
+    private static final int MAX_LINEAGE = 4096;
     private final DataSource database;
     private final PublicKey standbyKey;
     private final PublicKey proxyKey;
@@ -61,16 +63,32 @@ public final class PaperRecoveryService {
         getString = method(compound, "getString", Optional.class, String.class);
     }
 
-    /** The caller supplies its private, stopped-to-admission world root and the journal-selected mutation. */
-    public Staged stage(Fence owner, TickMutation mutation, Path worldRoot) throws Exception {
+    /** Caller holds admission closed and supplies the selected deployment and private standby world. */
+    public Staged stage(Fence owner, List<TickMutation> lineage, String deployment, ContentCatalog catalog,
+                        Path worldRoot) throws Exception {
         requireWorker();
-        var head = new CommittedHead(mutation.stream(), mutation.operation(), mutation.epoch(), mutation.tick(),
-                DurabilityReceipt.digestOf(mutation));
-        if (!commits.isCurrentHead(owner, head)) {
-            throw new IllegalStateException("Cannot stage a checkpoint without its live replacement owner");
+        if (lineage.size() > MAX_LINEAGE) {
+            throw new IllegalArgumentException("Recovery lineage exceeds the supported member count");
         }
+        var records = List.copyOf(lineage);
+        var head = commits.verifyRecoveryLineage(owner, records);
         Path root = worldRoot.toAbsolutePath().normalize();
         requireDirectory(root);
+        var custody = PaperRecoveryCustody.retain(catalog, head, deployment, records);
+        try {
+            return stagePinned(owner, head, root, custody);
+        } catch (Exception | Error failure) {
+            try {
+                custody.close();
+            } catch (IOException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private Staged stagePinned(Fence owner, CommittedHead head, Path root, PaperRecoveryCustody custody) throws Exception {
+        var mutation = custody.verifyAndReadHead();
         byte[] payload = mutation.payload();
         Object snapshot = read(new ByteArrayInputStream(payload));
         UUID player = UUID.fromString((String) required(getString, required(getCompound, snapshot, "state"), "player"));
@@ -81,7 +99,7 @@ public final class PaperRecoveryService {
         Path advancements = child(players, "advancements").resolve(player + ".json");
         replace(dataFile, out -> writeCompressed.invoke(null, nativePlayer, out));
         replace(advancements, out -> out.write(progress));
-        var staged = new Staged(owner, mutation, head, player, dataFile, advancements, nativePlayer, progress);
+        var staged = new Staged(owner, mutation, head, player, dataFile, advancements, nativePlayer, progress, custody);
         staged.verifyFiles();
         return staged;
     }
@@ -97,7 +115,7 @@ public final class PaperRecoveryService {
         }
     }
 
-    public final class Staged {
+    public final class Staged implements AutoCloseable {
         private final Fence owner;
         private final TickMutation mutation;
         private final CommittedHead head;
@@ -106,9 +124,11 @@ public final class PaperRecoveryService {
         private final Path advancements;
         private final Object nativePlayer;
         private final byte[] progress;
+        private final PaperRecoveryCustody custody;
+        private volatile boolean closed;
 
         private Staged(Fence owner, TickMutation mutation, CommittedHead head, UUID player, Path dataFile,
-                       Path advancements, Object nativePlayer, byte[] progress) {
+                       Path advancements, Object nativePlayer, byte[] progress, PaperRecoveryCustody custody) {
             this.owner = owner;
             this.mutation = mutation;
             this.head = head;
@@ -117,12 +137,17 @@ public final class PaperRecoveryService {
             this.advancements = advancements;
             this.nativePlayer = nativePlayer;
             this.progress = progress;
+            this.custody = custody;
         }
 
         public Admission verifyAndPublish(UUID proxySession, WorldVerification world) throws Exception {
             requireWorker();
+            if (closed) {
+                throw new IllegalStateException("Recovery pin was closed before readiness");
+            }
             try {
                 world.verify();
+                custody.verifyAndReadHead();
                 verifyFiles();
             } catch (Exception failure) {
                 throw new VerificationFailure(failure);
@@ -153,6 +178,13 @@ public final class PaperRecoveryService {
             return new Admission(this, readiness, proof);
         }
 
+        @Override
+        public void close() throws IOException {
+            requireWorker();
+            closed = true;
+            custody.close();
+        }
+
         private void verifyFiles() throws Exception {
             requireFile(dataFile);
             requireFile(advancements);
@@ -176,10 +208,15 @@ public final class PaperRecoveryService {
             this.proof = proof;
         }
 
-        public boolean allows(UUID player) throws SQLException {
+        public boolean allows(UUID player) throws SQLException, IOException {
             requireWorker();
-            return staged.player.equals(player) && (readiness == null
-                    ? commits.isCurrentHead(staged.owner, staged.head) : readiness.isCurrent(proof));
+            if (staged.closed || !staged.player.equals(player)) {
+                return false;
+            }
+            staged.custody.verifyAndReadHead();
+            boolean eligible = readiness == null
+                    ? commits.isCurrentHead(staged.owner, staged.head) : readiness.isCurrent(proof);
+            return eligible && !staged.closed;
         }
     }
 

@@ -8,6 +8,9 @@ dependencies {
     implementation(project(":failguard-storage"))
     compileOnly("io.papermc.paper:paper-api:26.3.build.273-stable")
     compileOnly("io.netty:netty-transport:4.2.16.Final")
+    testImplementation(platform("org.junit:junit-bom:5.13.4"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.jar {

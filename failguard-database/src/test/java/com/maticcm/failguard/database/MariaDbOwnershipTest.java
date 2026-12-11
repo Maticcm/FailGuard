@@ -434,12 +434,15 @@ class MariaDbOwnershipTest {
             assertEquals(java.util.List.of(checkpoint), commits.recover(owner, journal));
             var selected = commits.committedHead(stream).orElseThrow();
             assertTrue(commits.isCurrentHead(owner, selected));
+            assertEquals(selected, commits.verifyRecoveryLineage(owner, java.util.List.of(checkpoint)));
             assertFalse(commits.isCurrentHead(primary, selected));
             assertFalse(commits.isCurrentHead(owner, new CommittedHead(stream, selected.operation(), selected.epoch(),
                     selected.tick(), new byte[32])));
 
             var proof = RouteReadinessStore.sign(owner, proxy, checkpoint, backendKey.getPrivate());
             var altered = new TickMutation(stream, checkpoint.operation(), 1, 1, 0, new byte[] {2});
+            assertThrows(IllegalStateException.class,
+                    () -> commits.verifyRecoveryLineage(owner, java.util.List.of(altered)));
             assertThrows(IllegalStateException.class,
                     () -> readiness.publish(RouteReadinessStore.sign(owner, proxy, altered, backendKey.getPrivate())));
             assertThrows(IllegalArgumentException.class,
@@ -469,6 +472,13 @@ class MariaDbOwnershipTest {
             assertTrue(readiness.current(stream).isEmpty());
             assertFalse(readiness.isCurrent(proof));
             assertThrows(IllegalStateException.class, () -> readiness.publish(proof));
+            expire();
+            closures.publish(RouteClosureStore.sign(owner, proxy, proxyKey.getPrivate()));
+            var successor = closures.tryAcquireAfterClose(stream, UUID.randomUUID(), 2, TTL).orElseThrow();
+            assertEquals(commits.committedHead(stream).orElseThrow(),
+                    commits.verifyRecoveryLineage(successor, java.util.List.of(checkpoint, newer)));
+            assertThrows(IllegalStateException.class,
+                    () -> commits.verifyRecoveryLineage(successor, java.util.List.of(newer)));
         }
     }
 

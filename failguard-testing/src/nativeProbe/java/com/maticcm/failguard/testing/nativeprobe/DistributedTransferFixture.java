@@ -20,6 +20,10 @@ import com.maticcm.failguard.storage.PrepareProtocol;
 import com.maticcm.failguard.storage.StandbyPrepare;
 import com.maticcm.failguard.storage.TickJournal;
 import com.maticcm.failguard.storage.TickMutation;
+import com.maticcm.failguard.storage.content.ContentCatalog;
+import com.maticcm.failguard.storage.sync.ArtifactPath;
+import com.maticcm.failguard.storage.sync.DeploymentManifest;
+import com.maticcm.failguard.storage.sync.InventoryPolicy;
 import io.netty.channel.Channel;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -36,6 +40,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.MessageDigest;
 import java.security.PublicKey;
 import java.sql.Connection;
 import java.sql.SQLRecoverableException;
@@ -43,6 +48,8 @@ import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
 import java.time.Duration;
 import java.util.List;
+import java.util.HexFormat;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
@@ -155,6 +162,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private PublicKey standbyProofKey;
     private final ScheduledExecutorService healthWorker;
     private final AtomicLong completedTicks = new AtomicLong();
+    private final CountDownLatch recoveryStop = new CountDownLatch(1);
     private final CountDownLatch resumeSimulation = new CountDownLatch(1);
     private long heartbeatSequence;
     private boolean healthDatabaseUnavailable;
@@ -229,6 +237,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
 
     @Override
     public void close() {
+        ready = false;
+        recoveryStop.countDown();
         resumeSimulation.countDown();
         if (healthWorker != null) {
             healthWorker.shutdownNow();
@@ -1070,39 +1080,56 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     if (recovery.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
                         throw new IllegalStateException("Standby recovery was not loaded from the Paper plugin");
                     }
-                    var staged = recovery.stage(acquired.get(), checkpoint, recoveryWorld);
-                    stageChest();
-                    owner = acquired.get();
-                    if ("proxy-restart".equals(boundary) || repeatedRestart) {
-                        plugin.getLogger().info("M6_RESTART_RECOVERY_STAGED");
-                        var bootStore = Objects.requireNonNull(boots);
-                        servingProxy = awaitProxySuccessor(bootStore, Objects.requireNonNull(proxyIdentity));
-                        plugin.getLogger().info("M6_STANDBY_PROXY_BOOT_VERIFIED");
-                        if (repeatedRestart) {
-                            awaitRepeatedRestartReadiness(standbyOwnership);
-                            servingProxy = awaitProxySuccessor(bootStore, servingProxy);
-                            plugin.getLogger().info("M6_STANDBY_LATEST_BOOT_VERIFIED");
-                        } else {
-                            awaitMarker("verify-restart-readiness");
-                        }
-                    }
-                    if (servingProxy != null && "proxy-fence".equals(boundary)) {
-                        plugin.getLogger().info("M6_STAGED_ADMISSION_CLOSED");
-                        awaitMarker("resume-readiness");
-                    }
-                    try {
-                        admission = staged.verifyAndPublish(servingProxy, this::verifyStagedChest);
-                    } catch (PaperRecoveryService.VerificationFailure invalid) {
+                    String deployment = selectRecoveryDeployment(installed);
+                    Path catalogDirectory = recoveryWorld.toAbsolutePath().normalize().getParent()
+                            .resolve("failguard-recovery");
+                    Files.createDirectories(catalogDirectory);
+                    try (var catalog = ContentCatalog.open(catalogDirectory, 4096,
+                            TickMutation.MAX_PAYLOAD_BYTES + 64, TickJournal.DEFAULT_LIMIT);
+                            var staged = recovery.stage(acquired.get(), replay, deployment, catalog, recoveryWorld)) {
+                        stageChest();
+                        owner = acquired.get();
                         if ("proxy-restart".equals(boundary) || repeatedRestart) {
-                            plugin.getLogger().log(java.util.logging.Level.WARNING,
-                                    "M6_STAGED_RECOVERY_REJECTED", invalid);
-                            return;
+                            plugin.getLogger().info("M6_RESTART_RECOVERY_STAGED");
+                            var bootStore = Objects.requireNonNull(boots);
+                            servingProxy = awaitProxySuccessor(bootStore, Objects.requireNonNull(proxyIdentity));
+                            plugin.getLogger().info("M6_STANDBY_PROXY_BOOT_VERIFIED");
+                            if (repeatedRestart) {
+                                awaitRepeatedRestartReadiness(standbyOwnership);
+                                servingProxy = awaitProxySuccessor(bootStore, servingProxy);
+                                plugin.getLogger().info("M6_STANDBY_LATEST_BOOT_VERIFIED");
+                            } else {
+                                awaitMarker("verify-restart-readiness");
+                            }
                         }
-                        throw invalid;
+                        if (servingProxy != null && "proxy-fence".equals(boundary)) {
+                            plugin.getLogger().info("M6_STAGED_ADMISSION_CLOSED");
+                            awaitMarker("resume-readiness");
+                        }
+                        try {
+                            admission = staged.verifyAndPublish(servingProxy, this::verifyStagedChest);
+                        } catch (PaperRecoveryService.VerificationFailure invalid) {
+                            if ("proxy-restart".equals(boundary) || repeatedRestart) {
+                                plugin.getLogger().log(java.util.logging.Level.WARNING,
+                                        "M6_STAGED_RECOVERY_REJECTED", invalid);
+                                return;
+                            }
+                            throw invalid;
+                        }
+                        plugin.getLogger().info("M6_PAPER_ARTIFACT_RECOVERY_VERIFIED sequence=" + checkpoint.tick());
+                        listener.close();
+                        ready = true;
+                        plugin.getLogger().info("M6_RECOVERY_READY");
+                        try {
+                            recoveryStop.await();
+                        } catch (InterruptedException stopped) {
+                            if (recoveryStop.getCount() != 0) {
+                                throw stopped;
+                            }
+                        } finally {
+                            ready = false;
+                        }
                     }
-                    plugin.getLogger().info("M6_PAPER_ARTIFACT_RECOVERY_VERIFIED sequence=" + checkpoint.tick());
-                    ready = true;
-                    plugin.getLogger().info("M6_RECOVERY_READY");
                     return;
                 }
                 Thread.sleep(100);
@@ -1111,6 +1138,24 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         } catch (Exception failure) {
             fail(failure);
         }
+    }
+
+    private String selectRecoveryDeployment(FailGuardPaper installed) throws Exception {
+        Path artifact = Path.of(installed.getClass().getProtectionDomain().getCodeSource().getLocation().toURI());
+        int limit = 32 * 1024 * 1024;
+        byte[] bytes;
+        try (var input = Files.newInputStream(artifact)) {
+            bytes = input.readNBytes(limit + 1);
+        }
+        var hex = HexFormat.of();
+        String selected = Objects.requireNonNull(System.getProperty("failguard.fixture.paperPluginDigest"));
+        if (bytes.length > limit || !selected.equals(hex.formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)))) {
+            throw new IllegalStateException("Installed Paper artifact differs from the fixture deployment selection");
+        }
+        var member = new DeploymentManifest.Artifact(InventoryPolicy.Category.PLUGIN_JAR,
+                hex.formatHex(MutationCodec.blake3(bytes)), bytes.length);
+        return DeploymentManifest.create(stream, stream, 0,
+                Map.of(new ArtifactPath("plugins/" + artifact.getFileName()), member), null).id();
     }
 
     private void rejectOnFullJournal(StandbyPrepare target, TickMutation mutation)

@@ -30,7 +30,7 @@ jobs:
           java-version: '25'
           cache: gradle
       - run: python3 tools/gradle_ci.py --log build/ci-gradle.log build
-      - run: python3 -m unittest discover -s tools -p test_fixture_result.py
+      - run: python3 -m unittest discover -s tools -p 'test_*.py'
 
       - name: Upload build evidence
         if: always()
@@ -78,7 +78,7 @@ jobs:
       - name: Run real MariaDB integration tests
         env:
           FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
-        run: python3 tools/fixture_result.py --result build/mariadb-result.json -- ./gradlew --no-daemon :failguard-database:mariadbTest --warning-mode fail
+        run: python3 tools/gradle_ci.py --log build/ci-mariadb-gradle.log -- :failguard-database:mariadbTest --warning-mode fail
       - name: Save MariaDB diagnostics
         if: always()
         run: docker logs "${{ job.services.mariadb.id }}" > mariadb-fixture.log 2>&1
@@ -90,7 +90,8 @@ jobs:
           retention-days: 7
           path: |
             mariadb-fixture.log
-            build/mariadb-result.json
+            build/ci-mariadb-gradle.log
+            build/ci-mariadb-gradle.result.json
             failguard-database/build/test-results/mariadbTest/*.xml
             failguard-database/build/reports/tests/mariadbTest/
 
@@ -191,7 +192,7 @@ jobs:
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
         run: >-
           python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence
-          --proxy-restart --proxy-repeat-restart --proxy-restart-tampered
+          --proxy-restart --proxy-repeat-restart --proxy-restart-tampered --proxy-restart-pin-tampered
       - name: Verify stock Velocity restart around release and closure
         if: matrix.suite == 'proxy-release-restart'
         env:

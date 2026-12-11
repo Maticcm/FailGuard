@@ -23,6 +23,7 @@ param(
     [switch]$ProxyPreclosureRestart,
     [switch]$ProxyUnreleasedRestart,
     [switch]$ProxyRestartTampered,
+    [switch]$ProxyRestartPinTampered,
     [string[]]$Boundary,
     [string[]]$Direction,
     [int]$TransportDelayMs
@@ -114,6 +115,7 @@ try {
             if ($ProxyPreclosureRestart) { $options += '--proxy-preclosure-restart' }
             if ($ProxyUnreleasedRestart) { $options += '--proxy-unreleased-restart' }
             if ($ProxyRestartTampered) { $options += '--proxy-restart-tampered' }
+            if ($ProxyRestartPinTampered) { $options += '--proxy-restart-pin-tampered' }
             foreach ($transfer in $Direction) { $options += @('--direction', $transfer) }
             foreach ($stage in $Boundary) { $options += @('--boundary', $stage) }
             $runnerArgs = @((Join-Path $root 'tools/paper-integration.py'), '--accept-minecraft-eula', '--distributed',
