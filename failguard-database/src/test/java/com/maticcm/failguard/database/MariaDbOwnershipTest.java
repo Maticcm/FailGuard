@@ -2,6 +2,7 @@ package com.maticcm.failguard.database;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.maticcm.failguard.storage.DurabilityReceipt;
 import com.maticcm.failguard.storage.StandbyPrepare;
 import com.maticcm.failguard.storage.TickJournal;
 import com.maticcm.failguard.storage.TickMutation;
@@ -138,6 +139,25 @@ class MariaDbOwnershipTest {
         assertTrue(health.observe(successor).isEmpty());
         assertTrue(health.publish(successor, 1, 10));
         assertEquals(10, health.observe(successor).orElseThrow().completedTick());
+    }
+
+    @Test
+    void healthCanBeObservedWhileAnIdleTransactionLocksOwnership() throws Exception {
+        var health = new SimulationHealthStore(source);
+        var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        assertTrue(health.publish(primary, 1, 25));
+        try (var stalled = source.getConnection(); var options = stalled.createStatement();
+             var readers = Executors.newSingleThreadExecutor()) {
+            options.execute("SET SESSION idle_transaction_timeout=3");
+            stalled.setAutoCommit(false);
+            assertEquals(1, OwnershipStore.lockEpoch(stalled, streamBytes()));
+            var sample = readers.submit(() -> health.observe(primary).orElseThrow());
+            assertEquals(25, sample.get(2, TimeUnit.SECONDS).completedTick());
+
+            var reconciled = readers.submit(() -> store.current(stream).orElseThrow());
+            assertEquals(primary, reconciled.get(6, TimeUnit.SECONDS));
+            assertFalse(stalled.isValid(1));
+        }
     }
 
     @Test
@@ -319,7 +339,7 @@ class MariaDbOwnershipTest {
         var backendKey = generator.generateKeyPair();
         var proxyKey = generator.generateKeyPair();
         var proxy = UUID.randomUUID();
-        var readiness = new RouteReadinessStore(source, proxy, backendKey.getPublic());
+        var readiness = new RouteReadinessStore(source, proxy, backendKey.getPublic(), proxyKey.getPublic());
         var closures = new RouteClosureStore(source, proxy, proxyKey.getPublic());
         var commits = new CommitStore(source, backendKey.getPublic());
         var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
@@ -344,12 +364,15 @@ class MariaDbOwnershipTest {
                     RouteReadinessStore.sign(owner, UUID.randomUUID(), checkpoint, backendKey.getPrivate())));
             assertTrue(readiness.current(stream).isEmpty());
 
-            var faulty = new RouteReadinessStore(withLostCommitResponse(source), proxy, backendKey.getPublic());
+            var faulty = new RouteReadinessStore(withLostCommitResponse(source), proxy,
+                    backendKey.getPublic(), proxyKey.getPublic());
             assertThrows(SQLException.class, () -> faulty.publish(proof));
             assertTrue(readiness.isCurrent(proof));
             readiness.publish(proof);
-            assertTrue(new RouteReadinessStore(source, UUID.randomUUID(), backendKey.getPublic()).current(stream).isEmpty());
-            assertTrue(new RouteReadinessStore(source, proxy, proxyKey.getPublic()).current(stream).isEmpty());
+            assertTrue(new RouteReadinessStore(source, UUID.randomUUID(), backendKey.getPublic(), proxyKey.getPublic())
+                    .current(stream).isEmpty());
+            assertTrue(new RouteReadinessStore(source, proxy, proxyKey.getPublic(), proxyKey.getPublic())
+                    .current(stream).isEmpty());
 
             var forged = new OwnershipStore.Fence(stream, UUID.randomUUID(), owner.epoch());
             assertThrows(IllegalStateException.class,
@@ -367,7 +390,7 @@ class MariaDbOwnershipTest {
     void expiryInvalidatesPublishedReadiness(@TempDir java.nio.file.Path directory) throws Exception {
         var key = java.security.KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         var proxy = UUID.randomUUID();
-        var readiness = new RouteReadinessStore(source, proxy, key.getPublic());
+        var readiness = new RouteReadinessStore(source, proxy, key.getPublic(), key.getPublic());
         var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
         var checkpoint = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
         try (var journal = TickJournal.open(directory.resolve("expiry.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
@@ -383,6 +406,55 @@ class MariaDbOwnershipTest {
         expire();
         assertTrue(readiness.current(stream).isEmpty());
         assertThrows(IllegalStateException.class, () -> readiness.publish(proof));
+    }
+
+    @Test
+    void successorBootRequiresFreshReadinessForTheSameRecoveredHead(@TempDir java.nio.file.Path directory)
+            throws Exception {
+        var generator = java.security.KeyPairGenerator.getInstance("Ed25519");
+        var proxyKey = generator.generateKeyPair();
+        var backendKey = generator.generateKeyPair();
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        var third = UUID.randomUUID();
+        var boots = new ProxyBootStore(source, proxyKey.getPublic());
+        var closes = new RouteClosureStore(source, first, proxyKey.getPublic());
+        var commits = new CommitStore(source, backendKey.getPublic());
+        var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        var checkpoint = new TickMutation(stream, UUID.randomUUID(), 1, 1, 0, new byte[] {1});
+        boots.claim(stream, first, Optional.empty(), proxyKey.getPrivate());
+
+        try (var journal = TickJournal.open(directory.resolve("fresh-readiness.wal"), stream, TickJournal.DEFAULT_LIMIT)) {
+            journal.adoptEpoch(1);
+            commits.commit(primary, checkpoint, new StandbyPrepare(journal, backendKey.getPrivate()).prepare(checkpoint));
+            closes.publish(RouteClosureStore.sign(primary, first, proxyKey.getPrivate()));
+            expire();
+            var owner = closes.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).orElseThrow();
+            assertEquals(java.util.List.of(checkpoint), commits.recover(owner, journal));
+
+            var original = new RouteReadinessStore(source, first, backendKey.getPublic(), proxyKey.getPublic());
+            var originalProof = RouteReadinessStore.sign(owner, first, checkpoint, backendKey.getPrivate());
+            original.publish(originalProof);
+            assertTrue(original.isCurrent(originalProof));
+
+            boots.claim(stream, second, Optional.of(first), proxyKey.getPrivate());
+            assertFalse(original.isCurrent(originalProof));
+            assertThrows(IllegalStateException.class, () -> original.publish(originalProof));
+            var replacement = new RouteReadinessStore(source, second, backendKey.getPublic(), proxyKey.getPublic());
+            var replacementProof = RouteReadinessStore.sign(owner, second, checkpoint, backendKey.getPrivate());
+            assertTrue(replacement.current(stream).isEmpty());
+            replacement.publish(replacementProof);
+            assertTrue(replacement.isCurrent(replacementProof));
+
+            boots.claim(stream, third, Optional.of(second), proxyKey.getPrivate());
+            assertFalse(replacement.isCurrent(replacementProof));
+            assertThrows(IllegalStateException.class, () -> replacement.publish(replacementProof));
+            var newest = new RouteReadinessStore(source, third, backendKey.getPublic(), proxyKey.getPublic());
+            assertTrue(newest.current(stream).isEmpty());
+            var newestProof = RouteReadinessStore.sign(owner, third, checkpoint, backendKey.getPrivate());
+            newest.publish(newestProof);
+            assertTrue(newest.isCurrent(newestProof));
+        }
     }
 
     @Test
@@ -487,6 +559,7 @@ class MariaDbOwnershipTest {
             var receipt = TlsPrepareFixture.send(directory, new StandbyPrepare(journal, key.getPrivate()),
                     mutation, key.getPublic());
             assertEquals(CommitStore.Outcome.ABSENT, commits.decide(mutation));
+            assertTrue(commits.committedHead(stream).isEmpty());
             assertThrows(IllegalArgumentException.class, () -> commits.commit(owner, altered, receipt));
             var faulty = new CommitStore(withLostCommitResponse(source), key.getPublic());
             assertThrows(SQLException.class, () -> faulty.commit(owner, mutation, receipt));
@@ -495,6 +568,15 @@ class MariaDbOwnershipTest {
             assertEquals(CommitStore.Outcome.COMMITTED, commits.decide(mutation));
             assertEquals(CommitStore.Outcome.CONFLICT, commits.decide(altered));
             assertEquals(7, commits.head(stream));
+            var head = commits.committedHead(stream).orElseThrow();
+            assertEquals(stream, head.stream());
+            assertEquals(owner.epoch(), head.epoch());
+            assertTrue(head.matches(mutation));
+            assertFalse(head.matches(altered));
+            byte[] copy = head.digest();
+            copy[0] ^= 1;
+            assertArrayEquals(DurabilityReceipt.digestOf(mutation), head.digest());
+            assertEquals(head, commits.committedHead(stream).orElseThrow());
             var proof = new StandbyPrepare(recovered, key.getPrivate()).prepare(mutation);
             commits.commit(owner, mutation, proof);
             assertThrows(IllegalStateException.class, () -> commits.recover(owner, recovered));
