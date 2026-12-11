@@ -3,6 +3,8 @@ package com.maticcm.failguard.storage;
 import static com.maticcm.failguard.storage.TickJournal.State.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.maticcm.failguard.storage.fs.LockProbe;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +20,41 @@ import org.junit.jupiter.api.io.TempDir;
 class TickJournalTest {
     static final UUID STREAM = new UUID(0, 1);
     @TempDir Path temp;
+
+    @Test
+    void rejectedDuplicateWriterPreservesTheOriginalProcessLock() throws Exception {
+        var path = temp.resolve("journal.wal");
+        var alias = temp.resolve("linked.wal");
+        try (var journal = open(path)) {
+            journal.adoptEpoch(1);
+            assertThrows(IOException.class, () -> open(path));
+            assertEquals("HELD", journalLockState(path));
+
+            Files.createLink(alias, path);
+            assertThrows(IOException.class, () -> open(alias));
+            assertEquals("HELD", journalLockState(path));
+        }
+        assertEquals("ACQUIRED", journalLockState(path));
+        try (var reopened = open(alias)) {
+            reopened.prepare(transfer(1, 1, 0, 7, 3));
+        }
+    }
+
+    private static String journalLockState(Path journal) throws Exception {
+        var probe = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", location(LockProbe.class), LockProbe.class.getName(), journal.toString())
+                .redirectErrorStream(true).start();
+        try {
+            assertTrue(probe.waitFor(10, TimeUnit.SECONDS));
+            assertEquals(0, probe.exitValue());
+            return probe.inputReader().readLine();
+        } finally {
+            if (probe.isAlive()) {
+                probe.destroyForcibly();
+                assertTrue(probe.waitFor(10, TimeUnit.SECONDS));
+            }
+        }
+    }
 
     @Test
     void deterministicCodecAndOfficialBlake3Vector() {

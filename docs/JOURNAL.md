@@ -12,6 +12,8 @@ The journal has a 64 MiB ceiling and an in-memory replay index. The worker seria
 
 ## Local baseline
 
+On Linux, a rejected second journal open used to close a second descriptor and release the first writer's operating-system lock. The journal now reserves the canonical parent path before opening its channel and rejects an active local file identity, including a hard-link alias. It retains the existing OS lock for exclusion across processes and preserves the journal file format. An independent child verifies that the lock stays held through both rejected opens and becomes available after close. The test passed under Ubuntu on WSL with the journal on the native Linux filesystem and on Windows.
+
 Windows x64, Intel Core i7-7700, Temurin 25, local workspace volume. One process, one 4 KiB record at a time, 200 warmup iterations and 1,000 latency samples.
 
 | Operation | P50 | P95 | P99 |

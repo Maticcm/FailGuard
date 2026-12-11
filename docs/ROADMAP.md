@@ -26,6 +26,8 @@ First experiment passed on Paper 26.3 build 273. A direct block mutation was vis
 
 M2 evidence: the bounded connected transaction captures native progression and holds its authoritative packets through fenced commitment. See the M6 fixture for recovery evidence.
 
+The local WAL retains its operating-system writer lock after a rejected same-JVM open through either the original path or a hard link. Linux and Windows tests use an independent process to inspect the lock. [Journal](JOURNAL.md)
+
 
 M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for signed route closure, staged recovery, client evidence and the open fault envelope.
 

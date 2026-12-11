@@ -100,7 +100,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| WAL-01 | [x] | Local forced journal with bounded worker | Process-kill, torn-tail, corruption, ordering, backpressure and replay tests. [Journal](docs/JOURNAL.md) |
+| WAL-01 | [x] | Local forced journal with bounded worker | Process-kill, torn-tail, corruption, ordering, backpressure and replay tests. An independent process verified that same-JVM duplicate opens preserve writer custody on Linux and Windows. [Journal](docs/JOURNAL.md) |
 | WAL-02 | [ ] | Retention, segmentation and compaction | Pin referenced frames and snapshots before compaction. Implement atomic lineage replacement and safe cleanup. |
 | WAL-03 | [ ] | Storage durability qualification | Test file and directory provisioning, restart, I/O errors, disk exhaustion and platform storage semantics. |
 

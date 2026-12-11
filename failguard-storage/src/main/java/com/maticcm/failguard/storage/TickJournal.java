@@ -8,14 +8,16 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.NavigableMap;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -31,6 +33,7 @@ public final class TickJournal implements AutoCloseable {
     private static final int COMMIT = 3;
     private static final int ABORT = 4;
     private static final int MAX_FRAME = 1 + MutationCodec.MAX_BYTES;
+    private static final Set<Path> LOCAL_WRITERS = new HashSet<>();
     public static final long DEFAULT_LIMIT = 64L * 1024 * 1024;
 
     public enum State { PREPARED, COMMITTED, ABORTED }
@@ -39,6 +42,7 @@ public final class TickJournal implements AutoCloseable {
     }
 
     private final FileChannel file;
+    private final Path writerPath;
     private final UUID stream;
     private final long limit;
     private final Map<UUID, Entry> entries = new HashMap<>();
@@ -48,33 +52,64 @@ public final class TickJournal implements AutoCloseable {
     private long head;
     private TickMutation pending;
     private boolean unusable;
+    private boolean closed;
 
     public static TickJournal open(Path path, UUID stream, long maxBytes) throws IOException {
         Objects.requireNonNull(stream);
         if (maxBytes <= 0 || maxBytes > DEFAULT_LIMIT) {
             throw new IllegalArgumentException("Invalid journal size cap");
         }
-        var channel = FileChannel.open(path, CREATE, READ, WRITE);
+        Path reserved = reserveWriter(path);
+        FileChannel channel = null;
         try {
-            FileLock lock = channel.tryLock();
-            if (lock == null) {
+            channel = FileChannel.open(reserved, CREATE, READ, WRITE);
+            if (channel.tryLock() == null) {
                 throw new IOException("Journal already has a writer");
             }
-            var journal = new TickJournal(channel, stream, maxBytes);
+            var journal = new TickJournal(channel, reserved, stream, maxBytes);
             journal.recover();
             return journal;
-        } catch (IOException | RuntimeException error) {
+        } catch (IOException | RuntimeException | Error failure) {
             try {
-                channel.close();
+                if (channel != null) {
+                    channel.close();
+                }
             } catch (IOException closeError) {
-                error.addSuppressed(closeError);
+                failure.addSuppressed(closeError);
+            } finally {
+                releaseWriter(reserved);
             }
-            throw error;
+            throw failure;
         }
     }
 
-    private TickJournal(FileChannel file, UUID stream, long limit) {
+    private static Path reserveWriter(Path requested) throws IOException {
+        Path absolute = requested.toAbsolutePath();
+        if (absolute.getParent() == null) {
+            throw new IOException("Journal path has no parent directory");
+        }
+        Path path = absolute.getParent().toRealPath().resolve(absolute.getFileName());
+        synchronized (LOCAL_WRITERS) {
+            // Opening and closing a second descriptor on POSIX can drop this JVM's existing lock.
+            for (Path writer : LOCAL_WRITERS) {
+                if (path.equals(writer) || (Files.exists(path) && Files.exists(writer) && Files.isSameFile(path, writer))) {
+                    throw new IOException("Journal already has a writer");
+                }
+            }
+            LOCAL_WRITERS.add(path);
+        }
+        return path;
+    }
+
+    private static void releaseWriter(Path path) {
+        synchronized (LOCAL_WRITERS) {
+            LOCAL_WRITERS.remove(path);
+        }
+    }
+
+    private TickJournal(FileChannel file, Path writerPath, UUID stream, long limit) {
         this.file = file;
+        this.writerPath = writerPath;
         this.stream = stream;
         this.limit = limit;
     }
@@ -323,6 +358,13 @@ public final class TickJournal implements AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
-        file.close();
+        if (!closed) {
+            try {
+                file.close();
+            } finally {
+                closed = true;
+                releaseWriter(writerPath);
+            }
+        }
     }
 }
