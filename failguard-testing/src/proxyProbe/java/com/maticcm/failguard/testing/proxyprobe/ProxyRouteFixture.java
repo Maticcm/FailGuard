@@ -8,6 +8,7 @@ import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.velocity.FailGuardVelocity;
+import com.maticcm.failguard.velocity.VelocityBackendWatch;
 import com.maticcm.failguard.velocity.VelocityBootCustody;
 import com.maticcm.failguard.velocity.VelocityReleaseService;
 import com.maticcm.failguard.velocity.VelocityRouteClosure;
@@ -25,8 +26,6 @@ import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import io.netty.channel.Channel;
-import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelInboundHandlerAdapter;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -87,7 +86,7 @@ public final class ProxyRouteFixture {
     private OwnershipStore.Fence authorizedOwner;
     private RouteSuccessorStore restartClosure;
     private OwnershipStore.Fence restartOwner;
-    private volatile boolean primaryTransportLost;
+    private volatile VelocityBackendWatch backendWatch;
 
     @Inject
     public ProxyRouteFixture(ProxyServer proxy, Logger logger) {
@@ -176,6 +175,8 @@ public final class ProxyRouteFixture {
             proxy.getScheduler().buildTask(this, this::poll).repeat(Duration.ofMillis(200)).schedule();
         } catch (VelocityBootCustody.ReusedSession rejected) {
             logger.info("M6_PROXY_BOOT_REUSED");
+        } catch (FailGuardVelocity.UnsupportedRuntime rejected) {
+            logger.warn("M6_PROXY_RUNTIME_REJECTED {}", rejected.getMessage());
         } catch (Exception failure) {
             synchronized (this) {
                 route = null;
@@ -227,26 +228,20 @@ public final class ProxyRouteFixture {
                 watchedFrontend = frontend;
                 watchedPrimary = connection;
             }
-            if (!connection.getChannel().isActive()) {
-                primaryTransportLost(frontend, connection);
+            try {
+                var installed = (FailGuardVelocity) proxy.getPluginManager().getPlugin("failguard").orElseThrow()
+                        .getInstance().orElseThrow();
+                var watch = installed.watchProtectedBackend(frontend, connection.getChannel(), connection);
+                if (watch.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                    throw new IllegalStateException("Backend watcher was not loaded from the Velocity plugin");
+                }
+                backendWatch = watch;
+            } catch (RuntimeException incompatible) {
+                failClosed(new SQLException("Could not bind the protected backend route", incompatible));
                 return;
             }
             var pipeline = connection.getChannel().pipeline();
-            // Observe transport closure before Velocity's handler can close the frontend.
-            pipeline.addBefore(pipeline.context(connection).name(), "failguard-fixture-backend", new ChannelInboundHandlerAdapter() {
-                @Override
-                public void channelInactive(ChannelHandlerContext context) {
-                    primaryTransportLost(frontend, connection);
-                    context.fireChannelInactive();
-                }
-
-                @Override
-                public void exceptionCaught(ChannelHandlerContext context, Throwable cause) {
-                    primaryTransportLost(frontend, connection);
-                    context.fireExceptionCaught(cause);
-                }
-            });
-            if (watchLink) {
+            if (watchLink && connection.getChannel().isActive()) {
                 var heartbeat = new BackendRouteHeartbeat(logger);
                 pipeline.addBefore(pipeline.context(connection).name(), "failguard-fixture-route-heartbeat", heartbeat);
                 synchronized (this) {
@@ -268,18 +263,15 @@ public final class ProxyRouteFixture {
         }
     }
 
-    private synchronized void primaryTransportLost(Channel frontend, MinecraftConnection backend) {
-        if ("primary".equals(route) && admitted == frontend && watchedPrimary == backend && frontend.isActive()
-                && !backend.isKnownDisconnect() && !primaryTransportLost) {
-            primaryTransportLost = true;
-            logger.info("M6_PROXY_PRIMARY_TRANSPORT_LOST");
-        }
+    private boolean primaryTransportLost() {
+        var watch = backendWatch;
+        return watch != null && watch.lost();
     }
 
     @Subscribe
     public synchronized void preConnect(ServerPreConnectEvent event) {
         boolean routeClosed = route == null || failed || custody == null || !custody.isValid()
-                || ("primary".equals(route) && primaryTransportLost);
+                || ("primary".equals(route) && primaryTransportLost());
         if (routeClosed || !(event.getPlayer() instanceof ConnectedPlayer player)
                 || !player.getUsername().equals("FailGuardProbe")) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
@@ -313,7 +305,7 @@ public final class ProxyRouteFixture {
             if (!retryPendingClosure() || !publishRestartClosure()) {
                 return;
             }
-            if (!revoked && (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))
+            if (!revoked && (primaryTransportLost() || Files.exists(directory.resolve("revoke-proxy-route"))
                     || backendStalled() || backendLinkTimedOut())) {
                 revoke(false);
                 return;
@@ -427,7 +419,7 @@ public final class ProxyRouteFixture {
         synchronized (this) {
             boolean liveLink = !watchLink || (routeHeartbeat != null && routeHeartbeat.verified());
             if (!"primary".equals(route) || admitted == null || watchedFrontend != admitted || watchedPrimary == null
-                    || primaryTransportLost || !liveLink) {
+                    || backendWatch == null || primaryTransportLost() || !liveLink) {
                 return;
             }
             frontend = admitted;

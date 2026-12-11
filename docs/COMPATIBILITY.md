@@ -3,7 +3,7 @@
 | Environment or behavior | Status | Evidence |
 | --- | --- | --- |
 | Paper 26.3 build 273, Java 25 | Verified startup on Windows x64 | Stock server loaded FailGuard |
-| Velocity 4.3.1 build 45, Java 25 | Verified startup on Windows x64 | Stock proxy loaded FailGuard |
+| Velocity 4.3.1 build 45, Java 25 | Verified stock runtime on Windows and Ubuntu WSL | Protected startup checks the actual running JAR's SHA-256. A same-version archive with a single changed ZIP metadata byte cannot obtain boot custody or route a client. [Fixture](DISTRIBUTED_PAPER_FIXTURE.md) |
 | Fetch diagnostics on the pinned stock builds | Supported local diagnostics | Paper chat and console, Velocity console, and the shared Adventure layout. The [smoke suite](TESTING.md#fetch-diagnostics) verifies practical command coverage. |
 | Paper 26.3 build 273, single chest, synthetic player | Experimental round trip | Both quick-move directions, fresh destination, two applies per snapshot |
 | Idle cursor and menu state ID, local slot mirrors | Experimental round trip | Native NBT comparison and synchronized remote slot content checks |

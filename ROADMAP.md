@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Hosted commit `e83df1e` passed all nine jobs. Installed replacement acquisition recorded exit 0 for twelve Windows and twelve Ubuntu WSL connected cases, including recovery after proxy deaths on both sides of durable closure. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48892117187) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: Hosted commit `e83df1e` passed all nine jobs. The pinned Velocity backend watcher recorded exit 0 for six Windows and six Ubuntu WSL cases. Both platforms denied clients through a same-version proxy with changed bytes. Installed replacement acquisition separately passed twelve cases per platform. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48892117187) · [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -75,7 +75,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | HOST-01 | [x] | Pinned Paper lifecycle entry point | Observed startup on stock Paper 26.3 build 273. [Compatibility](docs/COMPATIBILITY.md) |
-| HOST-02 | [x] | Pinned Velocity lifecycle entry point | Observed startup on stock Velocity 4.3.1 build 45. [Compatibility](docs/COMPATIBILITY.md) |
+| HOST-02 | [x] | Pinned Velocity lifecycle entry point | Verified stock Velocity 4.3.1 build 45 on Windows and Ubuntu WSL. The installed protected entry point rejects a same-version JAR with changed bytes. [Compatibility](docs/COMPATIBILITY.md) |
 | HOST-03 | 🧪 | Backend admission and proxy routing fences | Installed Velocity holds local boot custody. Proxied release and readiness require the current signed boot, and a restarted proxy cannot reclaim its old session. Connected cases cover paired proxy deaths, committed checkpoints without a release permit and refusal before fresh readiness. Broader reboot sequences and cross-host custody remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) · [Boot proofs](docs/DATABASE_OWNERSHIP.md#proxy-boot-succession) |
 | HOST-04 | [ ] | Exact-build adapter capability registry | Gate versions at runtime and publish qualified Paper, Velocity, JDK, OS and architecture combinations. |
 
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Velocity closes the old frontend and publishes signed closure. Installed Paper selects the closure from signed boot and route records, acquires the next owner under the SQL lock and reconciles the journal before read-only readiness. Connected regressions exercise stalls, link cuts and proxy succession. Route supervision and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Velocity observes disconnection on the bound backend, closes the old frontend and publishes signed closure. Installed Paper selects the closure from authenticated records and acquires the replacement under the SQL lock. Connected regressions exercise stalls, link cuts and proxy succession. Autonomous route supervision and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

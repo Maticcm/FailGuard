@@ -15,6 +15,7 @@ import tempfile
 import time
 import threading
 import uuid
+import zipfile
 from contextlib import ExitStack, contextmanager
 
 from fixture_database_relay import database_relay
@@ -406,6 +407,24 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             boot += (f"-Dfailguard.fixture.proxySession={uuid.uuid4()}",)
         return launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, False,
                                boot, work_name=work_name)
+
+    if boundary == "proxy-restart" and not tampered_restart:
+        changed_binary = case / "velocity-modified.jar"
+        shutil.copyfile(velocity, changed_binary)
+        with zipfile.ZipFile(changed_binary) as archive:
+            timestamp = archive.getinfo("META-INF/MANIFEST.MF").header_offset + 10
+        # Flip a bit in the local ZIP timestamp. The manifest, Java classes and length stay the same.
+        with changed_binary.open("r+b") as stream:
+            stream.seek(timestamp)
+            old_timestamp, = stream.read(1)
+            stream.seek(timestamp)
+            stream.write(bytes([old_timestamp ^ 1]))
+        with launch_velocity(case, java, changed_binary, primary_port, standby_port, forwarding_secret,
+                             False, properties, work_name="velocity-unqualified") as (unqualified, log, port):
+            wait_for_log(unqualified, log, "M6_PROXY_RUNTIME_REJECTED", "archive digest mismatch")
+            run(client_command(client, port, direction, "denied-readiness"),
+                case, 10, case / "proxy-unqualified-runtime-client.log")
+            wait_for_log(unqualified, log, "M6_PROXY_READINESS_DENIED")
 
     with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret,
                          not live_primary, properties, database_url=database_url) as (

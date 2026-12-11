@@ -7,12 +7,19 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
 import java.io.IOException;
+import java.net.URISyntaxException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -20,8 +27,18 @@ import org.slf4j.Logger;
 
 @Plugin(id = "failguard", name = "FailGuard", version = "0.1.0-SNAPSHOT")
 public final class FailGuardVelocity {
+    private static final String VELOCITY_4_3_1_BUILD_45 =
+            "0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75";
+    private static final long VELOCITY_BYTES = 42_342_611;
+
+    public static final class UnsupportedRuntime extends IOException {
+        private UnsupportedRuntime(String message) {
+            super(message);
+        }
+    }
     private final ProxyServer proxy;
     private final Logger logger;
+    private volatile boolean runtimeQualified;
     private long startedNanos;
     private String version;
 
@@ -57,14 +74,61 @@ public final class FailGuardVelocity {
     public Optional<VelocityBootCustody> claimProtectedBoot(DataSource database, Path directory, UUID stream,
                                                             UUID proxySession, PublicKey proxyKey, PrivateKey key)
             throws IOException, SQLException {
-        requirePinnedVelocity();
+        qualifyPinnedVelocity();
         return VelocityBootCustody.claim(database, directory, stream, proxySession, proxyKey, key);
     }
 
+    public VelocityBackendWatch watchProtectedBackend(Channel frontend, Channel backend, ChannelHandler connection) {
+        requirePinnedVelocity();
+        try {
+            return VelocityBackendWatch.bind(frontend, backend, connection, logger);
+        } catch (ReflectiveOperationException | LinkageError incompatible) {
+            throw new IllegalStateException("Pinned Velocity backend binding is unavailable", incompatible);
+        }
+    }
+
     private void requirePinnedVelocity() {
+        if (!runtimeQualified) {
+            throw new IllegalStateException("Protected routing requires qualified stock Velocity 4.3.1 build 45");
+        }
+    }
+
+    private synchronized void qualifyPinnedVelocity() throws IOException {
+        if (runtimeQualified) {
+            return;
+        }
         var runtime = proxy.getVersion();
         if (!"Velocity".equals(runtime.getName()) || !"4.3.1".equals(runtime.getVersion())) {
-            throw new IllegalStateException("Protected routing requires Velocity 4.3.1");
+            throw new UnsupportedRuntime("Protected routing requires stock Velocity 4.3.1 build 45");
+        }
+        try {
+            var origin = proxy.getClass().getProtectionDomain().getCodeSource();
+            if (origin == null) {
+                throw new UnsupportedRuntime("Stock Velocity runtime has no code source");
+            }
+            var archive = Path.of(origin.getLocation().toURI()).toRealPath();
+            if (!Files.isRegularFile(archive) || Files.size(archive) != VELOCITY_BYTES) {
+                throw new UnsupportedRuntime("Stock Velocity runtime archive has an unexpected length");
+            }
+            var digest = MessageDigest.getInstance("SHA-256");
+            try (var input = Files.newInputStream(archive)) {
+                byte[] buffer = new byte[64 * 1024];
+                long remaining = VELOCITY_BYTES;
+                while (remaining > 0) {
+                    int count = input.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                    if (count < 0) {
+                        throw new IOException("Stock Velocity runtime ended during digest verification");
+                    }
+                    digest.update(buffer, 0, count);
+                    remaining -= count;
+                }
+                if (input.read() != -1 || !HexFormat.of().formatHex(digest.digest()).equals(VELOCITY_4_3_1_BUILD_45)) {
+                    throw new UnsupportedRuntime("Stock Velocity runtime archive digest mismatch");
+                }
+            }
+            runtimeQualified = true;
+        } catch (URISyntaxException | NoSuchAlgorithmException incompatible) {
+            throw new IOException("Could not qualify the pinned Velocity runtime", incompatible);
         }
     }
 
