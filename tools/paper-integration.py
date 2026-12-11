@@ -466,6 +466,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                             raise RuntimeError(f"Expected a one-way cut while both sockets were open. See {proxy_log}")
                     elif simulation_stall or process_stall:
                         if process_stall:
+                            wait_for_start(primary, primary_log, "M6_PRIMARY_OWNERSHIP_ROW_HELD")
                             paused.enter_context(suspend_fixture(primary))
                             signal = "M6_PROXY_PRIMARY_PROCESS_STALLED"
                         else:
@@ -506,6 +507,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                 wait_for_log(primary, primary_log, "currentEpoch=2 closedLocalBackend=true")
         if simulation_stall:
             wait_for_start(primary, primary_log, "M6_PRIMARY_SIMULATION_RESUMED")
+        if process_stall:
+            wait_for_start(primary, primary_log, "M6_IDLE_OWNERSHIP_SESSION_EXPIRED")
         wait_for_log(proxy, proxy_log, "M6_PROXY_STANDBY_ROUTE")
         recovery_mode = "recover-baseline" if rollback else "recover"
         run(client_command(client, port, direction, recovery_mode, item), case, 35, case / "standby-client.log")

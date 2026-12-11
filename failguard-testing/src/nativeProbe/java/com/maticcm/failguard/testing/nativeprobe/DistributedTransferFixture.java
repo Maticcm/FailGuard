@@ -177,7 +177,10 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             health.publish(current, ++heartbeatSequence, tick);
             healthDatabaseUnavailable = false;
         } catch (java.sql.SQLException failure) {
-            if (sharedOutageFixture && SqlFailures.connectionUnavailable(failure)) {
+            boolean lostConnection = (sharedOutageFixture || processStallFixture)
+                    && SqlFailures.connectionUnavailable(failure);
+            boolean timedOutDuringStall = processStallFixture && failure instanceof java.sql.SQLTimeoutException;
+            if (lostConnection || timedOutDuringStall) {
                 if (!healthDatabaseUnavailable) {
                     healthDatabaseUnavailable = true;
                     plugin.getLogger().info("M6_PRIMARY_DATABASE_UNAVAILABLE");
@@ -504,6 +507,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             if (stallFixture) {
                 plugin.getServer().getScheduler().runTask(plugin, this::stallSimulation);
             }
+            if (processStallFixture) {
+                holdOwnershipTransaction(database, fence);
+            }
             awaitStaleDrain(owners, permits, fence, mutation, channel);
             return;
         }
@@ -520,6 +526,30 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         });
         if (prefixRestartFixture) {
             awaitStaleDrain(owners, permits, fence, mutation, channel);
+        }
+    }
+
+    private void holdOwnershipTransaction(MariaDbDataSource database, OwnershipStore.Fence fence) throws Exception {
+        try (var connection = database.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("""
+                    SELECT ownership_epoch FROM failguard_ownership_v1 WHERE stream_id = ? FOR UPDATE
+                    """)) {
+                lock.setQueryTimeout(5);
+                lock.setBytes(1, ByteBuffer.allocate(16).putLong(stream.getMostSignificantBits())
+                        .putLong(stream.getLeastSignificantBits()).array());
+                try (var row = lock.executeQuery()) {
+                    if (!row.next() || row.getLong(1) != fence.epoch()) {
+                        throw new IllegalStateException("Expected the old owner's row for process-stall injection");
+                    }
+                }
+            }
+            plugin.getLogger().info("M6_PRIMARY_OWNERSHIP_ROW_HELD");
+            awaitMarker("retry-stale-drain", Duration.ofSeconds(25));
+            if (connection.isValid(1)) {
+                throw new IllegalStateException("The suspended owner's idle SQL transaction was not disconnected");
+            }
+            plugin.getLogger().info("M6_IDLE_OWNERSHIP_SESSION_EXPIRED");
         }
     }
 
@@ -956,7 +986,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     }
 
     private MariaDbDataSource database() throws java.sql.SQLException {
-        var source = new MariaDbDataSource(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_URL")));
+        String url = Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_URL"));
+        if (processStallFixture && !standby) {
+            // Bound server-side lock lifetime when this disposable JVM is deliberately suspended.
+            url += (url.contains("?") ? "&" : "?") + "sessionVariables=idle_transaction_timeout=4,"
+                    + "idle_readonly_transaction_timeout=4,idle_write_transaction_timeout=4";
+        }
+        var source = new MariaDbDataSource(url);
         source.setUser(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_USER")));
         source.setPassword(Objects.requireNonNull(System.getenv("FAILGUARD_TEST_MARIADB_PASSWORD")));
         return source;

@@ -142,6 +142,25 @@ class MariaDbOwnershipTest {
     }
 
     @Test
+    void healthCanBeObservedWhileAnIdleTransactionLocksOwnership() throws Exception {
+        var health = new SimulationHealthStore(source);
+        var primary = store.tryAcquire(stream, UUID.randomUUID(), 0, TTL).orElseThrow();
+        assertTrue(health.publish(primary, 1, 25));
+        try (var stalled = source.getConnection(); var options = stalled.createStatement();
+             var readers = Executors.newSingleThreadExecutor()) {
+            options.execute("SET SESSION idle_transaction_timeout=3");
+            stalled.setAutoCommit(false);
+            assertEquals(1, OwnershipStore.lockEpoch(stalled, streamBytes()));
+            var sample = readers.submit(() -> health.observe(primary).orElseThrow());
+            assertEquals(25, sample.get(2, TimeUnit.SECONDS).completedTick());
+
+            var reconciled = readers.submit(() -> store.current(stream).orElseThrow());
+            assertEquals(primary, reconciled.get(6, TimeUnit.SECONDS));
+            assertFalse(stalled.isValid(1));
+        }
+    }
+
+    @Test
     void protectedAcquisitionRequiresTheExactProxyClosureEvenAfterLeaseExpiry() throws Exception {
         var generator = java.security.KeyPairGenerator.getInstance("Ed25519");
         var trusted = generator.generateKeyPair();

@@ -41,6 +41,8 @@ Readiness publication and lookup validate the latest signed boot under the same 
 
 A boot change fences predecessor release permits. The current bounded profile allows a successor to serve its verified read-only view. New commit decisions under a closed epoch are rejected even before lease expiry. An exact durable decision can still be read back. Apply the full V001 through V008 migration set for these stores. The [connected fixture](DISTRIBUTED_PAPER_FIXTURE.md) verifies that a successor can use this proof after the old proxy dies with a connected player and a held release.
 
+The suspended-primary fixture configures four-second MariaDB idle transaction limits on its source JDBC sessions. InnoDB can retain a row lock while the JVM is frozen between SQL statements. The server closes such a fixture session and releases its transaction independently of the plugin. Velocity reads committed telemetry for the recorded route without waiting for that row, then closes the frontend before attempting the fenced closure transaction. A timeout keeps the closure pending and admission closed. Production pooling and qualification of session timeout settings are still required. [MariaDB transaction timeouts](https://mariadb.com/docs/server/reference/sql-statements/transactions/transaction-timeouts) · [Connector/J session variables](https://mariadb.com/docs/connectors/mariadb-connector-j/about-mariadb-connector-j#sessionvariables)
+
 The caller must hold exclusive custody for the entire lifetime of its routes. The database row supplies authenticated boot continuity. Standby readiness and eligible gameplay ownership are independently verified.
 
 ## Committed checkpoint reference

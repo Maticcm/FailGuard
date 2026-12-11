@@ -312,9 +312,10 @@ public final class ProxyRouteFixture {
             if (failed || !retryPendingClosure() || !publishRestartClosure()) {
                 return;
             }
-            if (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))
-                    || backendStalled() || backendLinkTimedOut()) {
+            if (!revoked && (primaryTransportLost || Files.exists(directory.resolve("revoke-proxy-route"))
+                    || backendStalled() || backendLinkTimedOut())) {
                 revoke();
+                return;
             }
             if (watchAuthority && authorizedOwner != null && !revoked) {
                 checkServingAuthority();
@@ -390,11 +391,11 @@ public final class ProxyRouteFixture {
                 return false;
             }
         }
-        var current = ownership.current(stream);
-        if (current.isEmpty()) {
+        // Telemetry must remain readable while a suspended owner holds an uncommitted SQL row lock.
+        if (authorizedOwner == null) {
             return false;
         }
-        var observation = health.observe(current.orElseThrow()).orElse(null);
+        var observation = health.observe(authorizedOwner).orElse(null);
         if (observation == null) {
             return false;
         }
@@ -480,7 +481,7 @@ public final class ProxyRouteFixture {
             pendingClosure = null;
             return true;
         } catch (SQLException failure) {
-            if (!SqlFailures.connectionUnavailable(failure)) {
+            if (!SqlFailures.connectionUnavailable(failure) && !(failure instanceof java.sql.SQLTimeoutException)) {
                 throw failure;
             }
             return false;
@@ -511,9 +512,9 @@ public final class ProxyRouteFixture {
             old = admitted;
         }
         try {
-            var servingOwner = ownership.recordedOwner(stream).orElseThrow();
             closeFrontend(old);
-            publishClosure(RouteClosureStore.sign(servingOwner, proxySession, closureKey));
+            var servingOwner = authorizedOwner == null ? ownership.recordedOwner(stream).orElseThrow() : authorizedOwner;
+            pendingClosure = RouteClosureStore.sign(servingOwner, proxySession, closureKey);
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
             logger.error("M6_FIXTURE_FAILED proxy route close interrupted", stopped);
