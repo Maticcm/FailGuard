@@ -115,7 +115,7 @@ jobs:
           MARIADB_USER: failguard_fixture
           MARIADB_PASSWORD: disposable-ci-fixture
         ports:
-          - 3306/tcp
+          - "127.0.0.1:43306:3306"
         options: >-
           --health-cmd "healthcheck.sh --connect --innodb_initialized"
           --health-interval 5s
@@ -165,6 +165,14 @@ jobs:
           FAILGUARD_TEST_MARIADB_USER: failguard_fixture
           FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
         run: python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence --proxy-database-outage --shared-database-outage
+      - name: Terminate and restart the disposable MariaDB process
+        if: matrix.suite == 'proxy-database'
+        env:
+          FAILGUARD_TEST_MARIADB_SERVICE_ID: ${{ job.services.mariadb.id }}
+          FAILGUARD_TEST_MARIADB_URL: jdbc:mariadb://127.0.0.1:${{ job.services.mariadb.ports[3306] }}/failguard_fixture?sslMode=disable&connectTimeout=3000&socketTimeout=10000
+          FAILGUARD_TEST_MARIADB_USER: failguard_fixture
+          FAILGUARD_TEST_MARIADB_PASSWORD: disposable-ci-fixture
+        run: bash tools/container-database-crash.sh
       - name: Verify stock Velocity restart during live release and staged recovery
         if: matrix.suite == 'proxy-restart'
         env:

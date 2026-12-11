@@ -11,6 +11,7 @@ param(
     [switch]$ProxyLinkPartition,
     [switch]$ProxyDatabaseOutage,
     [switch]$SharedDatabaseOutage,
+    [switch]$SharedDatabaseProcessCrash,
     [switch]$ProxyRestart,
     [switch]$ProxyActiveRestart,
     [switch]$ProxyPrefixRestart,
@@ -21,6 +22,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($SharedDatabaseProcessCrash -and (!$Distributed -or !$ProxyFence)) {
+    throw 'The database crash control requires -Distributed and -ProxyFence.'
+}
 $root = Split-Path -Parent $PSScriptRoot
 $bin = Join-Path (Resolve-Path -LiteralPath $MariaDbHome).Path 'bin'
 $fixture = Join-Path $root ".local/mariadb-tests/$([guid]::NewGuid())"
@@ -35,12 +39,27 @@ $testPassword = [guid]::NewGuid().ToString('N')
 & (Join-Path $bin 'mariadb-install-db.exe') "--datadir=$datadir" "--password=$rootPassword" "--port=$port"
 if ($LASTEXITCODE -ne 0) { throw 'Fixture initialization failed.' }
 
-$stdout = Join-Path $fixture 'stdout.log'
-$stderr = Join-Path $fixture 'stderr.log'
 $arguments = @('--no-defaults', ('"--datadir=' + $datadir + '"'), "--port=$port",
     '--bind-address=127.0.0.1', '--console', '--innodb-flush-log-at-trx-commit=1')
-$process = Start-Process -FilePath (Join-Path $bin 'mariadbd.exe') -ArgumentList $arguments `
-    -WorkingDirectory $fixture -RedirectStandardOutput $stdout -RedirectStandardError $stderr -WindowStyle Hidden -PassThru
+
+function Start-FixtureDatabase([string]$logName) {
+    Start-Process -FilePath (Join-Path $bin 'mariadbd.exe') -ArgumentList $arguments `
+        -WorkingDirectory $fixture -RedirectStandardOutput (Join-Path $fixture "$logName.out.log") `
+        -RedirectStandardError (Join-Path $fixture "$logName.err.log") -WindowStyle Hidden -PassThru
+}
+
+function Wait-FixtureDatabase([Diagnostics.Process]$server, [string]$logName) {
+    $files = @((Join-Path $fixture "$logName.out.log"), (Join-Path $fixture "$logName.err.log"))
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (!(Select-String -Quiet -LiteralPath $files -Pattern 'ready for connections')) {
+        if ($server.HasExited -or $clock.Elapsed.TotalSeconds -gt 20) {
+            throw 'MariaDB fixture did not become ready.'
+        }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
+$process = Start-FixtureDatabase 'initial'
 Write-Output "MariaDB fixture logs: $fixture"
 $fixtureEnv = @{
     MYSQL_PWD = $rootPassword
@@ -54,13 +73,7 @@ foreach ($key in $fixtureEnv.Keys) {
     [Environment]::SetEnvironmentVariable($key, $fixtureEnv[$key], 'Process')
 }
 try {
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while (!(Select-String -Quiet -LiteralPath @($stdout, $stderr) -Pattern 'ready for connections')) {
-        if ($process.HasExited -or $clock.Elapsed.TotalSeconds -gt 30) {
-            throw 'MariaDB fixture did not become ready.'
-        }
-        Start-Sleep -Milliseconds 250
-    }
+    Wait-FixtureDatabase $process 'initial'
     $provision = "CREATE DATABASE failguard_fixture; CREATE USER 'failguard_fixture'@'127.0.0.1' IDENTIFIED BY '$testPassword'; GRANT CREATE, SELECT, INSERT, UPDATE ON failguard_fixture.* TO 'failguard_fixture'@'127.0.0.1';"
     $provision | & (Join-Path $bin 'mariadb.exe') --protocol=tcp --host=127.0.0.1 "--port=$port" --user=root --connect-timeout=5
     if ($LASTEXITCODE -ne 0) { throw 'Fixture user provisioning failed.' }
@@ -75,14 +88,65 @@ try {
         if ($ProxyProcessStall) { $options += '--proxy-process-stall' }
         if ($ProxyLinkPartition) { $options += '--proxy-link-partition' }
         if ($ProxyDatabaseOutage) { $options += '--proxy-database-outage' }
-        if ($SharedDatabaseOutage) { $options += '--shared-database-outage' }
+        if ($SharedDatabaseOutage -or $SharedDatabaseProcessCrash) { $options += '--shared-database-outage' }
         if ($ProxyRestart) { $options += '--proxy-restart' }
         if ($ProxyActiveRestart) { $options += '--proxy-active-restart' }
         if ($ProxyPrefixRestart) { $options += '--proxy-prefix-restart' }
         if ($ProxyRestartTampered) { $options += '--proxy-restart-tampered' }
         foreach ($transfer in $Direction) { $options += @('--direction', $transfer) }
         foreach ($stage in $Boundary) { $options += @('--boundary', $stage) }
-        & python (Join-Path $root 'tools/paper-integration.py') --accept-minecraft-eula --distributed --paper-jar (Join-Path $root '.local/paper.jar') @options
+        $runnerArgs = @((Join-Path $root 'tools/paper-integration.py'), '--accept-minecraft-eula', '--distributed',
+            '--paper-jar', (Join-Path $root '.local/paper.jar')) + $options
+        if ($SharedDatabaseProcessCrash) {
+            $control = Join-Path $fixture 'control'
+            [void][IO.Directory]::CreateDirectory($control)
+            $runnerArgs += @('--database-crash-control', $control)
+            $quoted = @($runnerArgs | ForEach-Object {
+                if ([string]$_ -match '["\r\n]') { throw 'Invalid fixture runner argument.' }
+                '"' + $_ + '"'
+            })
+            $runnerLog = Join-Path $fixture 'runner.log'
+            $runnerError = Join-Path $fixture 'runner.err.log'
+            $python = (Get-Command python -CommandType Application | Select-Object -First 1).Source
+            $runner = Start-Process -FilePath $python `
+                -ArgumentList $quoted -WorkingDirectory $root -WindowStyle Hidden -PassThru `
+                -RedirectStandardOutput $runnerLog -RedirectStandardError $runnerError
+            try {
+                # Retain the handle so Windows PowerShell can read the exit status after the runner exits.
+                [void]$runner.Handle
+                while (!$runner.WaitForExit(100)) {
+                    foreach ($request in (Get-ChildItem -LiteralPath $control -Directory -Filter 'request-*')) {
+                        $stopped = Join-Path $request.FullName 'stopped'
+                        $ready = Join-Path $request.FullName 'ready'
+                        if ((Test-Path -LiteralPath (Join-Path $request.FullName 'crash')) -and
+                            !(Test-Path -LiteralPath $stopped)) {
+                            if ($process.HasExited) { throw 'MariaDB exited before the fixture requested termination.' }
+                            $process.Kill()
+                            if (!$process.WaitForExit(5000)) { throw 'MariaDB fixture did not terminate.' }
+                            Set-Content -LiteralPath $stopped -Value $process.Id
+                        }
+                        if ((Test-Path -LiteralPath (Join-Path $request.FullName 'restart')) -and
+                            (Test-Path -LiteralPath $stopped) -and !(Test-Path -LiteralPath $ready)) {
+                            $process.Dispose()
+                            $process = Start-FixtureDatabase $request.Name
+                            Wait-FixtureDatabase $process $request.Name
+                            Set-Content -LiteralPath $ready -Value $process.Id
+                        }
+                    }
+                }
+                $runner.WaitForExit()
+                Get-Content -LiteralPath $runnerLog, $runnerError
+                if ($runner.ExitCode -ne 0) { throw 'Connected database process-crash fixture failed.' }
+            } finally {
+                if (!$runner.HasExited) {
+                    [void][IO.File]::Create((Join-Path $control 'failed')).Dispose()
+                    if (!$runner.WaitForExit(5000)) { $runner.Kill(); $runner.WaitForExit() }
+                }
+                $runner.Dispose()
+            }
+        } else {
+            & python @runnerArgs
+        }
     } else {
         & (Join-Path $root 'gradlew.bat') -p $root --no-daemon :failguard-database:mariadbTest --warning-mode fail
     }

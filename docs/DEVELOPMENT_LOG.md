@@ -2,6 +2,7 @@
 
 ## 2026-12-11
 
+- Abruptly stopped the disposable MariaDB 11.8.6 process while the primary held its confirmed release. The Windows launcher restarted it on the same address and data directory. MariaDB logged InnoDB checkpoint recovery. Both Paper processes and Velocity stayed alive, login was refused during the outage and the independent client verified the committed read-only view after 14.43 s for withdrawal and 14.23 s for deposit. `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/mariadb-ownership-smoke.ps1 -MariaDbHome .local/mariadb/mariadb-11.8.6-winx64 -Distributed -AcceptMinecraftEula -ProxyFence -SharedDatabaseProcessCrash` exited 0. An earlier run verified both transfers but failed to report the child exit status. The supervisor now retains the process handle and propagates the actual exit code. The Linux service-container lane was added for hosted verification.
 - Shared the immutable committed checkpoint reference between MariaDB readback, route release, successor validation and the planned synchronization pin. The real MariaDB launcher `tools/mariadb-ownership-smoke.ps1 -MariaDbHome .local/mariadb/mariadb-11.8.6-winx64` passed fourteen tests, including no reference before decision, exact digest verification after an ambiguous commit and isolation from caller mutation. Hosted [run 48628115823](https://github.com/Maticcm/FailGuard/actions/runs/48628115823) passed all eight jobs at `dd10d3f`.
 
 ## Synchronization and storage
