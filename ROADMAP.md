@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **16.9%**
 
-**14/83** verified requirements · **14** partial · **10** experimental · **2** blocked · **43** not implemented
+**14/83** verified requirements · **15** partial · **10** experimental · **2** blocked · **42** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -38,7 +38,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | File hashing, Merkle trees and integrity verification | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
 | Incremental synchronization and binary deltas | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | Compression, deduplication and bandwidth optimization | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
-| Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 0 | 0 | 0 | 2 |
+| Intelligent chunk prioritization and predictive caching | 0/2 | 0.0% | 1 | 0 | 0 | 1 |
 | World pruning and storage management | 0/3 | 0.0% | 0 | 0 | 0 | 3 |
 | Performance and adaptive resource management | 1/4 | 25.0% | 0 | 1 | 0 | 2 |
 | Network resilience and automatic recovery | 0/2 | 0.0% | 0 | 1 | 0 | 1 |
@@ -201,7 +201,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| CACHE-01 | [ ] | Explainable chunk scoring | Prefer modified/asset/protected chunks. Score visit history and proximity, report reasons and prevent starvation. |
+| CACHE-01 | 🟡 | Explainable chunk scoring | Standalone tier, numeric weight, reason and aged-budget tests passed. Required work bypasses background scores. Persistent observations and runtime integration remain open. [Chunk priority](docs/CHUNK_PRIORITY.md) |
 | CACHE-02 | [ ] | Bounded candidate prefetch | Predict movement and known destinations while preserving checkpoint priority and resource limits. |
 
 ## World pruning and storage management

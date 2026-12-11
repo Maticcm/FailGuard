@@ -16,6 +16,8 @@
 - AGENT-02 covered directory/file layout transitions in HASH-02. A retained descendant tombstone no longer blocks a live ancestor. A two-way successor regression passed with `./gradlew --no-daemon :failguard-storage:test --warning-mode fail`.
 - AGENT-02 added bounded filesystem hints and persistent coalesced reconciliation requests for FILES-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed actual create/replace/delete watch cases, periodic recovery when coverage is limited, claim races, and restart after forcibly terminating a JVM during an in-flight scan. Inventory and revision integration remain open. [Reconciliation evidence](RECONCILIATION.md)
 - AGENT-02 added bounded background hashing for HASH-02. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified asynchronous streaming, saturation, cancellation, byte limits and shutdown. The Windows merged-tree storage suite also passed. [Pull request #17](https://github.com/Maticcm/FailGuard/pull/17) ? [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48630615724)
+- AGENT-02 added explainable chunk scoring and bounded batch selection for CACHE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified dwell thresholds, reasons, required-order refusal, surplus capacity for aged jobs, duplicate handling and deterministic shuffled inputs. The merged-tree Windows storage suite also passed. [Chunk priority evidence](CHUNK_PRIORITY.md) ? [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48630615494)
+- AGENT-02 strengthened CACHE-01 review coverage with fixed weights, caps and an independent one-slot selection oracle. The targeted ChunkPriorityTest suite passed.
 
 ## 2026-12-09
 
