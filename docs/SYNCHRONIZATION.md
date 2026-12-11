@@ -101,3 +101,13 @@ Preparation distinguishes existing verified content, required local verification
 Retirements are a separate phase for installed paths with verified lineage tombstones. Each binds the old expected artifact and the tombstone revision. Execution must reverify the selected head and all required staged replacements before retiring old content, and compare the old bytes immediately before retirement. The planner records intent and performs no I/O. It grants no serving permissions.
 
 `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified deterministic plans, exact-digest reuse, stale and incomplete lineage rejection, repair, rename-copy ordering, deferred dependencies and tombstone retirement gates.
+
+## Detached staging
+
+The staging worker takes a caller-selected deployment manifest, local policy and a content source. Before opening payloads it validates every live path and category and accounts for file, directory and byte limits. It writes into a private temporary directory, verifies exact length and digest while copying and forces each file. A tree audit then compares every file and expected directory with the manifest, refuses extras and rehashes the staged files. A validated tree is atomically published under its manifest ID. Existing trees are audited before reuse. Tombstones omit files from the new generation and leave older trees intact.
+
+The caller supplies stable private roots and current authorization before using the result. Staging carries no active server path, runtime command execution or world-activation permission. Retention and deletion of abandoned staging after process death are separate work. Same-filesystem atomic publication has process-crash evidence. Directory-entry persistence under power loss and native Windows behavior still need qualification.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified rejection of ineligible, oversized, malformed and corrupted payloads and unexpected tree members. Two child JVMs were forcibly killed on either side of directory publication. Restart rejected the unpublished tree and retried it. The published tree was independently rehashed and compared with the fixture bytes.
+
+The detached result identifies exact verified member paths and BLAKE3 descriptors, and records the durability achieved by that invocation. Rechecking an existing directory yields integrity evidence only. A successful new publication reports forced member files and a same-directory atomic move. No durability enum establishes directory-entry survival through power loss or authorizes serving.

@@ -172,7 +172,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | FILES-01 | 🟡 | File inventory and deployment policy | Hosted Linux and Windows verified stopped stock Paper classification, exact-byte controls, separate roots, Linux symlinks and Windows NTFS junction rejection. The post-manifest integration check remains open. [Native file-policy qualification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) |
-| FILES-02 | 🟡 | Staged install, deletions and revision control | Deterministic deployment dry runs verify the selected manifest lineage, plan content reuse and defer guarded retirements. Execution, activation and rollback remain open. [Transfer planning](docs/SYNCHRONIZATION.md#transfer-planning) |
+| FILES-02 | 🟡 | Staged install, deletions and revision control | Detached deployment verification and atomic staging passed process-kill tests. Storage evidence carries exact members and achieved durability. Authorization, runtime activation and rollback remain open. [Deployment staging](docs/SYNCHRONIZATION.md#detached-staging) |
 | FILES-03 | 🟡 | Stable updates and reconciliation | Bounded watcher hints, periodic reconciliation and a durable coalesced dirty marker passed Linux and process-restart tests. Inventory and revision integration remain open. The independent Linux child-process custody probe passed. [Reconciliation](docs/RECONCILIATION.md) |
 
 ## File hashing, Merkle trees and integrity verification

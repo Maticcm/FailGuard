@@ -16,6 +16,9 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added detached deployment staging for FILES-02. The storage test suite verified policy limits, strict membership and dropped or altered payloads. Two forcibly terminated worker JVMs exercised pre-publication retry and post-publication verification. [Staging evidence](SYNCHRONIZATION.md#detached-staging)
+- AGENT-02 added exact staged membership and achieved durability to detached FILES-02 evidence. The storage suite passed first publication, immutable evidence and readback that reports verification without claiming a fresh file force.
+
 - AGENT-02 added dry-run deployment planning for FILES-02. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed lineage, deterministic download and copy planning, corrupt-destination repair, deferred dependency and conditional retirement tests. Execution and authoritative activation remain open. [Transfer planning](SYNCHRONIZATION.md#transfer-planning)
 
 - AGENT-02 measured experimental in-memory Merkle comparison for HASH-03. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified incremental rebuild equivalence, ordering, duplicate content, rename and tombstone detection. At 100,000 nested files, indexed comparison took 141.66 µs and the sorted linear baseline took 3,245.38 µs. A 100,000-file flat layout favored the linear scan. [Benchmark command, method and results](SYNCHRONIZATION.md#merkle-comparison)
