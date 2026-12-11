@@ -7,6 +7,7 @@ import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.Signature;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.Objects;
 import java.util.Optional;
@@ -21,6 +22,10 @@ public final class ProxyBootStore {
             SELECT boot_generation, predecessor_session, proxy_session, signature
             FROM failguard_proxy_boot_v1 WHERE stream_id = ?
             ORDER BY boot_generation DESC LIMIT 1
+            """;
+    private static final String FIND_GENERATION = """
+            SELECT boot_generation, predecessor_session, proxy_session, signature
+            FROM failguard_proxy_boot_v1 WHERE stream_id = ? AND boot_generation = ?
             """;
     private static final String RECORD = """
             INSERT INTO failguard_proxy_boot_v1 (stream_id, boot_generation, predecessor_session, proxy_session, signature)
@@ -102,17 +107,29 @@ public final class ProxyBootStore {
     Proof readVerified(Connection connection, UUID stream) throws SQLException {
         try (var query = OwnershipStore.statement(connection, FIND)) {
             query.setBytes(1, OwnershipStore.id(stream));
-            try (var rows = query.executeQuery()) {
-                if (!rows.next()) {
-                    return null;
-                }
-                var proof = new Proof(stream, rows.getLong(1), readId(rows.getBytes(2)),
-                        readId(rows.getBytes(3)), rows.getBytes(4));
-                if (!verifies(proof)) {
-                    throw new IllegalStateException("Stored proxy boot proof does not match the pinned identity");
-                }
-                return proof;
+            return readProof(query, stream);
+        }
+    }
+
+    Proof readVerified(Connection connection, UUID stream, long generation) throws SQLException {
+        try (var query = OwnershipStore.statement(connection, FIND_GENERATION)) {
+            query.setBytes(1, OwnershipStore.id(stream));
+            query.setLong(2, generation);
+            return readProof(query, stream);
+        }
+    }
+
+    private Proof readProof(PreparedStatement query, UUID stream) throws SQLException {
+        try (var rows = query.executeQuery()) {
+            if (!rows.next()) {
+                return null;
             }
+            var proof = new Proof(stream, rows.getLong(1), readId(rows.getBytes(2)),
+                    readId(rows.getBytes(3)), rows.getBytes(4));
+            if (!verifies(proof)) {
+                throw new IllegalStateException("Stored proxy boot proof does not match the pinned identity");
+            }
+            return proof;
         }
     }
 

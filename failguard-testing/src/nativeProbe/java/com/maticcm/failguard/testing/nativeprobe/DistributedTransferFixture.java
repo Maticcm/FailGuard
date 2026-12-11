@@ -109,7 +109,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary)
             || ambiguousDatabaseCrash || rollbackDatabaseCrash;
     private final boolean prefixRestartFixture = "proxy-prefix-restart".equals(boundary);
-    private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary) || prefixRestartFixture;
+    private final boolean preownershipRestart = "proxy-preownership-restart".equals(boundary);
+    private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary)
+            || prefixRestartFixture || preownershipRestart;
     private final boolean repeatedRestart = "proxy-repeat-restart".equals(boundary);
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
     private volatile boolean ready;
@@ -496,7 +498,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     switch (boundary) {
                         case "proxy-fence", "proxy-drain", "proxy-prefix", "proxy-stall", "proxy-process-stall",
                              "proxy-link-partition", "proxy-database-outage", "shared-database-outage",
-                             "proxy-active-restart", "proxy-prefix-restart" ->
+                             "proxy-active-restart", "proxy-prefix-restart", "proxy-preownership-restart" ->
                                 requestDrain(database, owners, fence, mutation, channel);
                         case "hold-count-budget", "hold-byte-budget" ->
                                 channel.eventLoop().execute(() -> queuePressureControl(channel));
@@ -691,6 +693,14 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                                 successorClosure = successor;
                                 servingProxy = boot.session();
                                 plugin.getLogger().info("M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED");
+                                if (preownershipRestart) {
+                                    awaitMarker("verify-following-boot");
+                                    servingProxy = awaitProxySuccessor(boots, boot.session());
+                                    if (!successor.isClosedOnFollowingBoot(stream, 1, servingProxy)) {
+                                        throw new IllegalStateException("Current proxy boot cannot use the recorded closure");
+                                    }
+                                    plugin.getLogger().info("M6_STANDBY_FOLLOWING_BOOT_VERIFIED");
+                                }
                                 break;
                             }
                         }
@@ -775,7 +785,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 var lifetime = Duration.ofSeconds(30);
                 java.util.Optional<OwnershipStore.Fence> acquired;
                 if (successorClosure != null) {
-                    acquired = successorClosure.tryAcquireAfterClose(stream, session, 1, lifetime);
+                    acquired = preownershipRestart
+                            ? successorClosure.tryAcquireOnFollowingBoot(stream, session, 1, lifetime, servingProxy)
+                            : successorClosure.tryAcquireAfterClose(stream, session, 1, lifetime);
                 } else if (closures != null) {
                     acquired = closures.tryAcquireAfterClose(stream, session, 1, lifetime);
                 } else {

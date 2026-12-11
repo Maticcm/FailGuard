@@ -137,3 +137,9 @@ The serving-proxy crash cases verified read-only recovery in 14.26 s for withdra
 The partial-release cases observed one slot update and 58 or 31 remaining held objects. Withdrawal and deposit verified read-only recovery in 14.21 s and 14.04 s from abrupt proxy termination.
 
 With all three database paths cut, withdrawal and deposit verified read-only recovery in 14.33 s and 14.18 s from the cut. In each trial all three participants reported loss of MariaDB and the proxy denied a new connection before the network paths were restored.
+
+### Intermediate proxy death before standby ownership
+
+The serving proxy dies while it has a connected player and Paper holds the verified committed release. The first replacement refuses an independent login and durably publishes successor closure. The standby observes closure, then the supervisor kills the first replacement before allowing epoch acquisition. The final boot also refuses a login. Under the ownership lock, the standby verifies the latest boot's signed immediate link to the boot that persisted closure, the historical boot signature, the unchanged committed head and the recorded owner. It then verifies and restores the checkpoint under replacement ownership. Only fresh readiness for the final boot permits admission. The current path covers one direct successor after durable closure within verified same-host custody.
+
+The Windows launcher with `-Distributed -AcceptMinecraftEula -ProxyFence -ProxyPreownershipRestart` verified both directions. The original Paper process stayed alive and rejected the stale drain. An independent client verified the committed read-only inventory and progression after the two abrupt proxy deaths.

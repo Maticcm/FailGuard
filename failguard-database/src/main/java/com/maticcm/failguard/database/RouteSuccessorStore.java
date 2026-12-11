@@ -108,6 +108,34 @@ public final class RouteSuccessorStore {
                 connection -> hasVerifiedClosure(connection, stream, expectedEpoch));
     }
 
+    /** Checks whether the currently recorded boot directly follows the boot that persisted closure. */
+    public boolean isClosedOnFollowingBoot(UUID stream, long epoch, UUID followingBoot) throws SQLException {
+        Objects.requireNonNull(followingBoot);
+        return ownership.inTransaction(connection -> OwnershipStore.lockEpoch(connection, OwnershipStore.id(stream)) == epoch
+                && hasVerifiedEarlierClosure(connection, stream, epoch, followingBoot));
+    }
+
+    /** Transfers ownership only if the direct following boot is still current at the locked decision. */
+    public Optional<Fence> tryAcquireOnFollowingBoot(UUID stream, UUID session, long expectedEpoch,
+                                                     Duration ttl, UUID followingBoot) throws SQLException {
+        Objects.requireNonNull(followingBoot);
+        return ownership.tryAcquire(stream, session, expectedEpoch, ttl,
+                connection -> hasVerifiedEarlierClosure(connection, stream, expectedEpoch, followingBoot));
+    }
+
+    private boolean hasVerifiedEarlierClosure(Connection connection, UUID stream, long epoch, UUID followingBoot)
+            throws SQLException {
+        var closure = find(connection, stream, epoch);
+        var current = boots.readVerified(connection, stream);
+        if (closure == null || current == null || !current.session().equals(followingBoot)
+                || !current.predecessor().equals(successor) || current.generation() - 1 != closure.generation()
+                || !OwnershipStore.hasRecordedOwner(connection, closure.owner())) {
+            return false;
+        }
+        var recordedBoot = boots.readVerified(connection, stream, closure.generation());
+        return matches(closure, recordedBoot, CommitStore.readHead(connection, stream));
+    }
+
     private boolean hasVerifiedClosure(Connection connection, UUID stream, long epoch) throws SQLException {
         var closure = find(connection, stream, epoch);
         return closure != null && OwnershipStore.hasRecordedOwner(connection, closure.owner())

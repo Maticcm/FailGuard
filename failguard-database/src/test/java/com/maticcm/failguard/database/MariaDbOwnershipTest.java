@@ -301,7 +301,7 @@ class MariaDbOwnershipTest {
     }
 
     @Test
-    void aLaterProxyBootCannotUseAnotherSuccessorsClosure(@TempDir java.nio.file.Path directory) throws Exception {
+    void aFollowingProxyBootRequiresTheExactHistoricalClosureAndCurrentSuccession(@TempDir java.nio.file.Path directory) throws Exception {
         var keys = java.security.KeyPairGenerator.getInstance("Ed25519");
         var proxy = keys.generateKeyPair();
         var standby = keys.generateKeyPair();
@@ -318,12 +318,28 @@ class MariaDbOwnershipTest {
                     new StandbyPrepare(journal, standby.getPrivate()).prepare(head));
         }
         assertTrue(new RouteReleaseStore(source, first, proxy.getPublic()).grantCurrentHead(owner, proxy.getPrivate()));
-        boots.claim(stream, second, Optional.of(first), proxy.getPrivate());
+        var intermediateBoot = boots.claim(stream, second, Optional.of(first), proxy.getPrivate());
         var closes = new RouteSuccessorStore(source, first, second, proxy.getPublic());
+        assertFalse(closes.isClosedOnFollowingBoot(stream, 1, third));
         closes.publish(owner, proxy.getPrivate());
         assertTrue(closes.isClosed(stream, 1));
+        assertFalse(closes.isClosedOnFollowingBoot(stream, 1, third));
 
         boots.claim(stream, third, Optional.of(second), proxy.getPrivate());
+        try (var connection = source.getConnection(); var tamper = connection.prepareStatement("""
+                UPDATE failguard_proxy_boot_v1 SET signature = ? WHERE stream_id = ? AND boot_generation = 2
+                """)) {
+            var corrupt = intermediateBoot.signature();
+            corrupt[0] ^= 1;
+            tamper.setBytes(1, corrupt);
+            tamper.setBytes(2, OwnershipStore.id(stream));
+            assertEquals(1, tamper.executeUpdate());
+            assertThrows(IllegalStateException.class, () -> closes.isClosedOnFollowingBoot(stream, 1, third));
+            tamper.setBytes(1, intermediateBoot.signature());
+            assertEquals(1, tamper.executeUpdate());
+        }
+        assertTrue(closes.isClosedOnFollowingBoot(stream, 1, third));
+        assertTrue(closes.tryAcquireOnFollowingBoot(stream, UUID.randomUUID(), 1, TTL, third).isEmpty());
         expire();
         assertTrue(closes.hasPublished(owner));
         assertFalse(closes.isClosed(stream, 1));
@@ -331,6 +347,14 @@ class MariaDbOwnershipTest {
         var current = new RouteSuccessorStore(source, second, third, proxy.getPublic());
         assertThrows(IllegalStateException.class, () -> current.publish(owner, proxy.getPrivate()));
         assertTrue(current.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
+        assertTrue(closes.tryAcquireOnFollowingBoot(stream, UUID.randomUUID(), 1, TTL, second).isEmpty());
+        assertTrue(current.tryAcquireOnFollowingBoot(stream, UUID.randomUUID(), 1, TTL, third).isEmpty());
+        assertFalse(new RouteReleaseStore(source, third, proxy.getPublic())
+                .grantCurrentHead(owner, proxy.getPrivate()));
+        var replacement = closes.tryAcquireOnFollowingBoot(stream, UUID.randomUUID(), 1, TTL, third).orElseThrow();
+        assertEquals(2, replacement.epoch());
+        assertEquals(head.operation(), new CommitStore(source, standby.getPublic()).committedHead(stream)
+                .orElseThrow().operation());
     }
 
     @Test

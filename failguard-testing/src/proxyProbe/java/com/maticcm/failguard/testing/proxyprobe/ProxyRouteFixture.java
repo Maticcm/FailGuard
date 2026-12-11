@@ -62,7 +62,9 @@ public final class ProxyRouteFixture {
     private final boolean watchAuthority = "proxy-database-outage".equals(boundary)
             || "shared-database-outage".equals(boundary) || "proxy-ambiguous-database".equals(boundary)
             || "proxy-rollback-database".equals(boundary);
-    private final boolean activeRestart = "proxy-active-restart".equals(boundary) || "proxy-prefix-restart".equals(boundary);
+    private final boolean preownershipRestart = "proxy-preownership-restart".equals(boundary);
+    private final boolean activeRestart = "proxy-active-restart".equals(boundary)
+            || "proxy-prefix-restart".equals(boundary) || preownershipRestart;
     private final boolean restartRecovery = activeRestart || "proxy-restart".equals(boundary)
             || "proxy-repeat-restart".equals(boundary);
     private OwnershipStore ownership;
@@ -138,6 +140,10 @@ public final class ProxyRouteFixture {
                     restartClosure = new RouteSuccessorStore(database, boot.predecessor(), boot.session(), proxyKey);
                     restartOwner = recordedOwner.orElseThrow();
                     logger.info("M6_PROXY_BOOT_SUCCESSOR");
+                } else if (preownershipRestart && boot != null && boot.generation() == 3
+                        && recordedOwner.filter(owner -> owner.epoch() == 1).isPresent()) {
+                    revoked = true;
+                    logger.info("M6_PROXY_BOOT_AWAITS_INHERITED_CLOSURE");
                 } else if (boot != null && boot.generation() > 1
                         && recordedOwner.filter(owner -> owner.epoch() == 2).isPresent()) {
                     // This boot has no prior frontend. The normal readiness check still governs admission.
