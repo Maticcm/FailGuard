@@ -16,6 +16,8 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added bounded local reader pins for BAND-02. The full Gradle storage test suite verified independent handle lifetimes, child-stream closure before pin release, refusal of corrupt bytes and preservation of permanent references.
+
 - AGENT-02 added bounded revisioned world/dimension protections for PRUNE-02. Gradle storage tests verified durable readback, stale and corrupt updates, and retention when a protected chunk otherwise matched the independent preview evidence.
 
 - AGENT-02 measured fixed and rolling deltas against two stopped stock Paper Anvil/NBT revisions. For the region, 512-byte deltas used roughly 131 kB; full JDK zlib output used about 79 kB. Both 4 KiB planners chose full transfer. Every reconstruction matched the independent target bytes. [Native delta measurement](FIXED_BLOCK_DELTAS.md#native-paper-block-change-sample)

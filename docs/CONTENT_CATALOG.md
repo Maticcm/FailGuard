@@ -11,3 +11,11 @@ Read-only accounting reports catalog payload bytes and existing blobs with no re
 On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified concurrent same-content reuse, duplicate membership, retained identity conflicts, corrupt references, missing and corrupt blobs, byte and count limits and exclusive local custody. Two actual child JVMs were forcibly killed after publishing a blob and after publishing its retained reference. The reopen oracle verified the bytes and exactly the expected reference state.
 
 The full storage suite also verified that a duplicate open in one JVM leaves custody held against an independent child JVM. This uses the shared lock-path reservation from PR #19.
+
+## Local read pins
+
+A reader can pin an existing retained reference under the catalog's exclusive custody. The handle exposes an immutable member descriptor map and bounded read streams. Every opened member is checked against its exact length and digest before the reader is returned. The catalog caps total live pins, pinned membership and child streams. Close ends the pin's child reads before releasing the temporary pin, and catalog close fails while a pin is still active.
+
+Temporary pins preserve local custody for readers. Their release leaves permanent references intact. The authoritative head type, retained-reference release policy and staging receipt binding remain pending coordination. The local pin result gives no serving permission.
+
+`./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified independent sibling handles, exact identity and corruption checks, bounded readers, child closure and permanent reference preservation.
