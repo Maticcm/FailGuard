@@ -1,0 +1,50 @@
+name: Native offline pipeline
+
+on:
+  pull_request:
+    branches: [failguard/foundation]
+    paths:
+      - '.github/workflows/native-offline-pipeline.yml'
+      - 'failguard-storage/src/**/sync/**'
+      - 'failguard-storage/src/**/reconcile/**'
+      - 'failguard-storage/src/**/transfer/**'
+      - 'failguard-storage/src/**/fs/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offline-pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-pipeline:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Run offline pipeline integration tests
+        shell: pwsh
+        run: |
+          $wrapper = if ($IsWindows) { '.\gradlew.bat' } else { './gradlew' }
+          & $wrapper --no-daemon :failguard-storage:test --tests '*DeploymentPipelineTest' --warning-mode fail
+          exit $LASTEXITCODE
+      - name: Upload integration evidence
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: offline-pipeline-${{ matrix.runner }}
+          retention-days: 7
+          path: failguard-storage/build/test-results/test/TEST-*DeploymentPipelineTest.xml

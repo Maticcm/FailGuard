@@ -16,6 +16,11 @@
 
 ## Synchronization and storage
 
+- AGENT-02 added independent hosted Linux and Windows jobs for the existing offline pipeline integration suite. Each platform passed all four cases with zero failures or skips in hosted run `48632721739`. [Offline pipeline](OFFLINE_PIPELINE.md)
+- AGENT-02 verified the detached pipeline’s exact-member integrity receipt and distinct publication and recheck durability outcomes. `./gradlew --no-daemon clean test --warning-mode fail` passed 57 tests including 49 storage tests. [Offline pipeline](OFFLINE_PIPELINE.md)
+- AGENT-02 connected offline discovery, exact-byte approval, reconciliation, lineage planning, resumable transfer and verified staging. `./gradlew --no-daemon clean test --warning-mode fail` passed 55 tests, 47 in storage. The integrated child receiver was forcibly killed after one chunk, and a fresh pipeline published the exact staged bytes. [Offline pipeline evidence](OFFLINE_PIPELINE.md)
+- AGENT-02 added end-to-end WatchService-triggered publication and both directions of approved directory/file replacement in FILES-02 and FILES-03. The Linux clean aggregate passed 57 tests, including 49 storage cases.
+
 - AGENT-02 added bounded unpublished deployment cleanup under the publisher’s local storage lock. `./gradlew --no-daemon clean test --warning-mode fail` passed 33 tests, including process-death controls on both sides of staging publication. With the opt-in private 2 MiB Linux `tmpfs` fixture, all 34 tests passed and the predecessor survived a real capacity error before successful retry. [Cleanup evidence](SYNCHRONIZATION.md#abandoned-deployment-staging)
 
 - AGENT-02 added a bounded persistent cache experiment for HASH-03. The storage suite verified corrupt and mismatched cache rebuilds. The 100,000-entry nested benchmark measured 136.66 ms cached open and 255.55 ms clean build. [Merkle evidence](SYNCHRONIZATION.md#persistent-merkle-cache)

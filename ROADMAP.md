@@ -172,8 +172,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | FILES-01 | 🟡 | File inventory and deployment policy | Hosted Linux and Windows verified stopped stock Paper classification, exact-byte controls, separate roots, Linux symlinks and Windows NTFS junction rejection. The post-manifest integration check remains open. [Native file-policy qualification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) |
-| FILES-02 | 🟡 | Staged install, deletions and revision control | Detached deployment verification and atomic staging passed process-kill tests. Storage evidence carries exact members and achieved durability. Authorization, runtime activation and rollback remain open. [Deployment staging](docs/SYNCHRONIZATION.md#detached-staging) |
-| FILES-03 | 🟡 | Stable updates and reconciliation | Bounded watcher hints, periodic reconciliation and a durable coalesced dirty marker passed Linux and process-restart tests. Inventory and revision integration remain open. The independent Linux child-process custody probe passed. [Reconciliation](docs/RECONCILIATION.md) |
+| FILES-02 | 🟡 | Staged install, deletions and revision control | Standalone deployment reconciliation, lineage planning, staging, exact-member integrity receipts and guarded directory/file transitions passed together. Activation and rollback authorization remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
+| FILES-03 | 🟡 | Stable updates and reconciliation | Native Linux and Windows watch events drive exact-byte generation publication before reconciliation acknowledgment. Hosted pipeline tests verify restart and resume on both. Runtime scheduling and integration remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 
 ## File hashing, Merkle trees and integrity verification
 
@@ -187,7 +187,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | Local chunk reception passed process-death tests and rejects a second process after a duplicate same-JVM open. Authenticated transport, quotas, quarantining and revision integration remain open. [Chunk transfer](docs/CHUNK_TRANSFER.md) |
+| DELTA-01 | 🟡 | Bounded resumable chunk and file transfer | The offline pipeline resumed staging after receiver process death and verified final bytes. Authenticated transport, quotas and quarantine remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 | DELTA-02 | 🧪 | Binary delta evaluation and fallback | Fixed and rolling deltas measured seeded cases and two offline Paper Anvil/NBT revisions. Full compressed transfer beat the uncompressed deltas in the native sample. Native-record and content-defined comparisons remain open. [Fixed-block experiment](docs/FIXED_BLOCK_DELTAS.md) |
 
 ## Compression, deduplication and bandwidth optimization
