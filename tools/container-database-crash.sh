@@ -9,7 +9,7 @@ binding="$(docker port "$container" 3306/tcp)"
 
 control="$(mktemp -d)"
 python3 tools/paper-integration.py --accept-minecraft-eula --distributed --proxy-fence \
-    --shared-database-outage --database-crash-control "$control" &
+    --shared-database-outage --ambiguous-database-crash --database-crash-control "$control" &
 runner=$!
 trap 'touch "$control/failed"; wait "$runner" || true' EXIT
 

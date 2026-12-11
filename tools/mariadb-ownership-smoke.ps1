@@ -12,6 +12,7 @@ param(
     [switch]$ProxyDatabaseOutage,
     [switch]$SharedDatabaseOutage,
     [switch]$SharedDatabaseProcessCrash,
+    [switch]$AmbiguousDatabaseProcessCrash,
     [switch]$ProxyRestart,
     [switch]$ProxyActiveRestart,
     [switch]$ProxyPrefixRestart,
@@ -22,7 +23,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($SharedDatabaseProcessCrash -and (!$Distributed -or !$ProxyFence)) {
+$superviseCrash = $SharedDatabaseProcessCrash -or $AmbiguousDatabaseProcessCrash
+if ($superviseCrash -and (!$Distributed -or !$ProxyFence)) {
     throw 'The database crash control requires -Distributed and -ProxyFence.'
 }
 $root = Split-Path -Parent $PSScriptRoot
@@ -89,6 +91,7 @@ try {
         if ($ProxyLinkPartition) { $options += '--proxy-link-partition' }
         if ($ProxyDatabaseOutage) { $options += '--proxy-database-outage' }
         if ($SharedDatabaseOutage -or $SharedDatabaseProcessCrash) { $options += '--shared-database-outage' }
+        if ($AmbiguousDatabaseProcessCrash) { $options += '--ambiguous-database-crash' }
         if ($ProxyRestart) { $options += '--proxy-restart' }
         if ($ProxyActiveRestart) { $options += '--proxy-active-restart' }
         if ($ProxyPrefixRestart) { $options += '--proxy-prefix-restart' }
@@ -97,7 +100,7 @@ try {
         foreach ($stage in $Boundary) { $options += @('--boundary', $stage) }
         $runnerArgs = @((Join-Path $root 'tools/paper-integration.py'), '--accept-minecraft-eula', '--distributed',
             '--paper-jar', (Join-Path $root '.local/paper.jar')) + $options
-        if ($SharedDatabaseProcessCrash) {
+        if ($superviseCrash) {
             $control = Join-Path $fixture 'control'
             [void][IO.Directory]::CreateDirectory($control)
             $runnerArgs += @('--database-crash-control', $control)

@@ -91,12 +91,14 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private final Path playerAdvancements;
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean rollbackFixture = "baseline-rollback".equals(boundary) || "proxy-rollback".equals(boundary);
-    private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary) || "proxy-ambiguous".equals(boundary);
+    private final boolean ambiguousDatabaseCrash = "proxy-ambiguous-database".equals(boundary);
+    private final boolean ambiguousCommit = "ambiguous-commit".equals(boundary)
+            || "proxy-ambiguous".equals(boundary) || ambiguousDatabaseCrash;
     private final boolean stallFixture = "proxy-stall".equals(boundary);
     private final boolean processStallFixture = "proxy-process-stall".equals(boundary);
     private final boolean linkPartitionFixture = "proxy-link-partition".equals(boundary);
     private final boolean databaseOutageFixture = "proxy-database-outage".equals(boundary);
-    private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary);
+    private final boolean sharedOutageFixture = "shared-database-outage".equals(boundary) || ambiguousDatabaseCrash;
     private final boolean prefixRestartFixture = "proxy-prefix-restart".equals(boundary);
     private final boolean activeRestartFixture = "proxy-active-restart".equals(boundary) || prefixRestartFixture;
     private final int transportPort = Integer.getInteger("failguard.fixture.transportPort");
