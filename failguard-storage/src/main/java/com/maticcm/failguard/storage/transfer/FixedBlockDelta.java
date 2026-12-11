@@ -13,10 +13,10 @@ import org.bouncycastle.crypto.digests.Blake3Digest;
 
 /** Experimental fixed-block reconstruction for bounded extents. */
 public final class FixedBlockDelta {
-    private static final int MAX_BYTES = 4 * 1024 * 1024;
-    private static final int MIN_BLOCK_BYTES = 256;
-    private static final int MAX_BLOCK_BYTES = 64 * 1024;
-    private static final int MAX_OPERATIONS = MAX_BYTES / MIN_BLOCK_BYTES;
+    static final int MAX_BYTES = 4 * 1024 * 1024;
+    static final int MIN_BLOCK_BYTES = 256;
+    static final int MAX_BLOCK_BYTES = 64 * 1024;
+    static final int MAX_OPERATIONS = MAX_BYTES / MIN_BLOCK_BYTES;
     private static final int HEADER_ESTIMATE = 80;
     private static final HexFormat HEX = HexFormat.of();
     private static final Pattern DIGEST = Pattern.compile("[0-9a-f]{64}");
@@ -142,7 +142,7 @@ public final class FixedBlockDelta {
         return target;
     }
 
-    private static String hash(byte[] bytes, int offset, int length) throws InterruptedIOException {
+    static String hash(byte[] bytes, int offset, int length) throws InterruptedIOException {
         var digest = new Blake3Digest();
         int end = offset + length;
         for (int position = offset; position < end; ) {
@@ -156,7 +156,7 @@ public final class FixedBlockDelta {
         return HEX.formatHex(result);
     }
 
-    private static void checkInterrupted() throws InterruptedIOException {
+    static void checkInterrupted() throws InterruptedIOException {
         if (Thread.currentThread().isInterrupted()) {
             throw new InterruptedIOException("Delta operation interrupted");
         }

@@ -16,6 +16,9 @@
 
 ## Synchronization and storage
 
+- AGENT-02 measured fixed and rolling deltas against two stopped stock Paper Anvil/NBT revisions. For the region, 512-byte deltas used roughly 131 kB; full JDK zlib output used about 79 kB. Both 4 KiB planners chose full transfer. Every reconstruction matched the independent target bytes. [Native delta measurement](FIXED_BLOCK_DELTAS.md#native-paper-block-change-sample)
+- AGENT-02 compared rolling and fixed deltas for DELTA-02. The storage suite passed including the explicit weak-checksum collision control. The rolling one-byte insertion selected 2,390 estimated bytes versus 1,048,577 for the fixed full-extent fallback. [Rolling comparison](FIXED_BLOCK_DELTAS.md#rolling-window-comparison)
+
 - AGENT-02 added bounded persistent observations for CACHE-01. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified cross-region queries, negative coordinates, corruption recovery and two child JVM kills around derived-region publication. Runtime collection and checkpoint binding remain open. [Chunk metadata](CHUNK_METADATA.md)
 - AGENT-02 verified that ChunkMetadataIndex holds Linux OS custody against an independent child process after a rejected same-JVM duplicate open. `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` passed.
 
