@@ -13,7 +13,7 @@ if (nativeVelocityJar.isPresent) {
         add(proxyProbe.compileOnlyConfigurationName, project(":failguard-velocity"))
         add(proxyProbe.compileOnlyConfigurationName, project(":failguard-database"))
         add(proxyProbe.compileOnlyConfigurationName, project(":failguard-storage"))
-        add(proxyProbe.implementationConfigurationName, "org.mariadb.jdbc:mariadb-java-client:3.5.7")
+        add(proxyProbe.implementationConfigurationName, "org.mariadb.jdbc:mariadb-java-client:3.5.11")
     }
     tasks.register<Jar>("proxyProbeJar") {
         archiveBaseName.set("FailGuard-ProxyProbe")
@@ -58,7 +58,7 @@ if (nativePaperHome.isPresent) {
         add(nativeProbe.compileOnlyConfigurationName, project(":failguard-paper"))
         add(nativeProbe.compileOnlyConfigurationName, project(":failguard-database"))
         add(nativeProbe.compileOnlyConfigurationName, project(":failguard-storage"))
-        add(nativeProbe.implementationConfigurationName, "org.mariadb.jdbc:mariadb-java-client:3.5.7")
+        add(nativeProbe.implementationConfigurationName, "org.mariadb.jdbc:mariadb-java-client:3.5.11")
     }
     tasks.register<Jar>("nativeProbeJar") {
         archiveBaseName.set("FailGuard-NativeTransferProbe")

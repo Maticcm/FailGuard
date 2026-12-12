@@ -13,4 +13,4 @@
 
 Bouncy Castle bcprov-jdk18on 1.87 supplies BLAKE3 to the bundled storage module. Both plugin JARs include the upstream `META-INF/LICENSE.md` and the multi-release classes. The original signed-archive metadata applies to the upstream JAR and is excluded when repackaging.
 
-MariaDB Connector/J 3.5.7 is pinned and packaged in the database integration probes. The shipped Paper service accepts a configured `DataSource`. The shipped Paper and Velocity JARs omit Connector/J. Commercial distribution requires per-version provenance, compatibility, license and vulnerability review of the packaged dependencies.
+MariaDB Connector/J 3.5.11 is pinned for the real MariaDB tests and packaged in the Paper and Velocity integration probes. This fixture-only maintenance update replaces 3.5.7. The shipped Paper service accepts a configured `DataSource`. The shipped Paper and Velocity JARs omit Connector/J. Commercial distribution requires per-version provenance, compatibility, license and vulnerability review of the packaged dependencies.

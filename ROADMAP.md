@@ -254,7 +254,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | SEC-01 | [ ] | Secure pairing and deployable peer identity | Short-lived one-time bootstrap, TLS trust, rotation/revocation, limits and validated database TLS. |
 | SEC-02 | [ ] | Bounded input and least privilege | Constrain messages, file paths and root permissions. Protect credentials, logs, grants and dashboard sessions. |
-| SEC-03 | [ ] | Security review, dependency scan and supply chain | Pin and verify dependencies, release tooling, notices and SBOM. Test malicious inputs and access paths. |
+| SEC-03 | [ ] | Security review, dependency scan and supply chain | The MariaDB integration probes pin Connector/J 3.5.11 following advisory triage. Release dependency verification, notices, SBOM and broader access-path qualification remain open. [Dependency evidence](docs/DEPENDENCIES.md) |
 
 ## Third-party plugin compatibility
 
