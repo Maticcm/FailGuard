@@ -6,6 +6,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -15,6 +16,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -39,7 +41,9 @@ public final class DeploymentStaging {
     }
 
     /** Storage evidence for a specific staging invocation. Filesystem directory persistence is unqualified. */
-    public enum Durability { VERIFIED_ONLY, FILES_FORCED_AND_ATOMICALLY_PUBLISHED }
+    public enum Durability {
+        VERIFIED_ONLY, FILES_FORCED_AND_ATOMICALLY_PUBLISHED, FORCED_FILES_WITH_ATOMIC_PUBLICATION_RECORD
+    }
 
     /** Evidence for detached bytes. The serving coordinator must independently decide activation. */
     public record Staged(String manifestId, Path directory, Map<ArtifactPath, DeploymentManifest.Artifact> members,
@@ -54,6 +58,89 @@ public final class DeploymentStaging {
     }
 
     private record Layout(Set<Path> directories, int files, long bytes) {
+    }
+
+    /** Exclusive custody for the published deployment held by a detached replica in this root. */
+    final class ReplicaPin implements AutoCloseable {
+        private final DeploymentManifest manifest;
+        private final LocalCustody custody;
+
+        private ReplicaPin(DeploymentManifest manifest, LocalCustody custody) {
+            this.manifest = manifest;
+            this.custody = custody;
+        }
+
+        synchronized Staged verify() throws IOException {
+            if (!custody.isValid()) {
+                throw new IOException("Replica deployment custody is closed");
+            }
+            return DeploymentStaging.this.verify(manifest);
+        }
+
+        synchronized void establishPublication() throws IOException {
+            Staged staged = verify();
+            if (Files.exists(publicationRecord(), LinkOption.NOFOLLOW_LINKS)) {
+                verifyPublicationRecord();
+                return;
+            }
+            for (ArtifactPath artifact : staged.members().keySet()) {
+                checkInterrupted();
+                Path file = resolve(staged.directory(), artifact);
+                try (var channel = FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                    channel.force(true);
+                }
+            }
+            Path pending = root.resolve(".replica-publication.part");
+            Files.deleteIfExists(pending);
+            try {
+                var bytes = ByteBuffer.wrap(publicationBytes());
+                try (var channel = FileChannel.open(pending, StandardOpenOption.CREATE_NEW,
+                        StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                    while (bytes.hasRemaining()) {
+                        channel.write(bytes);
+                    }
+                    channel.force(true);
+                }
+                checkInterrupted();
+                Files.move(pending, publicationRecord(), StandardCopyOption.ATOMIC_MOVE);
+            } finally {
+                Files.deleteIfExists(pending);
+            }
+            verifyPublication();
+        }
+
+        synchronized void verifyPublication() throws IOException {
+            verify();
+            verifyPublicationRecord();
+        }
+
+        private void verifyPublicationRecord() throws IOException {
+            Path record = publicationRecord();
+            byte[] expected = publicationBytes();
+            if (!Files.isRegularFile(record, LinkOption.NOFOLLOW_LINKS)
+                    || !record.equals(record.toRealPath()) || Files.size(record) != expected.length) {
+                throw new IOException("Invalid replica deployment publication record");
+            }
+            try (var input = Files.newInputStream(record, LinkOption.NOFOLLOW_LINKS)) {
+                if (!Arrays.equals(expected, input.readNBytes(expected.length + 1))) {
+                    throw new IOException("Replica deployment publication record differs from its manifest");
+                }
+            }
+        }
+
+        private Path publicationRecord() {
+            return root.resolve(".replica-publication-" + manifest.id());
+        }
+
+        private byte[] publicationBytes() {
+            return ("FailGuard local replica deployment publication v1\n" + manifest.id() + "\n")
+                    .getBytes(StandardCharsets.US_ASCII);
+        }
+
+        @Override
+        public synchronized void close() throws IOException {
+            custody.close();
+        }
     }
 
     private final Path root;
@@ -187,6 +274,10 @@ public final class DeploymentStaging {
 
     private LocalCustody acquire() throws IOException {
         return LocalCustody.acquire(root.resolve("deployment-staging.lock"));
+    }
+
+    ReplicaPin pinReplica(DeploymentManifest manifest) throws IOException {
+        return new ReplicaPin(manifest, LocalCustody.acquire(root.resolve("replica-deployment.lock")));
     }
 
     public Staged verify(DeploymentManifest manifest) throws IOException {

@@ -25,17 +25,19 @@ public final class DetachedReplica {
         }
     }
 
-    /** Local evidence holds the journal pin open. The caller owns the private immutable deployment root. */
+    /** Local evidence holds both the journal and the private deployment custody open. */
     public static final class Prepared implements AutoCloseable {
         private final DeploymentStaging.Staged checkedDeployment;
         private final DeploymentStaging.Durability deploymentDurability;
         private final RecoveryMembers.Verified journal;
+        private final DeploymentStaging.ReplicaPin deployment;
 
         private Prepared(DeploymentStaging.Staged checkedDeployment, DeploymentStaging.Durability deploymentDurability,
-                         RecoveryMembers.Verified journal) {
+                         RecoveryMembers.Verified journal, DeploymentStaging.ReplicaPin deployment) {
             this.checkedDeployment = checkedDeployment;
             this.deploymentDurability = deploymentDurability;
             this.journal = journal;
+            this.deployment = deployment;
         }
 
         public DeploymentStaging.Staged checkedDeployment() {
@@ -50,13 +52,23 @@ public final class DetachedReplica {
             return journal.receipt();
         }
 
-        public InputStream openJournalMember(JournalKey key) throws IOException {
+        public synchronized InputStream openJournalMember(JournalKey key) throws IOException {
             return journal.open(key);
         }
 
+        synchronized void establishDeploymentPublication() throws IOException {
+            deployment.establishPublication();
+        }
+
+        synchronized void reverifyPublication() throws IOException {
+            journal.reverify();
+            deployment.verifyPublication();
+        }
+
         @Override
-        public void close() throws IOException {
+        public synchronized void close() throws IOException {
             journal.close();
+            deployment.close();
         }
     }
 
@@ -94,7 +106,17 @@ public final class DetachedReplica {
             throws IOException {
         try {
             String manifestId = journal.receipt().selection().generation().deploymentManifestId();
-            return new Prepared(deployment.verify(manifestId), durability, journal);
+            var pin = deployment.pinReplica(manifestId);
+            try {
+                return new Prepared(pin.verify(), durability, journal, pin);
+            } catch (IOException | RuntimeException | Error failure) {
+                try {
+                    pin.close();
+                } catch (IOException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                }
+                throw failure;
+            }
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 journal.close();

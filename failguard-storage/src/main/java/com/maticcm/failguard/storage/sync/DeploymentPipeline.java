@@ -303,6 +303,10 @@ public final class DeploymentPipeline {
         return staging.verify(manifests.load(manifestId));
     }
 
+    DeploymentStaging.ReplicaPin pinReplica(String manifestId) throws IOException {
+        return staging.pinReplica(manifests.load(manifestId));
+    }
+
     private Path receive(Path root, ArtifactPath path, DeploymentManifest.Artifact artifact,
                          DownloadBudget downloads, Runnable afterChunk) throws IOException {
         if (artifact.size() > artifactLimit) {

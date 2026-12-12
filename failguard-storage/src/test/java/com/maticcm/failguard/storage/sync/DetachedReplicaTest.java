@@ -25,6 +25,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.io.TempDir;
 class DetachedReplicaTest {
     private static final UUID NODE = new UUID(2, 1);
     private static final UUID DEPLOYMENT = new UUID(2, 2);
+    private static final UUID REPLICA = new UUID(2, 3);
     private static final ArtifactPath PAPER = new ArtifactPath("paper.jar");
     private static final ArtifactPath PLUGIN = new ArtifactPath("plugins/fixture.jar");
     private static final byte[] COMMON = {1, 2};
@@ -216,6 +219,139 @@ class DetachedReplicaTest {
         }
     }
 
+    @Test
+    void readinessBindsTheExactCurrentAttemptAndKeepsBothStoragePins() throws Exception {
+        try (var catalog = catalog();
+             var readiness = ReplicaReadiness.open(temp.toRealPath(), REPLICA, rebuild(catalog))) {
+            var selection = selection(currentId);
+            var attempt = new ReplicaReadiness.Attempt(new UUID(4, 1), NODE, 2, selection, readiness.instance());
+            var current = new AtomicReference<>(attempt);
+            for (var stale : List.of(
+                    new ReplicaReadiness.Attempt(new UUID(4, 2), NODE, 2, selection, readiness.instance()),
+                    new ReplicaReadiness.Attempt(attempt.id(), new UUID(4, 3), 2, selection, readiness.instance()),
+                    new ReplicaReadiness.Attempt(attempt.id(), NODE, 3, selection, readiness.instance()),
+                    new ReplicaReadiness.Attempt(attempt.id(), NODE, 2, selection(oldId), readiness.instance()),
+                    new ReplicaReadiness.Attempt(attempt.id(), NODE, 2, selection,
+                            new ReplicaReadiness.Instance(new UUID(4, 4), readiness.instance().custody())),
+                    new ReplicaReadiness.Attempt(attempt.id(), NODE, 2, selection,
+                            new ReplicaReadiness.Instance(REPLICA, new UUID(4, 5))))) {
+                current.set(stale);
+                assertThrows(IOException.class, () -> readiness.prepare(attempt, current::get, transfer(),
+                        List.of(MEMBER), member -> fail("A stale attempt opened recovery bytes")));
+            }
+            assertEquals(0, catalog.inspect().references());
+            current.set(attempt);
+            try (var held = readiness.prepare(attempt, current::get, transfer(), List.of(MEMBER), DetachedReplicaTest::journal)) {
+                var evidence = held.evidence(current::get);
+                assertEquals(attempt, evidence.attempt());
+                assertEquals(selection.id(), evidence.recoverySelectionId());
+                assertEquals(selection.memberSetId(), evidence.memberSetId());
+                assertEquals(RecoveryMembers.Durability.CATALOG_FILES_FORCED_AND_ATOMICALLY_PUBLISHED,
+                        evidence.journalDurability());
+                assertThrows(IOException.class, readiness::close);
+                assertThrows(IOException.class, catalog::close);
+                assertThrows(IOException.class, () -> rebuild(catalog).reopen(selection));
+                assertThrows(IOException.class, () -> ReplicaReadiness.open(temp.toRealPath(), REPLICA, rebuild(catalog)));
+
+                current.set(null);
+                assertThrows(IOException.class, () -> held.evidence(current::get));
+                current.set(attempt);
+                assertThrows(IOException.class, () -> held.evidence(current::get));
+            }
+            assertEquals(1, catalog.inspect().references());
+        }
+    }
+
+    @Test
+    void restartedReplicaRequiresFreshCustodyAndRepeatPublicationQualification() throws Exception {
+        var selection = selection(currentId);
+        ReplicaReadiness.Attempt old;
+        try (var catalog = catalog();
+             var first = ReplicaReadiness.open(temp.toRealPath(), REPLICA, rebuild(catalog))) {
+            old = new ReplicaReadiness.Attempt(new UUID(4, 1), NODE, 2, selection, first.instance());
+            try (var held = first.prepare(old, () -> old, transfer(), List.of(MEMBER), DetachedReplicaTest::journal)) {
+                assertEquals(old, held.evidence(() -> old).attempt());
+            }
+            try (var integrity = rebuild(catalog).reopen(selection)) {
+                assertEquals(DeploymentStaging.Durability.VERIFIED_ONLY, integrity.deploymentDurability());
+            }
+        }
+        try (var catalog = catalog();
+             var restarted = ReplicaReadiness.open(temp.toRealPath(), REPLICA, rebuild(catalog))) {
+            assertNotEquals(old.replica().custody(), restarted.instance().custody());
+            assertThrows(IOException.class, () -> restarted.prepare(old, () -> old, transfer(), List.of(MEMBER),
+                    member -> fail("The old custody instance must not reopen an attempt")));
+            var fresh = new ReplicaReadiness.Attempt(new UUID(4, 2), NODE, 2, selection, restarted.instance());
+            try (var held = restarted.prepare(fresh, () -> fresh, transfer(), List.of(MEMBER),
+                    member -> fail("Verified retained bytes should be reused"))) {
+                var evidence = held.evidence(() -> fresh);
+                assertEquals(fresh, evidence.attempt());
+                assertEquals(DeploymentStaging.Durability.FORCED_FILES_WITH_ATOMIC_PUBLICATION_RECORD,
+                        evidence.deploymentDurability());
+                assertEquals(RecoveryMembers.Durability.CATALOG_FILES_FORCED_AND_ATOMICALLY_PUBLISHED,
+                        evidence.journalDurability());
+            }
+        }
+    }
+
+    @Test
+    void readinessRejectsAuthorityChangeDuringReverificationAndLaterMemberCorruption() throws Exception {
+        var selection = selection(currentId);
+        try (var catalog = catalog();
+             var readiness = ReplicaReadiness.open(temp.toRealPath(), REPLICA, rebuild(catalog))) {
+            var attempt = new ReplicaReadiness.Attempt(new UUID(4, 1), NODE, 2, selection, readiness.instance());
+            var successor = new ReplicaReadiness.Attempt(new UUID(4, 2), NODE, 2, selection, readiness.instance());
+            var reads = new AtomicInteger();
+            assertThrows(IOException.class, () -> readiness.prepare(attempt,
+                    () -> reads.incrementAndGet() < 3 ? attempt : successor,
+                    transfer(), List.of(MEMBER), DetachedReplicaTest::journal));
+            assertEquals(3, reads.get());
+            Path journal = content.resolve("blobs").resolve(MEMBER.blob().digest());
+            byte[] corrupt = CANONICAL.clone();
+            corrupt[corrupt.length - 1] ^= 1;
+            try (var held = readiness.prepare(successor, () -> successor, transfer(), List.of(MEMBER),
+                    member -> fail("Verified retained bytes should be reused"))) {
+                Files.write(journal, corrupt);
+                assertThrows(IOException.class, () -> held.evidence(() -> successor));
+            }
+            Files.write(journal, CANONICAL);
+            var finalAttempt = new ReplicaReadiness.Attempt(new UUID(4, 3), NODE, 2, selection, readiness.instance());
+            try (var held = readiness.prepare(finalAttempt, () -> finalAttempt, transfer(),
+                    List.of(MEMBER), DetachedReplicaTest::journal)) {
+                Files.write(staged.resolve(currentId).resolve(PLUGIN.value()), OLD);
+                assertThrows(IOException.class, () -> held.evidence(() -> finalAttempt));
+            }
+        }
+    }
+
+    @Test
+    void readinessDoesNotReuseACorruptDeploymentPublicationRecord() throws Exception {
+        var selection = selection(currentId);
+        Path publication = staged.resolve(".replica-publication-" + currentId);
+        try (var catalog = catalog();
+             var readiness = ReplicaReadiness.open(temp.toRealPath(), REPLICA, rebuild(catalog))) {
+            var attempt = new ReplicaReadiness.Attempt(new UUID(4, 1), NODE, 2, selection, readiness.instance());
+            try (var held = readiness.prepare(attempt, () -> attempt, transfer(), List.of(MEMBER),
+                    DetachedReplicaTest::journal)) {
+                assertEquals(DeploymentStaging.Durability.FORCED_FILES_WITH_ATOMIC_PUBLICATION_RECORD,
+                        held.evidence(() -> attempt).deploymentDurability());
+                byte[] corrupt = Files.readAllBytes(publication);
+                corrupt[0] ^= 1;
+                Files.write(publication, corrupt);
+                assertThrows(IOException.class, () -> held.evidence(() -> attempt));
+            }
+        }
+        try (var catalog = catalog();
+             var restarted = ReplicaReadiness.open(temp.toRealPath(), REPLICA, rebuild(catalog))) {
+            var fresh = new ReplicaReadiness.Attempt(new UUID(4, 2), NODE, 2, selection, restarted.instance());
+            assertThrows(IOException.class, () -> restarted.prepare(fresh, () -> fresh, transfer(), List.of(MEMBER),
+                    member -> fail("Deployment record verification should reuse existing journal bytes")));
+            try (var integrity = rebuild(catalog).reopen(selection)) {
+                assertEquals(DeploymentStaging.Durability.VERIFIED_ONLY, integrity.deploymentDurability());
+            }
+        }
+    }
+
     public static final class Worker {
         public static void main(String[] args) throws Exception {
             Path root = Path.of(args[0]);
@@ -271,6 +407,11 @@ class DetachedReplicaTest {
                 MutationCodec.blake3(CANONICAL));
         return new Selection(new RecoveryGeneration(head, deployment), RecoveryMembers.PAPER_SINGLE_CHEST_V1,
                 new UUID(3, 3), "minecraft:overworld", "paper-26.3-273/single-chest", List.of(MEMBER));
+    }
+
+    private static ByteArrayInputStream journal(Descriptor member) {
+        assertEquals(MEMBER, member);
+        return new ByteArrayInputStream(CANONICAL);
     }
 
     private static String digest(byte[] bytes) {
