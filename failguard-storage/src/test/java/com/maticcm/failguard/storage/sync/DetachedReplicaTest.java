@@ -250,10 +250,15 @@ class DetachedReplicaTest {
                 assertThrows(IOException.class, () -> rebuild(catalog).reopen(selection));
                 assertThrows(IOException.class, () -> ReplicaReadiness.open(temp.toRealPath(), REPLICA, rebuild(catalog)));
 
-                current.set(null);
+                var member = held.openJournalMember(current::get, MEMBER.key());
+                assertEquals(JOURNAL, MutationCodec.decode(member.readAllBytes()));
+                var reads = new AtomicInteger();
+                assertThrows(IOException.class, () -> held.openJournalMember(
+                        () -> reads.incrementAndGet() == 1 ? attempt : null, MEMBER.key()));
+                assertEquals(2, reads.get());
                 assertThrows(IOException.class, () -> held.evidence(current::get));
-                current.set(attempt);
-                assertThrows(IOException.class, () -> held.evidence(current::get));
+                held.close();
+                assertThrows(IOException.class, member::read);
             }
             assertEquals(1, catalog.inspect().references());
         }

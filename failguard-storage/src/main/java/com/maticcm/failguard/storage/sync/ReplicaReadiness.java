@@ -2,9 +2,11 @@ package com.maticcm.failguard.storage.sync;
 
 import com.maticcm.failguard.storage.content.RecoveryMembers;
 import com.maticcm.failguard.storage.content.RecoveryMembers.Descriptor;
+import com.maticcm.failguard.storage.content.RecoveryMembers.JournalKey;
 import com.maticcm.failguard.storage.content.RecoveryMembers.Selection;
 import com.maticcm.failguard.storage.fs.LocalCustody;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
@@ -69,11 +71,36 @@ public final class ReplicaReadiness implements AutoCloseable {
                             observed.durability());
                 }
             } catch (IOException | RuntimeException | Error failure) {
-                synchronized (this) {
-                    invalid = true;
+                invalidate();
+                throw failure;
+            }
+        }
+
+        /** Read exact immutable seed bytes while the selected attempt still holds custody. */
+        public InputStream openJournalMember(Authority authority, JournalKey key) throws IOException {
+            InputStream child = null;
+            try {
+                requireHeld();
+                requireCurrent(attempt, authority);
+                child = prepared.openJournalMember(key);
+                requireCurrent(attempt, authority);
+                requireHeld();
+                return child;
+            } catch (IOException | RuntimeException | Error failure) {
+                invalidate();
+                if (child != null) {
+                    try {
+                        child.close();
+                    } catch (IOException closeFailure) {
+                        failure.addSuppressed(closeFailure);
+                    }
                 }
                 throw failure;
             }
+        }
+
+        private synchronized void invalidate() {
+            invalid = true;
         }
 
         private synchronized void requireHeld() throws IOException {
