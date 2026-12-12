@@ -14,6 +14,8 @@ The launcher provisions the documented [alpha settings](ALPHA.md), database TLS,
 
 On Ubuntu WSL, launcher `5576082` with the exact installed JARs built from `d151713` recorded exit 0 for startup and the separate SQL observer. Both Paper roles authenticated, the installed replica receiver started, and the observer read one owner at epoch 1, one signed proxy boot and no decisions. No gameplay action ran in this checkpoint.
 
+With an installed gameplay candidate, add `--client-module <minecraft-protocol-dir>` to provision the configured single chest, wait for installed gameplay admission, and perform the first protected withdrawal. The launcher seeds the chest and one tagged stack with normal stock console commands. It then requires the external client's server-confirmed projection and an independently read SQL decision with the initial owner's permit. Startup-only candidates do not pass this mode.
+
 Collect these phase directories in one new evidence root, in order:
 
 1. `genesis`: start all configured processes normally and read the first owner and signed proxy boot from MariaDB. No gameplay decision exists. Do not initialize ownership from the test.
@@ -25,7 +27,7 @@ Collect these phase directories in one new evidence root, in order:
 Use the pinned protocol dependencies from the existing connected-client installation. This independent client sends normal protocol interactions and updates its view from server packets only. The first client records the exact stack representation to the private path used by every later client.
 
 ```text
-python tools/fixture_result.py --result <phase>/client-result.json -- node tools/alpha-client.cjs <minecraft-protocol-dir> <proxy-port> <player-name> <chest-x> <chest-y> <chest-z> <side> <action> <private-item-file> > <phase>/client.json
+python tools/fixture_result.py --result <phase>/client-result.json -- node tools/alpha-client.cjs <minecraft-protocol-dir> <proxy-port> <player-name> <side> <action> <private-item-file> > <phase>/client.json
 ```
 
 In order, `<side> <action>` is `chest transfer`, `player readonly`, `player transfer`, `chest observe`. Use an independently provisioned `SELECT`-only account with the fixture database's qualified connection settings from `FAILGUARD_ALPHA_OBSERVER_URL`, `FAILGUARD_ALPHA_OBSERVER_USER` and `FAILGUARD_ALPHA_OBSERVER_PASSWORD`. The source-file observer uses Connector/J and produces a single consistent read-only SQL snapshot per phase.

@@ -18,9 +18,7 @@ function stackAt (items, side) {
   return slot
 }
 
-function run ([modulePath, port, username, x, y, z, before, action, stackFile]) {
-  const position = { x: Number(x), y: Number(y), z: Number(z) }
-  assert.ok(Object.values(position).every(Number.isSafeInteger) && x && y && z, 'use integer chest coordinates')
+function run ([modulePath, port, username, before, action, stackFile]) {
   assert.ok(Number(port) > 0 && Number(port) < 65536 && Number.isInteger(Number(port)))
   assert.ok(/^[A-Za-z0-9_]{3,16}$/.test(username))
   assert.ok(['chest', 'player'].includes(before))
@@ -39,9 +37,6 @@ function run ([modulePath, port, username, x, y, z, before, action, stackFile]) 
   let referenceItem = reference
   let issued = false
   let complete = false
-  let arrived = false
-  let chestChunkReceived = false
-  let interactionSent = false
   let offeredSlot
   let settle
   const deadline = setTimeout(() => finish(new Error('Timed out waiting for authoritative chest evidence')), 25000)
@@ -116,27 +111,10 @@ function run ([modulePath, port, username, x, y, z, before, action, stackFile]) 
     finish(null, { confirmedSide: target })
   }
 
-  function openChest () {
-    if (!arrived || !chestChunkReceived || interactionSent || windowId !== undefined) return
-    interactionSent = true
-    client.write('block_place', {
-      hand: 'main_hand', location: position, direction: 1, cursorX: 0.5, cursorY: 1, cursorZ: 0.5,
-      insideBlock: false, worldBorderHit: false, sequence: 0
-    })
-  }
-
   client.on('position', guard(packet => {
     client.write('teleport_confirm', {
       teleportId: packet.teleportId, x: packet.x, y: packet.y, z: packet.z, yRot: packet.yaw, xRot: packet.pitch
     })
-    arrived = true
-    openChest()
-  }))
-  client.on('map_chunk', guard(packet => {
-    if (packet.x === Math.floor(position.x / 16) && packet.z === Math.floor(position.z / 16)) {
-      chestChunkReceived = true
-      openChest()
-    }
   }))
   client.on('open_window', guard(packet => {
     assert.equal(windowId, undefined, 'unexpected additional menu')

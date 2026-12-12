@@ -38,8 +38,9 @@ def run(command, log, *, cwd=None, input_bytes=None, env=None, timeout=30, priva
 
 
 @contextmanager
-def owned_process(command, directory, log, *, graceful=False):
-    with log.open("wb") as output, subprocess.Popen(command, cwd=directory, stdin=subprocess.DEVNULL,
+def owned_process(command, directory, log, *, graceful=False, console=False):
+    with log.open("wb") as output, subprocess.Popen(command, cwd=directory,
+                                                    stdin=subprocess.PIPE if console else subprocess.DEVNULL,
                                                     stdout=output, stderr=subprocess.STDOUT) as process:
         try:
             yield process
@@ -113,9 +114,12 @@ def provision_servers(root, args, ports, stream, password):
                   f"role={role}\nstream={stream}\nplayer={PLAYER_ID}\n"
                   f"database.host=127.0.0.1\ndatabase.port={ports['database']}\n"
                   "database.schema=failguard_alpha\ndatabase.user=failguard_alpha\n")
-        (config / "alpha.properties").write_text(common + (
+        extra = (
             "primary=primary\nstandby=standby\n" if role == "proxy" else
-            f"replication.host=127.0.0.1\nreplication.port={ports['replication']}\n"), encoding="ascii")
+            f"replication.host=127.0.0.1\nreplication.port={ports['replication']}\n")
+        if args.client_module and role != "proxy":
+            extra += "chest.world=world\nchest.x=1\nchest.y=-60\nchest.z=0\n"
+        (config / "alpha.properties").write_text(common + extra, encoding="ascii")
         if role == "proxy":
             (directory / "forwarding.secret").write_text(secret, encoding="ascii")
             (directory / "velocity.toml").write_text(
@@ -137,12 +141,42 @@ def provision_servers(root, args, ports, stream, password):
             global_config.write_text(f"proxies:\n  velocity:\n    enabled: true\n    online-mode: false\n    secret: '{secret}'\n")
     proxy_certificate = identity(keytool, configs["proxy"], "signing", "Ed25519")
     peer_certificates = {}
+    replica_certificates = {}
     for role in ("primary", "standby"):
         peer_certificates[role] = identity(keytool, configs[role], "peer-tls", "EC", tls=True)
-        identity(keytool, configs[role], "signing", "Ed25519")
+        replica_certificates[role] = identity(keytool, configs[role], "signing", "Ed25519")
         shutil.copyfile(proxy_certificate, configs[role] / "proxy-signing.pem")
     shutil.copyfile(peer_certificates["primary"], configs["standby"] / "peer-tls.pem")
     shutil.copyfile(peer_certificates["standby"], configs["primary"] / "peer-tls.pem")
+    for role, replica in (("primary", "standby"), ("standby", "primary"), ("proxy", "standby")):
+        shutil.copyfile(replica_certificates[replica], configs[role] / "replica-signing.pem")
+
+
+def paper_command(java, jar, runtime):
+    return [java, "-Xms256m", "-Xmx1g", "-Dterminal.jline=false", "-Dterminal.ansi=false",
+            f"-DbundlerRepoDir={runtime}", "-jar", str(jar), "--nogui"]
+
+
+def seed_world(root, args, runtime):
+    template = root / "world-template"
+    template.mkdir()
+    for file in ("server.properties", "eula.txt"):
+        shutil.copyfile(root / "primary" / file, template / file)
+    log = template / "server.log"
+    with owned_process(paper_command(args.java, args.paper_jar, runtime), template, log, console=True) as process:
+        wait_for(process, log, "Done (")
+        process.stdin.write(
+            b"setworldspawn 0 -60 0\n"
+            b"setblock 1 -60 0 minecraft:chest[facing=west]\n"
+            b'item replace block 1 -60 0 container.0 with minecraft:diamond[minecraft:custom_name={text:"FailGuard alpha"}] 7\n')
+        process.stdin.flush()
+        wait_for(process, log, "Changed the block at", "Replaced a slot at")
+        process.stdin.write(b"stop\n")
+        process.stdin.flush()
+        if process.wait(timeout=45) != 0:
+            raise RuntimeError(f"The stock world preparation process did not stop cleanly; see {log}")
+    for role in ("primary", "standby"):
+        shutil.copytree(template / "world", root / role / "world", ignore=shutil.ignore_patterns("session.lock"))
 
 
 def start_database(resources, root, maria, port, password, observer):
@@ -215,15 +249,14 @@ def startup(args, root):
     with ExitStack() as processes:
         start_database(processes, root, args.maria_home, ports["database"], password, observer)
         provision_servers(root, args, ports, stream, password)
+        if args.client_module:
+            seed_world(root, args, runtime)
         roles = {}
         commands = {}
         for role in ("primary", "standby", "proxy"):
             directory = root / role
-            jar = args.velocity_jar if role == "proxy" else args.paper_jar
-            command = [args.java, "-Xms256m", "-Xmx1g", "-Dterminal.jline=false", "-Dterminal.ansi=false"]
-            if role != "proxy":
-                command.append(f"-DbundlerRepoDir={runtime}")
-            command += ["-jar", str(jar)] + ([] if role == "proxy" else ["--nogui"])
+            command = [args.java, "-Xms128m", "-Xmx512m", "-jar", str(args.velocity_jar)] if role == "proxy" else (
+                paper_command(args.java, args.paper_jar, runtime))
             commands[role] = {"directory": str(directory), "argv": command}
             log = directory / "server.log"
             roles[role] = (processes.enter_context(owned_process(command, directory, log)), log)
@@ -249,6 +282,39 @@ def startup(args, root):
                 or not re.fullmatch(r"boot\t1\t[0-9A-F]{32}", lines[1])):
             raise RuntimeError("Expected one owner, one proxy boot and no decisions in the independent SQL snapshot")
         print(f"Installed startup and genesis verified; evidence: {root}", flush=True)
+        if args.client_module:
+            first_write(args, root, roles, ports["proxy"], stream, env)
+
+
+def first_write(args, root, roles, port, stream, observer_environment):
+    wait_for(*roles["proxy"], "FAILGUARD_ALPHA_PROXY_ADMISSION")
+    wait_for(*roles["primary"], "FAILGUARD_ALPHA_GAMEPLAY_ADMISSION epoch=1 writable=true")
+    evidence = root / "first-write"
+    evidence.mkdir()
+    with record_result(evidence / "client-result.json"):
+        run(["node", str(ROOT / "tools" / "alpha-client.cjs"), str(args.client_module), str(port),
+             PLAYER, "chest", "transfer", str(root / "expected-item.bin")],
+            evidence / "client.json", timeout=30)
+    with record_result(evidence / "sql-result.json"):
+        run([args.java, "--class-path", str(args.connector), str(ROOT / "tools" / "alpha-sql.java"), str(stream)],
+            evidence / "sql.tsv", env=observer_environment)
+    before = (root / "genesis" / "sql.tsv").read_text().splitlines()
+    after = (evidence / "sql.tsv").read_text().splitlines()
+    decisions = [row.split("\t") for row in after if row.startswith("decision\t")]
+    permits = [row.split("\t") for row in after if row.startswith("permit\t")]
+    if (len(after) != 4 or len(decisions) != 1 or len(permits) != 1
+            or [row for row in after if row.startswith(("owner\t", "boot\t"))] != before):
+        raise RuntimeError(f"Expected one protected decision and permit under the unchanged initial owner and boot: {evidence}")
+    decision, = decisions
+    _, tick, parent, epoch, operation, digest_value = decision
+    if int(tick) < 1 or (parent, epoch) != ("0", "1") or not re.fullmatch(r"[0-9A-F]{64}", digest_value):
+        raise RuntimeError(f"Unexpected first protected decision: {evidence}")
+    if permits != [["permit", operation, before[-1].split("\t")[-1]]]:
+        raise RuntimeError(f"First protected decision has no permit for the initial proxy boot: {evidence}")
+    result = json.loads((evidence / "client.json").read_text())
+    if (result.get("action"), result.get("initialSide"), result.get("confirmedSide")) != ("transfer", "chest", "player"):
+        raise RuntimeError(f"The independent client did not verify the withdrawal: {evidence}")
+    print(f"Installed first protected withdrawal and SQL decision verified; evidence: {evidence}", flush=True)
 
 
 def main():
@@ -256,6 +322,8 @@ def main():
     parser.add_argument("--accept-minecraft-eula", action="store_true", required=True)
     parser.add_argument("--java", default="java")
     parser.add_argument("--artifact-revision", help="source revision supplied by the artifact builder")
+    parser.add_argument("--client-module", type=lambda path: Path(path).resolve(),
+                        help="pinned minecraft-protocol directory; request the first protected chest transfer")
     for flag in ("paper-jar", "velocity-jar", "paper-plugin", "velocity-plugin", "maria-home", "connector", "output"):
         parser.add_argument(f"--{flag}", type=lambda path: Path(path).resolve(), required=True)
     args = parser.parse_args()
