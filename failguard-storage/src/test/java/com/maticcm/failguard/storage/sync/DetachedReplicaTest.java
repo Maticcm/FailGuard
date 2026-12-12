@@ -18,11 +18,13 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -181,6 +183,68 @@ class DetachedReplicaTest {
                 assertEquals(0, transferBudget.snapshot().reservations());
             }
         }
+    }
+
+    @Test
+    void survivesWorkerDeathBetweenDeploymentPublicationAndJournalReceipt() throws Exception {
+        String classpath = String.join(java.io.File.pathSeparator, location(Worker.class),
+                location(DetachedReplica.class), location(org.bouncycastle.crypto.digests.Blake3Digest.class));
+        var worker = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", classpath, Worker.class.getName(), temp.toRealPath().toString(), oldId, currentId)
+                .redirectErrorStream(true).start();
+        try {
+            assertTimeoutPreemptively(Duration.ofSeconds(15), () ->
+                    assertEquals("DEPLOYMENT_PUBLISHED", worker.inputReader().readLine()));
+        } finally {
+            worker.destroyForcibly();
+            assertTrue(worker.waitFor(10, TimeUnit.SECONDS));
+        }
+
+        assertArrayEquals(CURRENT, Files.readAllBytes(pipeline.verify(currentId).directory().resolve(PLUGIN.value())));
+        Files.delete(source.resolve(PAPER.value()));
+        Files.delete(source.resolve(PLUGIN.value()));
+        try (var catalog = catalog()) {
+            assertEquals(0, catalog.inspect().references());
+            assertThrows(IOException.class, () -> rebuild(catalog).reopen(selection(currentId)));
+            var noDownloads = new DetachedReplica.DeploymentInput(oldId, List.of(currentId), source, 0);
+            try (var resumed = rebuild(catalog).prepare(selection(currentId), noDownloads, List.of(MEMBER),
+                    member -> new ByteArrayInputStream(CANONICAL))) {
+                assertEquals(DeploymentStaging.Durability.VERIFIED_ONLY, resumed.deploymentDurability());
+                assertEquals(RecoveryMembers.Durability.CATALOG_FILES_FORCED_AND_ATOMICALLY_PUBLISHED,
+                        resumed.journalReceipt().durability());
+            }
+        }
+    }
+
+    public static final class Worker {
+        public static void main(String[] args) throws Exception {
+            Path root = Path.of(args[0]);
+            var policy = new InventoryPolicy(Set.of(), Set.of(PAPER, PLUGIN), Set.of());
+            var manifests = new LocalManifestStore(root.resolve("manifests"));
+            var pipeline = new DeploymentPipeline(policy, manifests, root.resolve("staged"), root.resolve("transfer"),
+                    16, 8, 1024, 4096);
+            Path content = root.resolve("content");
+            try (var catalog = ContentCatalog.open(content, 16, 1024, 4096)) {
+                var budget = new RecoveryHeadroom(content, new RecoveryHeadroom.Limits(0, 0, 1, 1));
+                var rebuild = new DetachedReplica(pipeline, catalog, budget, budget, budget);
+                var input = new DetachedReplica.DeploymentInput(args[1], List.of(args[2]),
+                        root.resolve("source"), CURRENT.length);
+                rebuild.prepare(selection(args[2]), input, List.of(MEMBER), member -> {
+                    System.out.println("DEPLOYMENT_PUBLISHED");
+                    try {
+                        new java.util.concurrent.CountDownLatch(1).await();
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(interrupted);
+                    }
+                    throw new IOException("Unexpected restart barrier return");
+                }).close();
+            }
+        }
+    }
+
+    private static String location(Class<?> type) throws Exception {
+        return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();
     }
 
     private String publish(DirtyReconciliation queue, String previous, byte[] plugin, long created) throws IOException {
