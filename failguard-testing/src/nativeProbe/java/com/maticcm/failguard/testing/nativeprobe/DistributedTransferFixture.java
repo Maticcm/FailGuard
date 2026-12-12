@@ -213,7 +213,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             if (!standby) {
                 var database = database();
                 var owners = new OwnershipStore(database);
-                owner = owners.tryAcquire(stream, UUID.randomUUID(), 0, LEASE).orElseThrow();
+                owner = owners.tryAcquire(stream, fixtureIdentity("primaryOwner"), 0, LEASE).orElseThrow();
                 if (stallFixture || processStallFixture || sharedOutageFixture) {
                     var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
                     Objects.requireNonNull(installed).startProtectedSimulationHealth(database, owner);
@@ -490,6 +490,15 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         return true;
     }
 
+    private UUID fixtureIdentity(String name) {
+        return serialTransfers ? UUID.fromString(System.getProperty("failguard.fixture." + name)) : UUID.randomUUID();
+    }
+
+    private void serialPrepareEvidence(String witness, TickMutation mutation, byte[] digest) {
+        plugin.getLogger().info("M6_SERIAL_PREPARE_" + witness + " sequence=" + mutation.tick()
+                + " operation=" + mutation.operation() + " digest=" + java.util.HexFormat.of().formatHex(digest));
+    }
+
     private void commit(PaperCheckpointCapture.Checkpoint snapshot, BaselineReference reference, long inputNanos,
                         boolean baseline, long sequence, Channel channel, EncodedOutputHold.Batch batch) {
         try {
@@ -525,8 +534,11 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                 payload.reset();
                 NbtIo.writeCompressed(pressured, payload);
             }
-            var mutation = new TickMutation(stream, UUID.randomUUID(), fence.epoch(), sequence, sequence - 1,
+            var mutation = new TickMutation(stream, fixtureIdentity("operation" + sequence), fence.epoch(), sequence, sequence - 1,
                     payload.toByteArray());
+            if (serialTransfers) {
+                serialPrepareEvidence("INPUT", mutation, DurabilityReceipt.digestOf(mutation));
+            }
             long payloadEncoded = System.nanoTime();
             long receiptVerified;
             long committed;
@@ -964,6 +976,9 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                         }
                         long preparing = System.nanoTime();
                         var receipt = target.prepare(mutation);
+                        if (serialTransfers) {
+                            serialPrepareEvidence("DURABLE", mutation, receipt.digest());
+                        }
                         plugin.getLogger().info("M6_STANDBY_PREPARE_MICROS elapsed=" + micros(System.nanoTime() - preparing));
                         if ("receipt-return-partition".equals(boundary)) {
                             plugin.getLogger().info("M6_STANDBY_DURABLE");
@@ -998,7 +1013,7 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                     }
                 }
             }
-            var session = UUID.randomUUID();
+            var session = fixtureIdentity("replacementOwner");
             long expiry = System.nanoTime() + TimeUnit.SECONDS.toNanos(12);
             while (System.nanoTime() < expiry) {
                 var lifetime = Duration.ofSeconds(30);

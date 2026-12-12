@@ -45,6 +45,8 @@ Integration-branch CI allows an active fault matrix to finish while a newer comm
 
 Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. Local verification uses disjoint loopback ranges and coordinated heavyweight fixture windows. Hosted CI qualifies review-ready changes and integration checkpoints. [Test runners](TESTING.md) · [Coordination](COORDINATION.md)
 
+The reliability [fault coverage matrix](FAULT_COVERAGE.md) distinguishes scoped, experimental and missing evidence for TEST-02/03/04. The serial fixture additionally inspects MariaDB directly after the connected recovery check. General writable recovery and qualification under combined faults remain open.
+
 The test-client lockfile has a repeatable advisory and CycloneDX evidence command. Release-artifact provenance and qualification remain M13 gates. [Dependency evidence](DEPENDENCIES.md#connected-client-dependency-qualification)
 
 The shipped Paper replacement service selects signed closure, acquires the next epoch and reconciles the local journal. The recovery service retains and pins its exact SQL-verified lineage before staging the native player files and applying the chest. A separate fixture deployment manifest identifies the approved plugin. Paper verifies every pinned member before readiness and read-only admission. Full runtime promotion, complete deployment coverage, broader world and entity recovery and safe writable promotion remain open. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)

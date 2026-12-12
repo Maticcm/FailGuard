@@ -63,7 +63,13 @@ if (nativePaperHome.isPresent) {
     tasks.register<Jar>("nativeProbeJar") {
         archiveBaseName.set("FailGuard-NativeTransferProbe")
         manifest.attributes("paperweight-mappings-namespace" to "mojang")
+        from(sourceSets.main.map { it.output.classesDirs }) {
+            include("com/maticcm/failguard/testing/SerialTransferOracle*.class")
+        }
         from(nativeProbe.output)
+        filesMatching("plugin.yml") {
+            duplicatesStrategy = DuplicatesStrategy.FAIL
+        }
         val deps = configurations.named(nativeProbe.runtimeClasspathConfigurationName)
         dependsOn(deps)
         from({ deps.get().map(::zipTree) }) {
