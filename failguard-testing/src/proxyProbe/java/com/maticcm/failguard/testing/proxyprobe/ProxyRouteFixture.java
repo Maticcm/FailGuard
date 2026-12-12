@@ -12,7 +12,6 @@ import com.maticcm.failguard.velocity.VelocityRouteClosure;
 import com.maticcm.failguard.velocity.VelocityStandbyAdmission;
 import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.Subscribe;
-import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
@@ -21,7 +20,6 @@ import com.velocitypowered.api.plugin.Dependency;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
-import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import io.netty.channel.Channel;
@@ -71,11 +69,9 @@ public final class ProxyRouteFixture {
     private Channel admitted;
     private Channel watchedFrontend;
     private MinecraftConnection watchedPrimary;
-    private BackendRouteHeartbeat routeHeartbeat;
     private boolean revoked;
     private boolean pollPaused;
     private final AtomicBoolean polling = new AtomicBoolean();
-    private final AtomicBoolean rejectedClientHeartbeat = new AtomicBoolean();
     private volatile boolean failed;
     private CommittedHead releasedHead;
     private OwnershipStore.Fence authorizedOwner;
@@ -116,9 +112,6 @@ public final class ProxyRouteFixture {
             var boot = custody.proof();
             logger.info("M6_PROXY_BOOT_CLAIMED generation={}", boot.generation());
             ownership = new OwnershipStore(database);
-            if (watchLink) {
-                proxy.getChannelRegistrar().register(MinecraftChannelIdentifier.from(BackendRouteHeartbeat.CHANNEL));
-            }
             closure = installed.protectedRouteClosure(database, custody, proxyKey, closureKey);
             release = installed.protectedReleaseService(database, closure, proxyKey, closureKey);
             if (closure.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
@@ -232,34 +225,18 @@ public final class ProxyRouteFixture {
             try {
                 var installed = (FailGuardVelocity) proxy.getPluginManager().getPlugin("failguard").orElseThrow()
                         .getInstance().orElseThrow();
-                var pipeline = connection.getChannel().pipeline();
-                var heartbeat = watchLink && connection.getChannel().isActive() ? new BackendRouteHeartbeat(logger) : null;
-                if (heartbeat != null) {
-                    pipeline.addBefore(pipeline.context(connection).name(), "failguard-fixture-route-heartbeat", heartbeat);
-                }
                 var watch = installed.watchProtectedBackend(frontend, connection.getChannel(), connection, closure, 1,
-                        heartbeat == null ? null : heartbeat::timedOut, watchHealth, watchAuthority);
+                        watchLink, watchHealth, watchAuthority);
                 if (watch.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
                     throw new IllegalStateException("Backend watcher was not loaded from the Velocity plugin");
                 }
                 synchronized (this) {
                     backendWatch = watch;
-                    routeHeartbeat = heartbeat;
                 }
             } catch (RuntimeException incompatible) {
                 failClosed(new SQLException("Could not bind the protected backend route", incompatible));
             }
         });
-    }
-
-    @Subscribe
-    public void reserveHeartbeatChannel(PluginMessageEvent event) {
-        if (watchLink && BackendRouteHeartbeat.CHANNEL.equals(event.getIdentifier().getId())) {
-            event.setResult(PluginMessageEvent.ForwardResult.handled());
-            if (event.getSource() instanceof Player && rejectedClientHeartbeat.compareAndSet(false, true)) {
-                logger.info("M6_PROXY_CLIENT_HEARTBEAT_REJECTED");
-            }
-        }
     }
 
     private boolean primaryTransportLost() {
@@ -359,9 +336,8 @@ public final class ProxyRouteFixture {
         Channel frontend;
         Channel backend;
         synchronized (this) {
-            boolean liveLink = !watchLink || (routeHeartbeat != null && routeHeartbeat.verified());
             if (!"primary".equals(route) || admitted == null || watchedFrontend != admitted || watchedPrimary == null
-                    || backendWatch == null || primaryTransportLost() || !liveLink) {
+                    || backendWatch == null || primaryTransportLost()) {
                 return;
             }
             frontend = admitted;

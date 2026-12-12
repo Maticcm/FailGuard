@@ -31,6 +31,7 @@ public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
     private boolean armed;
     private boolean failed;
     private boolean batchBound;
+    private ChannelPromise routeHeartbeat;
     private volatile Batch currentBatch;
 
     /** A single captured packet batch on this channel. */
@@ -90,6 +91,23 @@ public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
         return channel;
     }
 
+    /** Writes the bound proxy heartbeat through the same encoder without releasing held effects. */
+    void writeRouteHeartbeat(Object packet) {
+        if (!isUsable() || routeHeartbeat != null) {
+            throw new IllegalStateException("Protected heartbeat has no qualified output path");
+        }
+        var promise = channel.newPromise();
+        routeHeartbeat = promise;
+        try {
+            channel.writeAndFlush(packet, promise);
+            if (routeHeartbeat != null || (promise.isDone() && !promise.isSuccess())) {
+                throw new IllegalStateException("Protected heartbeat did not reach the pinned encoder");
+            }
+        } finally {
+            routeHeartbeat = null;
+        }
+    }
+
     boolean isCurrentBatch(Batch batch) {
         return currentBatch == batch;
     }
@@ -131,6 +149,11 @@ public final class EncodedOutputHold extends ChannelOutboundHandlerAdapter {
 
     @Override
     public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
+        if (promise == routeHeartbeat && message instanceof ByteBuf encoded && encoded.isReadable() && isUsable()) {
+            routeHeartbeat = null;
+            context.write(message, promise);
+            return;
+        }
         if (!failed && !armed) {
             context.write(message, promise);
             return;

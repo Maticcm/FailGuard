@@ -26,6 +26,8 @@ public final class DirectoryWatchHints implements AutoCloseable {
     private final DirtyReconciliation queue;
     private final WatchService watcher;
     private final Map<Path, WatchKey> registered = new HashMap<>();
+    private WatchKey pendingKey;
+    private boolean refreshRequired;
     private long lastPeriodic;
 
     public DirectoryWatchHints(Path directory, int maxDepth, int maxDirectories, int maxScanEntries,
@@ -61,48 +63,50 @@ public final class DirectoryWatchHints implements AutoCloseable {
             throw new IllegalArgumentException("Invalid reconciliation polling limits");
         }
         long now = System.nanoTime();
-        boolean periodic = now - lastPeriodic >= intervalNanos;
-        if (periodic) {
+        if (now - lastPeriodic >= intervalNanos) {
             queue.request(DirtyReconciliation.Reason.PERIODIC);
             lastPeriodic = now;
+            refreshRequired = true;
         }
-        boolean refresh = periodic;
         int remaining = maxEvents;
         for (int keys = 0; keys < maxKeys; keys++) {
-            WatchKey key = watcher.poll();
-            if (key == null) {
+            if (pendingKey == null) {
+                pendingKey = watcher.poll();
+            }
+            if (pendingKey == null) {
                 break;
             }
-            var events = key.pollEvents();
-            if (!events.isEmpty()) {
-                queue.request(DirtyReconciliation.Reason.WATCH_EVENT);
-            }
-            for (var event : events) {
+            // A dequeued key stays signalled until reset. Keep it if the durable request fails.
+            queue.request(DirtyReconciliation.Reason.WATCH_EVENT);
+            WatchKey key = pendingKey;
+            for (var event : key.pollEvents()) {
                 if (remaining == 0 || event.kind() == StandardWatchEventKinds.OVERFLOW) {
+                    refreshRequired = true;
                     queue.request(DirtyReconciliation.Reason.WATCH_OVERFLOW);
-                    refresh = true;
                     break;
                 }
                 remaining--;
                 if (event.kind() == StandardWatchEventKinds.ENTRY_CREATE
                         && key.watchable() instanceof Path directory && event.context() instanceof Path child
                         && Files.isDirectory(directory.resolve(child), LinkOption.NOFOLLOW_LINKS)) {
-                    refresh = true;
+                    refreshRequired = true;
                 }
             }
             if (!key.reset()) {
                 if (key.watchable() instanceof Path directory) {
                     registered.remove(directory, key);
                 }
+                refreshRequired = true;
                 queue.request(DirtyReconciliation.Reason.WATCH_COVERAGE_LOST);
-                refresh = true;
             }
+            pendingKey = null;
             if (remaining == 0) {
                 break;
             }
         }
-        if (refresh) {
+        if (refreshRequired) {
             refresh();
+            refreshRequired = false;
         }
     }
 
