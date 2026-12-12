@@ -160,6 +160,39 @@ class RecoveryMembersTest {
     }
 
     @Test
+    void refusesDigestConsistentBrokenParentEdgesDuringPreparationAndReopen() throws Exception {
+        Path root = temp.toRealPath();
+        var brokenHead = new TickMutation(STREAM, LAST.operation(), LAST.epoch(), LAST.tick(), 5, LAST.payload());
+        var brokenDescriptor = descriptor(brokenHead);
+        var headId = new CommittedHead(STREAM, brokenHead.operation(), brokenHead.epoch(), brokenHead.tick(),
+                MutationCodec.blake3(MutationCodec.encode(brokenHead)));
+        var missingInterior = new Selection(new RecoveryGeneration(headId, DEPLOYMENT), SELECTED.recipe(),
+                WORLD, SELECTED.dimension(), ADAPTER, List.of(PREDECESSOR, brokenDescriptor));
+        var missingGenesis = select(DEPLOYMENT, WORLD, SELECTED.dimension(), ADAPTER, List.of(HEAD));
+        try (var catalog = catalog(root)) {
+            var genesisError = assertThrows(IOException.class, () -> RecoveryMembers.prepare(catalog, headroom(root),
+                    missingGenesis, missingGenesis.expected(), RecoveryMembersTest::input));
+            assertTrue(genesisError.getMessage().contains("previous selected sequence"));
+            var interiorError = assertThrows(IOException.class, () -> RecoveryMembers.prepare(catalog, headroom(root),
+                    missingInterior, missingInterior.expected(), member -> member.equals(PREDECESSOR)
+                            ? input(member) : new ByteArrayInputStream(MutationCodec.encode(brokenHead))));
+            assertTrue(interiorError.getMessage().contains("previous selected sequence"));
+            assertEquals(0, catalog.inspect().references());
+            // Seed valid catalog digests and references without the recipe verifier.
+            catalog.put(HEAD.blob(), input(HEAD));
+            catalog.retain(missingGenesis.id(), List.of(HEAD.blob()));
+            catalog.put(brokenDescriptor.blob(), new ByteArrayInputStream(MutationCodec.encode(brokenHead)));
+            catalog.retain(missingInterior.id(), List.of(PREDECESSOR.blob(), brokenDescriptor.blob()));
+        }
+        try (var reopened = catalog(root)) {
+            for (var selection : List.of(missingGenesis, missingInterior)) {
+                var failure = assertThrows(IOException.class, () -> RecoveryMembers.reopen(reopened, selection));
+                assertTrue(failure.getMessage().contains("previous selected sequence"));
+            }
+        }
+    }
+
+    @Test
     void interruptedPreparationReusesVerifiedBytesAndIndependentProcessReopensPublishedGeneration() throws Exception {
         Path root = temp.toRealPath();
         killAtBarrier(root, "partial");

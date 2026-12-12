@@ -62,7 +62,7 @@ public final class RecoveryMembers {
         }
     }
 
-    /** Immutable input from the authority; the authority verifies parents, scope and selection freshness. */
+    /** Immutable input from the authority, which independently validates SQL lineage, scope and freshness. */
     public record Selection(RecoveryGeneration generation, String recipe, UUID world, String dimension,
                             String adapter, List<Descriptor> expected) {
         public Selection {
@@ -172,6 +172,9 @@ public final class RecoveryMembers {
         InputStream open(Descriptor descriptor) throws IOException;
     }
 
+    private record PendingMember(Descriptor descriptor, long parent) {
+    }
+
     private RecoveryMembers() {
     }
 
@@ -186,28 +189,31 @@ public final class RecoveryMembers {
             throw new IOException("Offered recovery descriptors differ from the authority selection");
         }
         var blobs = new LinkedHashSet<Blob>();
-        var missing = new ArrayList<Descriptor>();
+        var missing = new ArrayList<PendingMember>();
         synchronized (catalog) {
             long bytes = ContentCatalog.referenceBytes(selection.expected().size());
+            long parent = 0;
             for (Descriptor member : selection.expected()) {
                 if (!blobs.add(member.blob())) {
                     throw new IOException("Distinct journal keys cannot identify the same canonical mutation");
                 }
                 if (!catalog.containsVerified(member.blob())) {
-                    missing.add(member);
+                    missing.add(new PendingMember(member, parent));
                     bytes += member.blob().bytes();
                 } else {
                     var reused = new ByteArrayOutputStream((int) member.blob().bytes());
                     catalog.copyVerified(member.blob(), reused);
-                    verifyJournalKey(selection, member, reused.toByteArray());
+                    verifyJournalMember(selection, member, parent, reused.toByteArray());
                 }
+                parent = member.key().sequence();
             }
             try (var reservation = headroom.reserve(RecoveryHeadroom.Work.REQUIRED, bytes)
                     .orElseThrow(() -> new IOException("Insufficient required recovery capacity"))) {
-                for (Descriptor member : missing) {
+                for (PendingMember pending : missing) {
+                    Descriptor member = pending.descriptor();
                     try (var input = source.open(member)) {
                         byte[] bytesRead = input.readNBytes((int) member.blob().bytes() + 1);
-                        verifyJournalKey(selection, member, bytesRead);
+                        verifyJournalMember(selection, member, pending.parent(), bytesRead);
                         catalog.put(member.blob(), new ByteArrayInputStream(bytesRead));
                     }
                 }
@@ -243,10 +249,12 @@ public final class RecoveryMembers {
             if (durability == Durability.CATALOG_FILES_FORCED_AND_ATOMICALLY_PUBLISHED) {
                 catalog.forceRetainedFiles(pin);
             }
+            long parent = 0;
             for (Descriptor member : observed) {
                 try (var verified = pin.open(member.blob().digest())) {
-                    verifyJournalKey(selection, member, verified.readNBytes((int) member.blob().bytes()));
+                    verifyJournalMember(selection, member, parent, verified.readNBytes((int) member.blob().bytes()));
                 }
+                parent = member.key().sequence();
             }
             return new Verified(pin, new Receipt(selection, selectionId, selection.memberSetId(), observed, durability));
         } catch (IOException | RuntimeException | Error failure) {
@@ -259,7 +267,8 @@ public final class RecoveryMembers {
         }
     }
 
-    private static void verifyJournalKey(Selection selection, Descriptor member, byte[] bytes) throws IOException {
+    private static void verifyJournalMember(Selection selection, Descriptor member, long parent, byte[] bytes)
+            throws IOException {
         TickMutation mutation;
         try {
             mutation = MutationCodec.decode(bytes);
@@ -270,6 +279,9 @@ public final class RecoveryMembers {
         if (bytes.length != member.blob().bytes() || !selection.generation().head().stream().equals(mutation.stream())
                 || !member.key().equals(observed)) {
             throw new IOException("Recovery member does not match the selected stream and journal key");
+        }
+        if (mutation.parent() != parent) {
+            throw new IOException("Recovery lineage does not extend from the previous selected sequence");
         }
     }
 
