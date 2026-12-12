@@ -565,7 +565,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     evidence = proxy_log.read_text(encoding="utf-8", errors="replace")
                     if evidence.index("M6_FIXTURE_PROXY_POLL_PAUSED") > evidence.index("M6_PROXY_ROUTE_REVOKED"):
                         raise RuntimeError(f"Proxy closure preceded the paused probe control. See {proxy_log}")
-                    (case / "pause-proxy-poll").unlink()
+                    if mode != "serial":
+                        (case / "pause-proxy-poll").unlink()
                 if primary_client.wait(timeout=10) != 0:
                     raise RuntimeError(f"Client observed an invalid result during route revocation. See {client_log}")
             finally:
@@ -602,6 +603,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         run(client_command(client, port, direction, recovery_mode, item), case, 35, case / "standby-client.log")
         wait_for_start(standby, standby_log, "M6_REPLAYED_TWICE")
         wait_for_start(standby, standby_log, "M6_CLIENT_CLICK_REJECTED scope=closed")
+        if mode == "serial":
+            (case / "pause-proxy-poll").unlink()
         if live_primary and primary.poll() is not None:
             raise RuntimeError("The old Paper process must stay alive through the proxy-fenced reconnect")
         if link_cut is not None:

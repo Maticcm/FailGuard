@@ -71,6 +71,7 @@ class PluginPackagingTest {
             assertNotNull(jar.getEntry("com/maticcm/failguard/velocity/VelocityReleaseService.class"));
             assertNotNull(jar.getEntry("com/maticcm/failguard/velocity/VelocityRouteClosure.class"));
             assertNotNull(jar.getEntry("com/maticcm/failguard/velocity/VelocityBootCustody.class"));
+            assertNotNull(jar.getEntry("com/maticcm/failguard/velocity/VelocityStandbyAdmission.class"));
             assertNotNull(jar.getEntry("com/maticcm/failguard/database/RouteReleaseStore.class"));
             assertTrue(new String(read(jar, "META-INF/LICENSE.md"), StandardCharsets.UTF_8)
                     .contains("Bouncy Castle"));
