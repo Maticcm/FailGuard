@@ -68,7 +68,7 @@ public final class FailGuardVelocity {
     public VelocityReleaseService protectedReleaseService(DataSource database, VelocityRouteClosure closure,
                                                            PublicKey proxyKey, PrivateKey signingKey) {
         requirePinnedVelocity();
-        return new VelocityReleaseService(database, closure, proxyKey, signingKey);
+        return new VelocityReleaseService(database, closure, proxyKey, signingKey, proxy.getScheduler(), this, logger);
     }
 
     public VelocityRouteClosure protectedRouteClosure(DataSource database, VelocityBootCustody custody,
