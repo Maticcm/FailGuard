@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Hosted commit `e83df1e` passed all nine jobs. The pinned Velocity backend watcher recorded exit 0 for six Windows and six Ubuntu WSL cases. Both platforms denied clients through a same-version proxy with changed bytes. Installed replacement acquisition separately passed twelve cases per platform. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48892117187) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: Hosted commit `e83df1e` passed all nine jobs. Installed Velocity published closure after backend loss with the probe paused in both transfer directions on Windows and Ubuntu WSL. The broader runners recorded exit 0 for eight Windows and ten Ubuntu WSL cases. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48892117187) · [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Velocity observes disconnection on the bound backend, closes the old frontend and publishes signed closure. Installed Paper selects the closure from authenticated records and acquires the replacement under the SQL lock. Connected regressions exercise stalls, link cuts and proxy succession. Autonomous route supervision and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Velocity autonomously withdraws on backend socket loss and publishes signed closure. Installed Paper selects the closure from authenticated records and acquires the replacement under the SQL lock. Autonomous stall, link and database supervision and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

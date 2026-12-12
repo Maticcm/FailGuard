@@ -59,16 +59,16 @@ public final class FailGuardVelocity {
         logger.info("FailGuard Velocity loaded. Cluster routing is unavailable in this build.");
     }
 
-    public VelocityReleaseService protectedReleaseService(DataSource database, UUID proxySession,
+    public VelocityReleaseService protectedReleaseService(DataSource database, VelocityRouteClosure closure,
                                                            PublicKey proxyKey, PrivateKey signingKey) {
         requirePinnedVelocity();
-        return new VelocityReleaseService(database, proxySession, proxyKey, signingKey);
+        return new VelocityReleaseService(database, closure, proxyKey, signingKey);
     }
 
-    public VelocityRouteClosure protectedRouteClosure(DataSource database, UUID proxySession,
+    public VelocityRouteClosure protectedRouteClosure(DataSource database, VelocityBootCustody custody,
                                                        PublicKey proxyKey, PrivateKey signingKey) {
         requirePinnedVelocity();
-        return new VelocityRouteClosure(database, proxySession, proxyKey, signingKey);
+        return new VelocityRouteClosure(database, custody, proxyKey, signingKey, proxy.getScheduler(), this, logger);
     }
 
     public Optional<VelocityBootCustody> claimProtectedBoot(DataSource database, Path directory, UUID stream,
@@ -78,10 +78,12 @@ public final class FailGuardVelocity {
         return VelocityBootCustody.claim(database, directory, stream, proxySession, proxyKey, key);
     }
 
-    public VelocityBackendWatch watchProtectedBackend(Channel frontend, Channel backend, ChannelHandler connection) {
+    public VelocityBackendWatch watchProtectedBackend(Channel frontend, Channel backend, ChannelHandler connection,
+                                                       VelocityRouteClosure closure, long epoch) {
         requirePinnedVelocity();
         try {
-            return VelocityBackendWatch.bind(frontend, backend, connection, logger);
+            return VelocityBackendWatch.bind(frontend, backend, connection, logger,
+                    () -> closure.request(frontend, epoch, null));
         } catch (ReflectiveOperationException | LinkageError incompatible) {
             throw new IllegalStateException("Pinned Velocity backend binding is unavailable", incompatible);
         }

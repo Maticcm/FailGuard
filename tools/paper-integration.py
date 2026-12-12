@@ -187,7 +187,7 @@ def launch_paper(root, java, paper, runtime, direction, mode, snapshot=None, ben
 
 
 @contextmanager
-def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, drain, properties,
+def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, properties,
                     work_name="velocity", fixture=True, database_url=None):
     work = case / work_name
     plugins = work / "plugins"
@@ -210,8 +210,7 @@ def launch_velocity(case, java, velocity, primary_port, standby_port, forwarding
         'try = ["primary"]\n[forced-hosts]\n[advanced]\nlogin-ratelimit = 0\n'
         'failover-on-unexpected-server-disconnect = true\n', encoding="ascii")
     log = work / "velocity.log"
-    command = [java, "-Xms128m", "-Xmx512m", *properties,
-               f"-Dfailguard.fixture.crashAfterDrain={str(drain).lower()}", "-jar", str(velocity)]
+    command = [java, "-Xms128m", "-Xmx512m", *properties, "-jar", str(velocity)]
     with log.open("wb") as output, subprocess.Popen(
             command, cwd=work, env=fixture_database_environment(database_url), stdin=subprocess.PIPE,
             stdout=output, stderr=subprocess.STDOUT) as process:
@@ -262,7 +261,7 @@ def fetch_smoke(root, java, paper, velocity, runtime, client):
         for role in ("guest", "operator"):
             run(["node", str(ROOT / "tools" / "connected-fetch-client.cjs"), str(client), str(port), role],
                 log.parent, 30, log.with_name(f"fetch-{role}.log"))
-        with launch_velocity(root, java, velocity, port, port, uuid.uuid4().hex, False, (),
+        with launch_velocity(root, java, velocity, port, port, uuid.uuid4().hex, (),
                              work_name="velocity-fetch", fixture=False) as (proxy, proxy_log, _):
             verify_console_fetch(proxy, proxy_log, "Velocity proxy", "fg fetch")
     print("Fetch smoke verified Paper chat, permissions and completion, plus both stock consoles.", flush=True)
@@ -405,8 +404,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
         if not reuse_original_session:
             boot = tuple(value for value in properties if not value.startswith("-Dfailguard.fixture.proxySession="))
             boot += (f"-Dfailguard.fixture.proxySession={uuid.uuid4()}",)
-        return launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, False,
-                               boot, work_name=work_name)
+        return launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret, boot,
+                               work_name=work_name)
 
     if boundary == "proxy-restart" and not tampered_restart:
         changed_binary = case / "velocity-modified.jar"
@@ -420,14 +419,14 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             stream.seek(timestamp)
             stream.write(bytes([old_timestamp ^ 1]))
         with launch_velocity(case, java, changed_binary, primary_port, standby_port, forwarding_secret,
-                             False, properties, work_name="velocity-unqualified") as (unqualified, log, port):
+                             properties, work_name="velocity-unqualified") as (unqualified, log, port):
             wait_for_log(unqualified, log, "M6_PROXY_RUNTIME_REJECTED", "archive digest mismatch")
             run(client_command(client, port, direction, "denied-readiness"),
                 case, 10, case / "proxy-unqualified-runtime-client.log")
             wait_for_log(unqualified, log, "M6_PROXY_READINESS_DENIED")
 
     with launch_velocity(case, java, velocity, primary_port, standby_port, forwarding_secret,
-                         not live_primary, properties, database_url=database_url) as (
+                         properties, database_url=database_url) as (
             proxy, proxy_log, port), ExitStack() as paused:
         wait_for_log(proxy, proxy_log, "M6_PROXY_BOOT_CLAIMED generation=1")
         item = case / "wire-item.dat"
@@ -502,6 +501,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                             raise RuntimeError(f"Expected Paper artifact decisions {expected}, got {observed}. See {primary_log}")
                     if mode == "serial":
                         verify_serial_delivery(primary_log, proxy_log, client_log)
+                        (case / "pause-proxy-poll").touch(exist_ok=False)
+                        wait_for_log(proxy, proxy_log, "M6_FIXTURE_PROXY_POLL_PAUSED")
                     else:
                         verify_release_order(primary_log, client_log, ["1"])
                 if not live_primary:
@@ -552,6 +553,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     else:
                         (case / "revoke-proxy-route").touch(exist_ok=False)
                 wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_REVOKED")
+                if mode == "serial":
+                    (case / "pause-proxy-poll").unlink()
                 if primary_client.wait(timeout=10) != 0:
                     raise RuntimeError(f"Client observed an invalid result during route revocation. See {client_log}")
             finally:

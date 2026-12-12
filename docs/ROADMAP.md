@@ -45,6 +45,8 @@ Connected qualification records run and case exit states. The detached superviso
 
 The shipped Paper replacement service selects signed closure, acquires the next epoch and reconciles the local journal. The recovery service retains and pins its exact SQL-verified lineage before staging the native player files and applying the chest. A separate fixture deployment manifest identifies the approved plugin. Paper verifies every pinned member before readiness and read-only admission. Full runtime promotion, complete deployment coverage, broader world and entity recovery and safe writable promotion remain open. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 
+Installed Velocity autonomously closes the bound frontend after backend socket loss and publishes its signed closure while holding boot custody. The connected serial control pauses the probe poll through closure to exercise the installed lifecycle directly. Stall, link and database supervision and read-only route selection still require integration. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
+
 Hosted run [48519937350](https://github.com/Maticcm/FailGuard/actions/runs/48519937350) verified the build, MariaDB, both stock-server lanes and the shipped fetch command for the phase-instrumented fixture.
 
 The simulation health store supplies independent heartbeat ages to the experimental watchdog. The shipped Velocity closure service confirms that the old frontend is closed before signing and retries transient publication failures. The connected fixture exercises tick-thread and whole-process stalls, including a timed-out standby closure read while the primary is suspended. [Health evidence](DATABASE_OWNERSHIP.md#separate-simulation-liveness) · [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)

@@ -13,16 +13,20 @@ public final class VelocityBackendWatch extends ChannelInboundHandlerAdapter {
     private final ChannelHandler connection;
     private final Method knownDisconnect;
     private final Logger logger;
+    private final Runnable withdraw;
     private volatile boolean lost;
 
-    private VelocityBackendWatch(Channel frontend, ChannelHandler connection, Method knownDisconnect, Logger logger) {
+    private VelocityBackendWatch(Channel frontend, ChannelHandler connection, Method knownDisconnect, Logger logger,
+                                 Runnable withdraw) {
         this.frontend = frontend;
         this.connection = connection;
         this.knownDisconnect = knownDisconnect;
         this.logger = logger;
+        this.withdraw = withdraw;
     }
 
-    static VelocityBackendWatch bind(Channel frontend, Channel backend, ChannelHandler connection, Logger logger)
+    static VelocityBackendWatch bind(Channel frontend, Channel backend, ChannelHandler connection, Logger logger,
+                                     Runnable withdraw)
             throws ReflectiveOperationException {
         if (frontend == backend || !backend.eventLoop().inEventLoop()) {
             throw new IllegalStateException("Protected backend binding requires its owning event loop");
@@ -35,7 +39,7 @@ public final class VelocityBackendWatch extends ChannelInboundHandlerAdapter {
                 || knownDisconnect.getReturnType() != boolean.class || channel.invoke(connection) != backend) {
             throw new IllegalStateException("Protected backend connection binding is incompatible");
         }
-        var watch = new VelocityBackendWatch(frontend, connection, knownDisconnect, logger);
+        var watch = new VelocityBackendWatch(frontend, connection, knownDisconnect, logger, withdraw);
         if (!backend.isActive()) {
             watch.observeLoss();
         } else {
@@ -77,5 +81,6 @@ public final class VelocityBackendWatch extends ChannelInboundHandlerAdapter {
         }
         lost = true;
         logger.info("M6_PROXY_PRIMARY_TRANSPORT_LOST");
+        withdraw.run();
     }
 }

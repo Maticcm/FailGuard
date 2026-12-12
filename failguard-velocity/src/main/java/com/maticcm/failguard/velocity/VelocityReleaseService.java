@@ -9,16 +9,17 @@ import java.security.PublicKey;
 import java.sql.SQLException;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import javax.sql.DataSource;
 
 /** Publishes a signed permit for the exact current head while the caller's serving route is open. */
 public final class VelocityReleaseService {
     private final RouteReleaseStore permits;
     private final PrivateKey signingKey;
+    private final VelocityRouteClosure closure;
 
-    VelocityReleaseService(DataSource database, UUID proxySession, PublicKey proxyKey, PrivateKey signingKey) {
-        this.permits = new RouteReleaseStore(database, proxySession, proxyKey);
+    VelocityReleaseService(DataSource database, VelocityRouteClosure closure, PublicKey proxyKey, PrivateKey signingKey) {
+        this.closure = Objects.requireNonNull(closure);
+        this.permits = new RouteReleaseStore(database, closure.proxySession(), proxyKey);
         this.signingKey = Objects.requireNonNull(signingKey);
     }
 
@@ -28,7 +29,7 @@ public final class VelocityReleaseService {
         if (frontend.eventLoop().inEventLoop() || backend.eventLoop().inEventLoop()) {
             throw new IllegalStateException("Release authorization requires an I/O worker");
         }
-        if (frontend == backend || !frontend.isActive() || !backend.isActive()) {
+        if (frontend == backend || !frontend.isActive() || !backend.isActive() || !closure.canRelease(owner)) {
             return Optional.empty();
         }
         return permits.grantCurrentHead(owner, signingKey, previous);

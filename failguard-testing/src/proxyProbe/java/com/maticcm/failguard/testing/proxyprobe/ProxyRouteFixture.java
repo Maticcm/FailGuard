@@ -53,7 +53,6 @@ public final class ProxyRouteFixture {
     private final Path directory = Path.of(System.getProperty("failguard.fixture.directory"));
     private final UUID stream = UUID.fromString(System.getProperty("failguard.fixture.stream"));
     private final UUID proxySession = UUID.fromString(System.getProperty("failguard.fixture.proxySession"));
-    private final boolean acceptsClosedFrontend = Boolean.getBoolean("failguard.fixture.crashAfterDrain");
     private final String boundary = System.getProperty("failguard.fixture.boundary");
     private final boolean watchHealth = "proxy-stall".equals(boundary) || "proxy-process-stall".equals(boundary);
     private final boolean watchLink = "proxy-link-partition".equals(boundary);
@@ -79,6 +78,7 @@ public final class ProxyRouteFixture {
     private MinecraftConnection watchedPrimary;
     private BackendRouteHeartbeat routeHeartbeat;
     private boolean revoked;
+    private boolean pollPaused;
     private final AtomicBoolean polling = new AtomicBoolean();
     private final AtomicBoolean rejectedClientHeartbeat = new AtomicBoolean();
     private volatile boolean failed;
@@ -127,8 +127,8 @@ public final class ProxyRouteFixture {
             if (watchLink) {
                 proxy.getChannelRegistrar().register(MinecraftChannelIdentifier.from(BackendRouteHeartbeat.CHANNEL));
             }
-            release = installed.protectedReleaseService(database, proxySession, proxyKey, closureKey);
-            closure = installed.protectedRouteClosure(database, proxySession, proxyKey, closureKey);
+            closure = installed.protectedRouteClosure(database, custody, proxyKey, closureKey);
+            release = installed.protectedReleaseService(database, closure, proxyKey, closureKey);
             if (closure.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
                 throw new IllegalStateException("Route closure was not loaded from the Velocity plugin");
             }
@@ -198,6 +198,9 @@ public final class ProxyRouteFixture {
             admitted = null;
         }
         try {
+            if (closure != null) {
+                closure.close();
+            }
             custody.closeAfterFrontend(frontend);
         } catch (InterruptedException stopped) {
             Thread.currentThread().interrupt();
@@ -231,7 +234,7 @@ public final class ProxyRouteFixture {
             try {
                 var installed = (FailGuardVelocity) proxy.getPluginManager().getPlugin("failguard").orElseThrow()
                         .getInstance().orElseThrow();
-                var watch = installed.watchProtectedBackend(frontend, connection.getChannel(), connection);
+                var watch = installed.watchProtectedBackend(frontend, connection.getChannel(), connection, closure, 1);
                 if (watch.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
                     throw new IllegalStateException("Backend watcher was not loaded from the Velocity plugin");
                 }
@@ -271,7 +274,8 @@ public final class ProxyRouteFixture {
     @Subscribe
     public synchronized void preConnect(ServerPreConnectEvent event) {
         boolean routeClosed = route == null || failed || custody == null || !custody.isValid()
-                || ("primary".equals(route) && primaryTransportLost());
+                || ("primary".equals(route) && (primaryTransportLost()
+                || closure.publication() != VelocityRouteClosure.Publication.IDLE));
         if (routeClosed || !(event.getPlayer() instanceof ConnectedPlayer player)
                 || !player.getUsername().equals("FailGuardProbe")) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
@@ -298,14 +302,21 @@ public final class ProxyRouteFixture {
             if (failed) {
                 return;
             }
+            if (Files.exists(directory.resolve("pause-proxy-poll"))) {
+                if (!pollPaused) {
+                    pollPaused = true;
+                    logger.info("M6_FIXTURE_PROXY_POLL_PAUSED");
+                }
+                return;
+            }
             if (!custody.isValid()) {
                 failClosed(new SQLException("Protected proxy lost local boot custody"));
                 return;
             }
-            if (!retryPendingClosure() || !publishRestartClosure()) {
+            if (!observeClosure() || !publishRestartClosure()) {
                 return;
             }
-            if (!revoked && (primaryTransportLost() || Files.exists(directory.resolve("revoke-proxy-route"))
+            if (!revoked && (Files.exists(directory.resolve("revoke-proxy-route"))
                     || backendStalled() || backendLinkTimedOut())) {
                 revoke(false);
                 return;
@@ -451,17 +462,20 @@ public final class ProxyRouteFixture {
         }
     }
 
-    private boolean retryPendingClosure() throws SQLException {
-        var publication = closure.publishPending();
-        if (publication == VelocityRouteClosure.Publication.RETRY) {
+    private boolean observeClosure() throws SQLException {
+        var publication = closure.publication();
+        if (publication == VelocityRouteClosure.Publication.FAILED) {
+            throw new SQLException("Protected route closure failed");
+        }
+        if (publication == VelocityRouteClosure.Publication.CLOSING) {
             return false;
         }
-        if (publication == VelocityRouteClosure.Publication.PUBLISHED) {
+        if (!revoked && publication == VelocityRouteClosure.Publication.PUBLISHED) {
             synchronized (this) {
+                route = null;
                 admitted = null;
                 revoked = true;
             }
-            logger.info("M6_PROXY_ROUTE_REVOKED");
         }
         return true;
     }
@@ -490,18 +504,11 @@ public final class ProxyRouteFixture {
             old = admitted;
         }
         try {
-            if (old == null || (!old.isOpen() && !acceptsClosedFrontend)) {
-                throw new IllegalStateException("No live primary client route to revoke");
-            }
-            closure.revoke(old, stream, 1, authorizedOwner);
+            closure.request(Objects.requireNonNull(old), 1, authorizedOwner);
             if (databaseUnavailable) {
                 logger.info("M6_PROXY_DATABASE_AUTHORITY_UNAVAILABLE");
             }
-        } catch (InterruptedException stopped) {
-            Thread.currentThread().interrupt();
-            failed = true;
-            logger.error("M6_FIXTURE_FAILED proxy route close interrupted", stopped);
-        } catch (Exception failure) {
+        } catch (RuntimeException failure) {
             failed = true;
             logger.error("M6_FIXTURE_FAILED proxy route close failed", failure);
         }
