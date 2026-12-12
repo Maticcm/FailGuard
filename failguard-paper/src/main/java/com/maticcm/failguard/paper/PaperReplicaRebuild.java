@@ -36,6 +36,16 @@ public final class PaperReplicaRebuild implements AutoCloseable {
     }
 
     /** Run on the returning node's I/O worker with gameplay and prepare admission closed. */
+    public static PaperReplicaRebuild prepareDownloaded(ReplicaReadiness readiness, ReplicaReadiness.Authority authority,
+                                                        DetachedReplica.DeploymentInput preinstalledDeployment,
+                                                        PaperReplicaLineageTransfer.Download download,
+                                                        JournalStorage storage) throws IOException {
+        var attempt = download.attempt();
+        return prepare(readiness, attempt, authority, preinstalledDeployment, attempt.selection().expected(), download,
+                storage);
+    }
+
+    /** Run on the returning node's I/O worker with gameplay and prepare admission closed. */
     public static PaperReplicaRebuild prepare(ReplicaReadiness readiness, ReplicaReadiness.Attempt attempt,
                                               ReplicaReadiness.Authority authority,
                                               DetachedReplica.DeploymentInput preinstalledDeployment,

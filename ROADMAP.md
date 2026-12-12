@@ -151,7 +151,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Paper publishes simulation health. Installed Velocity schedules signed releases, withdraws bound routes, selects signed same-host successor closure and verifies read-only admission. Configured primary admission and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
-| FAIL-03 | [ ] | Failback and redundancy restoration | Detached preparation and readiness survive process failure with fresh custody. A private verified seed hands an exclusive journal to the Paper replica prepare endpoint. Configured startup, authenticated activation and fenced protected-write recovery remain open. [Detached replica](docs/OFFLINE_PIPELINE.md#detached-replacement-replica) |
+| FAIL-03 | [ ] | Failback and redundancy restoration | The scoped lineage can be pulled over mutual TLS into an exact, staged replica build. A private verified seed hands an exclusive journal to the Paper replica prepare endpoint. Configured replacement startup, authority activation and fenced protected-write recovery remain open. [Detached replica](docs/OFFLINE_PIPELINE.md#detached-replacement-replica) |
 
 ## Planned maintenance and seamless player transfers
 
