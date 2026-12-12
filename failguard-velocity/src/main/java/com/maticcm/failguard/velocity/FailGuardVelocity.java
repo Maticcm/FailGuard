@@ -7,6 +7,7 @@ import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.server.RegisteredServer;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import java.io.IOException;
@@ -70,6 +71,14 @@ public final class FailGuardVelocity {
                                                        PublicKey proxyKey, PrivateKey signingKey) {
         requirePinnedVelocity();
         return new VelocityRouteClosure(database, custody, proxyKey, signingKey, proxy.getScheduler(), this, logger);
+    }
+
+    public VelocityStandbyAdmission protectedStandbyAdmission(DataSource database, VelocityBootCustody custody,
+                                                               VelocityRouteClosure closure, RegisteredServer standby,
+                                                               PublicKey standbyKey, PublicKey proxyKey) {
+        requirePinnedVelocity();
+        return new VelocityStandbyAdmission(database, custody, closure, standby, standbyKey, proxyKey,
+                proxy.getScheduler(), this, logger);
     }
 
     public Optional<VelocityBootCustody> claimProtectedBoot(DataSource database, Path directory, UUID stream,

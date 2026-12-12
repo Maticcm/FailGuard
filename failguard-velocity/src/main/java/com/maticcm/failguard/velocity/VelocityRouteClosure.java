@@ -97,9 +97,12 @@ public final class VelocityRouteClosure implements AutoCloseable {
         return result != null ? result : requested.get() == null ? Publication.IDLE : Publication.CLOSING;
     }
 
-    boolean canRelease(Fence owner) {
+    boolean canRelease(Channel frontend, Channel backend, Fence owner) {
+        var binding = route.get();
         return !stopped && terminal == null && requested.get() == null && custody.isValid()
-                && stream().equals(owner.stream());
+                && stream().equals(owner.stream()) && binding != null && binding.frontend() == frontend
+                && binding.backend() == backend && binding.epoch() == owner.epoch()
+                && (binding.owner() == null || binding.owner().equals(owner));
     }
 
     UUID proxySession() {

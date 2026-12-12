@@ -29,7 +29,7 @@ public final class VelocityReleaseService {
         if (frontend.eventLoop().inEventLoop() || backend.eventLoop().inEventLoop()) {
             throw new IllegalStateException("Release authorization requires an I/O worker");
         }
-        if (frontend == backend || !frontend.isActive() || !backend.isActive() || !closure.canRelease(owner)) {
+        if (frontend == backend || !frontend.isActive() || !backend.isActive() || !closure.canRelease(frontend, backend, owner)) {
             return Optional.empty();
         }
         var grant = permits.grantCurrentHead(owner, signingKey, previous);

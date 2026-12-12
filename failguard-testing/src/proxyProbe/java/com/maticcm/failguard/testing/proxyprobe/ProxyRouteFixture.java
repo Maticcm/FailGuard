@@ -2,7 +2,6 @@ package com.maticcm.failguard.testing.proxyprobe;
 
 import com.google.inject.Inject;
 import com.maticcm.failguard.database.OwnershipStore;
-import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.velocity.FailGuardVelocity;
@@ -10,6 +9,8 @@ import com.maticcm.failguard.velocity.VelocityBackendWatch;
 import com.maticcm.failguard.velocity.VelocityBootCustody;
 import com.maticcm.failguard.velocity.VelocityReleaseService;
 import com.maticcm.failguard.velocity.VelocityRouteClosure;
+import com.maticcm.failguard.velocity.VelocityStandbyAdmission;
+import com.velocitypowered.api.event.EventTask;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.player.ServerPostConnectEvent;
@@ -62,7 +63,7 @@ public final class ProxyRouteFixture {
             || "proxy-prefix-restart".equals(boundary) || preownershipRestart || preclosureRestart || unreleasedRestart;
     private OwnershipStore ownership;
     private VelocityRouteClosure closure;
-    private RouteReadinessStore readiness;
+    private VelocityStandbyAdmission standby;
     private VelocityReleaseService release;
     private PrivateKey closureKey;
     private volatile VelocityBootCustody custody;
@@ -130,8 +131,11 @@ public final class ProxyRouteFixture {
             try (var input = Files.newInputStream(directory.resolve("standby-cert.p12"))) {
                 standbyTrust.load(input, password);
             }
-            readiness = new RouteReadinessStore(database, proxySession,
+            standby = installed.protectedStandbyAdmission(database, custody, closure, proxy.getServer("standby").orElseThrow(),
                     standbyTrust.getCertificate("peer").getPublicKey(), proxyKey);
+            if (standby.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
+                throw new IllegalStateException("Standby admission was not loaded from the Velocity plugin");
+            }
             var recordedOwner = ownership.recordedOwner(stream);
             synchronized (this) {
                 if (recordedOwner.isEmpty() && boot.generation() == 1) {
@@ -189,6 +193,9 @@ public final class ProxyRouteFixture {
             admitted = null;
         }
         try {
+            if (standby != null) {
+                standby.close();
+            }
             if (closure != null) {
                 closure.close();
             }
@@ -261,26 +268,29 @@ public final class ProxyRouteFixture {
     }
 
     @Subscribe
-    public synchronized void preConnect(ServerPreConnectEvent event) {
-        boolean routeClosed = route == null || failed || custody == null || !custody.isValid()
-                || ("primary".equals(route) && (primaryTransportLost()
-                || closure.publication() != VelocityRouteClosure.Publication.IDLE));
-        if (routeClosed || !(event.getPlayer() instanceof ConnectedPlayer player)
-                || !player.getUsername().equals("FailGuardProbe")) {
+    public synchronized EventTask preConnect(ServerPreConnectEvent event) {
+        if (!(event.getPlayer() instanceof ConnectedPlayer player) || !player.getUsername().equals("FailGuardProbe")) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
-            if (routeClosed) {
-                logger.info("M6_PROXY_READINESS_DENIED");
-                event.getPlayer().disconnect(Component.text("Recovered checkpoint is not ready"));
-            }
-            return;
+            return null;
+        }
+        if (failed || standby == null || !custody.isValid()) {
+            event.setResult(ServerPreConnectEvent.ServerResult.denied());
+            logger.info("M6_PROXY_READINESS_DENIED");
+            event.getPlayer().disconnect(Component.text("Recovered checkpoint is not ready"));
+            return null;
         }
         var channel = player.getConnection().getChannel();
+        if (!"primary".equals(route) || primaryTransportLost()
+                || closure.publication() != VelocityRouteClosure.Publication.IDLE) {
+            return standby.admit(event, channel);
+        }
         if (admitted != null && admitted != channel && admitted.isOpen()) {
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
-            return;
+            return null;
         }
         admitted = channel;
         event.setResult(ServerPreConnectEvent.ServerResult.allowed(proxy.getServer(route).orElseThrow()));
+        return null;
     }
 
     private void poll() {
@@ -314,25 +324,6 @@ public final class ProxyRouteFixture {
                     authorizeRelease();
                 }
                 return;
-            }
-            boolean eligible = readiness.current(stream).isPresent();
-            Channel stale = null;
-            synchronized (this) {
-                if (failed) {
-                    return;
-                }
-                if (eligible && route == null) {
-                    route = "standby";
-                    logger.info("M6_PROXY_STANDBY_ROUTE");
-                } else if (!eligible && "standby".equals(route)) {
-                    route = null;
-                    stale = admitted;
-                    admitted = null;
-                    failed = true;
-                }
-            }
-            if (stale != null) {
-                stale.close();
             }
         } catch (SQLException failure) {
             failClosed(failure);
