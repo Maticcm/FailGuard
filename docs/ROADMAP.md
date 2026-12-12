@@ -12,9 +12,9 @@ AGENT-02 owns M8 implementation and the synchronization and storage work in M11.
 | M3 Primitives | M1, M2 design | Verified locally | Corruption, ordering, idempotency and torn writes tested |
 | M4 Database | M3 | Standalone ownership and commit coordination verified | Real MariaDB race, stale epoch and ambiguous commit tests pass |
 | M5 Transport | M3, M4 | TLS prepare fixture verified | Authenticated bounded streams, resume and durable receipt tests |
-| M6 First protected operation | M2–M5 | Connected fixture verifies two serial protected operations, detached encoded holds, signed release, standby ENOSPC, installed replacement acquisition, pinned player and chest recovery, stalls, cuts, MariaDB crashes and same-host proxy deaths | Move remaining successor closure and admission orchestration into the plugins. Qualify deployment membership, the complete connected fault matrix and protected writes after redundancy is restored |
+| M6 First protected operation | M2–M5 | Connected fixture verifies two serial protected operations, detached encoded holds, signed release, standby ENOSPC, installed replacement acquisition, pinned player and chest recovery, stalls, cuts, MariaDB crashes and installed successor closure | Move remaining primary admission and release orchestration into the plugins. Qualify deployment membership, the complete connected fault matrix and protected writes after redundancy is restored |
 | M7 Gameplay coverage | M6 | Planned | Independent state and item/economy conservation suite passes |
-| M8 Files/world baseline | M6 for activation | Linux and Windows verified offline deployment synchronization, retained-content reuse, missing-byte-only retries and exact committed recovery pins. The watch poller retries failed dirty-marker writes. | Qualify runtime deployment, rollback, world activation and authenticated transfer |
+| M8 Files/world baseline | M6 for activation | Linux and Windows verified offline deployment synchronization, retained-content reuse, missing-byte-only retries and exact committed recovery pins. Failed dirty-marker writes and interrupted discovery preserve pending reconciliation. | Qualify runtime deployment, rollback, world activation and authenticated transfer |
 | M9 Failover | M7, M8 | Planned | Gameplay probe via Velocity, safe authority and long-recovery incidents |
 | M10 Maintenance/failback | M9 | Planned | Persisted preparation, isolation and handoff fault tests |
 | M11 Optimization | M8, M10 | Local retained content reused in native end-to-end staging. Local disk headroom, required admission slots, cleanup and read-only pruning verified independently | Qualify lifecycle retention, native equivalence, undo and connected resource budgets |
@@ -33,6 +33,8 @@ The standby journal withholds its signed receipt on Linux ENOSPC. Reopen repairs
 
 M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for signed route closure, staged recovery, client evidence and the open fault envelope.
 
+TEST-04: local fixture setup can reuse [verified archives](TESTING.md). Scheduled chaos and release qualification remain open.
+
 The installed Paper JAR supplies quick-move admission, the bounded encoded output fence, native checkpoint capture, fenced commit and verified batch release. The shipped Velocity service signs the exact head for an active route. The serial fixture verifies independent input mismatches, lost SQL reply readback and refusal to reuse a consumed batch against an open route. General admission, proxy routing and recovery still require qualification through shipped entry points. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 
 The stock play-to-configuration terminal packet changes the encoder during a held operation. The connected fixture closes the socket with the transition and held effects withheld, then independently verifies committed recovery in both transfer directions. [Fixture](DISTRIBUTED_PAPER_FIXTURE.md)
@@ -42,6 +44,8 @@ M6 performance evidence includes phase-separated connected transactions over loo
 Integration-branch CI allows an active fault matrix to finish while a newer commit is queued. Feature branches run the same checks through their pull requests. See the [CI test strategy](TESTING.md) for trigger scope and command coverage.
 
 Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. Local verification uses disjoint loopback ranges and coordinated heavyweight fixture windows. Hosted CI qualifies review-ready changes and integration checkpoints. [Test runners](TESTING.md) · [Coordination](COORDINATION.md)
+
+The test-client lockfile has a repeatable advisory and CycloneDX evidence command. Release-artifact provenance and qualification remain M13 gates. [Dependency evidence](DEPENDENCIES.md#connected-client-dependency-qualification)
 
 The shipped Paper replacement service selects signed closure, acquires the next epoch and reconciles the local journal. The recovery service retains and pins its exact SQL-verified lineage before staging the native player files and applying the chest. A separate fixture deployment manifest identifies the approved plugin. Paper verifies every pinned member before readiness and read-only admission. Full runtime promotion, complete deployment coverage, broader world and entity recovery and safe writable promotion remain open. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 

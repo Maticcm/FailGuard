@@ -241,6 +241,8 @@ class MariaDbOwnershipTest {
             assertTrue(oldRelease.grantCurrentHead(primary, proxyKey.getPrivate()));
             assertTrue(oldRelease.allows(primary, head));
             assertThrows(IllegalStateException.class, () -> closes.publish(primary, proxyKey.getPrivate()));
+            assertEquals(RouteSuccessorStore.Recovery.PENDING,
+                    RouteSuccessorStore.recover(source, primary, successor, proxyKey.getPublic(), proxyKey.getPrivate()));
 
             boots.claim(stream, successor, Optional.of(predecessor), proxyKey.getPrivate());
             assertFalse(oldRelease.allows(primary, head));
@@ -251,11 +253,40 @@ class MariaDbOwnershipTest {
             assertThrows(IllegalArgumentException.class, () -> closes.publish(primary, standbyKey.getPrivate()));
             var wrongOwner = new OwnershipStore.Fence(stream, UUID.randomUUID(), 1);
             assertThrows(IllegalStateException.class, () -> closes.publish(wrongOwner, proxyKey.getPrivate()));
+            assertEquals(RouteSuccessorStore.Recovery.PENDING,
+                    RouteSuccessorStore.recover(source, wrongOwner, successor, proxyKey.getPublic(), proxyKey.getPrivate()));
+            try (var connection = source.getConnection();
+                    var select = connection.prepareStatement("""
+                            SELECT signature FROM failguard_release_permit_v1 WHERE stream_id = ? AND operation_id = ?
+                            """);
+                    var update = connection.prepareStatement("""
+                            UPDATE failguard_release_permit_v1 SET signature = ?
+                            WHERE stream_id = ? AND operation_id = ?
+                            """)) {
+                select.setBytes(1, OwnershipStore.id(stream));
+                select.setBytes(2, OwnershipStore.id(head.operation()));
+                byte[] signature;
+                try (var rows = select.executeQuery()) {
+                    assertTrue(rows.next());
+                    signature = rows.getBytes(1);
+                }
+                update.setBytes(2, OwnershipStore.id(stream));
+                update.setBytes(3, OwnershipStore.id(head.operation()));
+                update.setBytes(1, new byte[signature.length]);
+                assertEquals(1, update.executeUpdate());
+                assertEquals(RouteSuccessorStore.Recovery.PENDING,
+                        RouteSuccessorStore.recover(source, primary, successor, proxyKey.getPublic(), proxyKey.getPrivate()));
+                assertFalse(closes.hasPublished(primary));
+                update.setBytes(1, signature);
+                assertEquals(1, update.executeUpdate());
+            }
 
-            var uncertain = new RouteSuccessorStore(withLostCommitResponse(source), predecessor,
-                    successor, proxyKey.getPublic());
-            assertThrows(SQLException.class, () -> uncertain.publish(primary, proxyKey.getPrivate()));
+            var uncertain = withLostCommitResponse(source);
+            assertThrows(SQLException.class, () ->
+                    RouteSuccessorStore.recover(uncertain, primary, successor, proxyKey.getPublic(), proxyKey.getPrivate()));
             assertTrue(closes.hasPublished(primary));
+            assertEquals(RouteSuccessorStore.Recovery.ALREADY_CLOSED,
+                    RouteSuccessorStore.recover(source, primary, successor, proxyKey.getPublic(), proxyKey.getPrivate()));
             closes.publish(primary, proxyKey.getPrivate());
             assertTrue(closes.isClosed(stream, 1));
             assertTrue(closes.tryAcquireAfterClose(stream, UUID.randomUUID(), 1, TTL).isEmpty());
@@ -303,7 +334,8 @@ class MariaDbOwnershipTest {
         assertThrows(IllegalStateException.class, () -> close.publish(primary, proxyKey.getPrivate()));
         var unreleased = RouteSuccessorStore.afterUnreleasedCommit(source, predecessor, successor, proxyKey.getPublic());
         assertFalse(unreleased.isClosed(stream, 1));
-        unreleased.publish(primary, proxyKey.getPrivate());
+        assertEquals(RouteSuccessorStore.Recovery.PUBLISHED,
+                RouteSuccessorStore.recover(source, primary, successor, proxyKey.getPublic(), proxyKey.getPrivate()));
         assertTrue(unreleased.hasPublished(primary));
         assertFalse(close.hasPublished(primary));
         assertTrue(unreleased.isClosed(stream, 1));
@@ -353,6 +385,8 @@ class MariaDbOwnershipTest {
             assertEquals(1, tamper.executeUpdate());
         }
         assertTrue(closes.isClosedOnFollowingBoot(stream, 1, third));
+        assertEquals(RouteSuccessorStore.Recovery.ALREADY_CLOSED,
+                RouteSuccessorStore.recover(source, owner, third, proxy.getPublic(), proxy.getPrivate()));
         assertTrue(closes.tryAcquireOnFollowingBoot(stream, UUID.randomUUID(), 1, TTL, third).isEmpty());
         expire();
         assertTrue(closes.hasPublished(owner));
@@ -399,10 +433,12 @@ class MariaDbOwnershipTest {
         var direct = new RouteSuccessorStore(source, first, third, proxy.getPublic());
         assertThrows(IllegalStateException.class, () -> direct.publish(owner, proxy.getPrivate()));
         assertFalse(skipped.isClosed(stream, 1));
-        var uncertain = RouteSuccessorStore.afterInterruptedSuccession(withLostCommitResponse(source),
-                first, third, proxy.getPublic());
-        assertThrows(SQLException.class, () -> uncertain.publish(owner, proxy.getPrivate()));
+        var uncertain = withLostCommitResponse(source);
+        assertThrows(SQLException.class, () ->
+                RouteSuccessorStore.recover(uncertain, owner, third, proxy.getPublic(), proxy.getPrivate()));
         assertTrue(skipped.hasPublished(owner));
+        assertEquals(RouteSuccessorStore.Recovery.ALREADY_CLOSED,
+                RouteSuccessorStore.recover(source, owner, third, proxy.getPublic(), proxy.getPrivate()));
         skipped.publish(owner, proxy.getPrivate());
         assertTrue(skipped.isClosed(stream, 1));
         assertFalse(direct.hasPublished(owner));

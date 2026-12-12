@@ -47,10 +47,32 @@ def verify(file, expected):
 
 
 def download(url, file, digest):
+    cache_dir = os.environ.get("FAILGUARD_TEST_DOWNLOAD_CACHE")
+    cache_entry = Path(cache_dir) / digest if cache_dir else None
+    if cache_entry is not None and cache_entry.exists():
+        shutil.copyfile(cache_entry, file)
+        verify(file, digest)
+        print(f"Fixture download cache hit: {file.name} sha256={digest}", flush=True)
+        return
     run(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", "120",
          "--user-agent", "FailGuard integration (github.com/Maticcm/FailGuard)",
          "--output", str(file), url], file.parent, 130, file.with_suffix(".download.log"))
     verify(file, digest)
+    if cache_entry is not None:
+        cache_entry.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=cache_entry.parent, prefix=".download-", delete=False) as pending:
+            staged = Path(pending.name)
+        try:
+            shutil.copyfile(file, staged)
+            verify(staged, digest)
+            try:
+                # Publish a complete entry without replacing one another fixture may be using.
+                os.link(staged, cache_entry)
+            except FileExistsError:
+                verify(cache_entry, digest)
+        finally:
+            staged.unlink(missing_ok=True)
+        print(f"Fixture download cache filled: {file.name} sha256={digest}", flush=True)
 
 
 def install_client(directory):
@@ -702,14 +724,15 @@ def verify_active_proxy_restart(original, replacement, primary_runtime, standby_
     with ExitStack() as boots:
         proxy, log, port = boots.enter_context(replacement("velocity-restart"))
         wait_for_log(proxy, log, "M6_PROXY_BOOT_SUCCESSOR")
+        wait_for_log(proxy, log, "M6_FIXTURE_SUCCESSOR_WRITE_INTERRUPTED")
         run(client_command(client, port, direction, "denied-readiness"),
             case, 10, case / "active-restart-unready-client.log")
         wait_for_log(proxy, log, "M6_PROXY_READINESS_DENIED")
         if "M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace"):
             raise RuntimeError("The standby recovered before successor closure")
         if not preclosure_restart:
-            (case / "verify-active-restart-closure").touch(exist_ok=False)
-            wait_for_log(proxy, log, "M6_PROXY_SUCCESSOR_ROUTE_CLOSED")
+            (case / "restore-successor-write").touch(exist_ok=False)
+            wait_for_log(proxy, log, "[failguard]: M6_PROXY_SUCCESSOR_ROUTE_CLOSED result=PUBLISHED")
             wait_for_start(standby, standby_log, "M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED")
         if preownership_restart or preclosure_restart:
             proxy.kill()
@@ -724,10 +747,12 @@ def verify_active_proxy_restart(original, replacement, primary_runtime, standby_
                 case, 10, case / "following-restart-unready-client.log")
             wait_for_log(proxy, log, "M6_PROXY_READINESS_DENIED")
             if preclosure_restart:
-                (case / "verify-active-restart-closure").touch(exist_ok=False)
-                wait_for_log(proxy, log, "M6_PROXY_SUCCESSOR_ROUTE_CLOSED")
+                wait_for_log(proxy, log, "M6_FIXTURE_SUCCESSOR_WRITE_INTERRUPTED")
+                (case / "restore-successor-write").touch(exist_ok=False)
+                wait_for_log(proxy, log, "[failguard]: M6_PROXY_SUCCESSOR_ROUTE_CLOSED result=PUBLISHED")
                 wait_for_start(standby, standby_log, "M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED")
             else:
+                wait_for_log(proxy, log, "[failguard]: M6_PROXY_SUCCESSOR_ROUTE_CLOSED result=ALREADY_CLOSED")
                 (case / "verify-following-boot").touch(exist_ok=False)
                 wait_for_start(standby, standby_log, "M6_STANDBY_FOLLOWING_BOOT_VERIFIED")
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
