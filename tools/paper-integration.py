@@ -20,6 +20,7 @@ from contextlib import ExitStack, contextmanager
 
 import fault_schedule
 from fixture_database_relay import database_relay
+from fixture_ports import bind_loopback, free_port
 from fixture_process import suspend_fixture
 from fixture_result import record_result
 from gradle_ci import build
@@ -92,12 +93,6 @@ def wait_for_log(process, server_log, *markers, output_rejection=None):
             return
         time.sleep(0.25)
     raise RuntimeError(f"Timed out waiting for {markers}. See {server_log}")
-
-
-def free_port():
-    with socket.socket() as reservation:
-        reservation.bind(("127.0.0.1", 0))
-        return reservation.getsockname()[1]
 
 
 def verify_output_rejection(process, log, cause):
@@ -311,7 +306,7 @@ def delayed_transport(target_port, delay_ms, response_cut=None, request_cut=None
         return
     # Forward TCP bytes without terminating either side's protocol.
     with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
+        bind_loopback(listener)
         listener.listen(1)
         listener.settimeout(0.25)
         stopped = threading.Event()

@@ -4,6 +4,8 @@ Connected runs write `result.json` in the run directory and each distributed cas
 
 The Gradle CI wrapper makes at most three attempts for Maven Central HTTP 429 or a temporary Paper Maven gateway failure. Each attempt is appended to the same build log. A different failure ends the command immediately.
 
+On a shared development host set `FAILGUARD_TEST_PORT_RANGE` to the owning workstream's range before launching local fixtures. The PowerShell and Python launchers constrain backend, proxy, relay and MariaDB listener allocation to that range. A custom MariaDB supervisor can allocate its listener with `python tools/fixture_ports.py`. See the working directory and scheduling rules for concurrent agents. [Host coordination](COORDINATION.md#shared-windows-host)
+
 Hosted MariaDB and connected Paper jobs wait for the successful build, which seeds the Gradle dependency cache before the matrix starts. The three jobs use one cache key based on the Gradle dependency files, wrapper properties and launcher. [GitHub Actions dependencies](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds) · [Pinned cache action](https://github.com/actions/setup-java/blob/b6effb05e454b25005698d916606bdc6ffcbf961/README.md#caching-packages-dependencies)
 
 Run `./gradlew --no-daemon build` on Linux or `gradlew.bat --no-daemon build` on Windows with Java 25. Packaging tests open the real plugin artifacts and verify entry points, metadata and representative host API exclusions. This check is separate from JVM startup or gameplay compatibility.

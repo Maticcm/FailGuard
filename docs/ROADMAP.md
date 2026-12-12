@@ -43,7 +43,7 @@ M6 performance evidence includes phase-separated connected transactions over loo
 
 Integration-branch CI allows an active fault matrix to finish while a newer commit is queued. Feature branches run the same checks through their pull requests. See the [CI test strategy](TESTING.md) for trigger scope and command coverage.
 
-Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. [Test runners](TESTING.md)
+Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. Local agents reserve disjoint loopback ranges and coordinate heavyweight fixture windows. [Test runners](TESTING.md) · [Coordination](COORDINATION.md)
 
 The shipped Paper replacement service selects signed closure, acquires the next epoch and reconciles the local journal. The recovery service retains and pins its exact SQL-verified lineage before staging the native player files and applying the chest. A separate fixture deployment manifest identifies the approved plugin. Paper verifies every pinned member before readiness and read-only admission. Full runtime promotion, complete deployment coverage, broader world and entity recovery and safe writable promotion remain open. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 

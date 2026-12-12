@@ -6,6 +6,7 @@ import socket
 import threading
 from urllib.parse import urlsplit
 
+from fixture_ports import bind_loopback
 
 @contextmanager
 def database_relay(jdbc_url, cut):
@@ -34,7 +35,9 @@ def database_relay(jdbc_url, cut):
                             return
                         key.data.sendall(data)
 
-    with socket.create_server(("127.0.0.1", 0), backlog=4) as listener:
+    with socket.socket() as listener:
+        bind_loopback(listener)
+        listener.listen(4)
         listener.settimeout(0.2)
 
         def serve():
