@@ -22,6 +22,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 
@@ -79,11 +80,14 @@ public final class FailGuardVelocity {
     }
 
     public VelocityBackendWatch watchProtectedBackend(Channel frontend, Channel backend, ChannelHandler connection,
-                                                       VelocityRouteClosure closure, long epoch) {
+                                                       VelocityRouteClosure closure, long epoch,
+                                                       BooleanSupplier linkTimedOut, boolean simulation, boolean authority) {
         requirePinnedVelocity();
         try {
-            return VelocityBackendWatch.bind(frontend, backend, connection, logger,
+            var watch = VelocityBackendWatch.bind(frontend, backend, connection, logger,
                     () -> closure.request(frontend, epoch, null));
+            closure.supervise(frontend, backend, epoch, linkTimedOut, simulation, authority);
+            return watch;
         } catch (ReflectiveOperationException | LinkageError incompatible) {
             throw new IllegalStateException("Pinned Velocity backend binding is unavailable", incompatible);
         }

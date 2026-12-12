@@ -398,6 +398,12 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
     repeated_restart = boundary == "proxy-repeat-restart"
     restart_recovery = boundary == "proxy-restart" or repeated_restart
     before_release = mode == "proxy-held"
+    pause_for_fault = (mode == "serial" or simulation_stall or process_stall or link_cut is not None
+                       or authority_cut is not None or database_decision_crash)
+
+    def pause_fixture_poll():
+        (case / "pause-proxy-poll").touch(exist_ok=False)
+        wait_for_log(proxy, proxy_log, "M6_FIXTURE_PROXY_POLL_PAUSED")
 
     def replacement(work_name, reuse_original_session=False):
         boot = properties
@@ -463,6 +469,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     (case / "kill-held-primary").touch(exist_ok=False)
                     if database_decision_crash:
                         wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
+                        pause_fixture_poll()
                         stalled = time.monotonic()
                         stop_fixture_database(database_control)
                         verify_closed_during_database_loss(case, None, proxy, proxy_log, port,
@@ -501,8 +508,7 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                             raise RuntimeError(f"Expected Paper artifact decisions {expected}, got {observed}. See {primary_log}")
                     if mode == "serial":
                         verify_serial_delivery(primary_log, proxy_log, client_log)
-                        (case / "pause-proxy-poll").touch(exist_ok=False)
-                        wait_for_log(proxy, proxy_log, "M6_FIXTURE_PROXY_POLL_PAUSED")
+                        pause_fixture_poll()
                     else:
                         verify_release_order(primary_log, client_log, ["1"])
                 if not live_primary:
@@ -519,6 +525,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     wait_for_start(primary, primary_log, "M6_PRIMARY_HELD_AFTER_AUTHORIZATION")
                     if primary_client.poll() is not None:
                         raise RuntimeError(f"Client disconnected before an already authorized drain was held. See {client_log}")
+                    if pause_for_fault:
+                        pause_fixture_poll()
                     if authority_cut is not None:
                         stalled = time.monotonic()
                         if database_control is None:
@@ -553,7 +561,10 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                     else:
                         (case / "revoke-proxy-route").touch(exist_ok=False)
                 wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_REVOKED")
-                if mode == "serial":
+                if pause_for_fault:
+                    evidence = proxy_log.read_text(encoding="utf-8", errors="replace")
+                    if evidence.index("M6_FIXTURE_PROXY_POLL_PAUSED") > evidence.index("M6_PROXY_ROUTE_REVOKED"):
+                        raise RuntimeError(f"Proxy closure preceded the paused probe control. See {proxy_log}")
                     (case / "pause-proxy-poll").unlink()
                 if primary_client.wait(timeout=10) != 0:
                     raise RuntimeError(f"Client observed an invalid result during route revocation. See {client_log}")

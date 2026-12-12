@@ -3,6 +3,7 @@ package com.maticcm.failguard.velocity;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.OwnershipStore.Fence;
 import com.maticcm.failguard.database.RouteClosureStore;
+import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.velocitypowered.api.scheduler.ScheduledTask;
 import com.velocitypowered.api.scheduler.Scheduler;
@@ -18,6 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BooleanSupplier;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 
@@ -26,14 +28,21 @@ public final class VelocityRouteClosure implements AutoCloseable {
     public enum Publication { IDLE, CLOSING, PUBLISHED, FAILED }
 
     private record Request(Channel frontend, long epoch, Fence knownOwner) {}
+    private record Route(Channel frontend, Channel backend, long epoch, BooleanSupplier linkTimedOut,
+                         boolean simulation, boolean authority, Fence owner) {}
+
+    private static final Duration FRESH_PROCESS_AGE = Duration.ofSeconds(1);
+    private static final Duration STALL_AGE = Duration.ofSeconds(2);
 
     private final RouteClosureStore closures;
     private final OwnershipStore ownership;
+    private final SimulationHealthStore health;
     private final VelocityBootCustody custody;
     private final PrivateKey key;
     private final Logger logger;
     private final ScheduledTask worker;
     private final AtomicReference<Request> requested = new AtomicReference<>();
+    private final AtomicReference<Route> route = new AtomicReference<>();
     private final ReentrantLock advancing = new ReentrantLock();
     private volatile Publication terminal;
     private volatile boolean stopped;
@@ -44,10 +53,29 @@ public final class VelocityRouteClosure implements AutoCloseable {
         this.custody = Objects.requireNonNull(custody);
         this.closures = new RouteClosureStore(source, custody.proof().session(), verificationKey);
         this.ownership = new OwnershipStore(source);
+        this.health = new SimulationHealthStore(source);
         this.key = Objects.requireNonNull(key);
         this.logger = logger;
         worker = scheduler.buildTask(plugin, this::advance).delay(Duration.ofMillis(100))
                 .repeat(Duration.ofMillis(100)).schedule();
+    }
+
+    void supervise(Channel frontend, Channel backend, long epoch, BooleanSupplier linkTimedOut,
+                   boolean simulation, boolean authority) {
+        var binding = new Route(frontend, backend, epoch, linkTimedOut, simulation, authority, null);
+        route.updateAndGet(current -> {
+            if (current != null && current.frontend().isActive() && current.frontend() != frontend) {
+                throw new IllegalStateException("A different protected frontend is still active");
+            }
+            return binding;
+        });
+    }
+
+    void recordAuthorizedOwner(Channel frontend, Channel backend, Fence owner) {
+        route.updateAndGet(current -> current != null && current.frontend() == frontend
+                && current.backend() == backend && current.epoch() == owner.epoch()
+                ? new Route(frontend, backend, current.epoch(), current.linkTimedOut(), current.simulation(),
+                            current.authority(), owner) : current);
     }
 
     /** Closes the serving gate immediately. The owning plugin's worker closes and signs the route. */
@@ -70,7 +98,8 @@ public final class VelocityRouteClosure implements AutoCloseable {
     }
 
     boolean canRelease(Fence owner) {
-        return !stopped && requested.get() == null && custody.isValid() && stream().equals(owner.stream());
+        return !stopped && terminal == null && requested.get() == null && custody.isValid()
+                && stream().equals(owner.stream());
     }
 
     UUID proxySession() {
@@ -86,10 +115,72 @@ public final class VelocityRouteClosure implements AutoCloseable {
             return;
         }
         try {
+            if (!stopped && terminal == null && requested.get() == null) {
+                var binding = route.get();
+                if (binding != null && binding.frontend().isActive() && binding.backend().isActive()) {
+                    superviseBoundRoute(binding);
+                }
+            }
             publishRequestedClosure();
         } finally {
             advancing.unlock();
         }
+    }
+
+    private void superviseBoundRoute(Route binding) {
+        try {
+            if (!custody.isValid()) {
+                throw new IllegalStateException("Protected proxy lost local boot custody");
+            }
+            String reason = failureSignal(binding);
+            if (reason != null && route.get() == binding && requested.get() == null) {
+                logger.info(reason);
+                request(binding.frontend(), binding.epoch(), binding.owner());
+            }
+        } catch (SQLException failure) {
+            if (route.get() != binding || requested.get() != null) {
+                return;
+            }
+            if (SqlFailures.connectionUnavailable(failure)) {
+                logger.info("M6_PROXY_DATABASE_AUTHORITY_UNAVAILABLE");
+                request(binding.frontend(), binding.epoch(), binding.owner());
+            } else {
+                fail(failure);
+                binding.frontend().close();
+            }
+        } catch (RuntimeException failure) {
+            fail(failure);
+            binding.frontend().close();
+        }
+    }
+
+    private String failureSignal(Route binding) throws SQLException {
+        if (binding.linkTimedOut() != null && binding.linkTimedOut().getAsBoolean()) {
+            return "M6_PROXY_PRIMARY_LINK_TIMED_OUT";
+        }
+        var owner = binding.owner();
+        if (owner == null) {
+            return null;
+        }
+        if (binding.simulation()) {
+            // This read does not lock the ownership row held by a suspended backend.
+            var observation = health.observe(owner).orElse(null);
+            if (observation != null) {
+                if (observation.processAge().isNegative() || observation.simulationAge().isNegative()) {
+                    throw new SQLException("Database time precedes the active health observation");
+                }
+                if (observation.simulationAge().compareTo(STALL_AGE) >= 0) {
+                    if (observation.processAge().compareTo(STALL_AGE) >= 0) {
+                        return "M6_PROXY_PRIMARY_PROCESS_STALLED";
+                    }
+                    if (observation.processAge().compareTo(FRESH_PROCESS_AGE) <= 0) {
+                        return "M6_PROXY_PRIMARY_SIMULATION_STALLED";
+                    }
+                }
+            }
+        }
+        return binding.authority() && ownership.current(stream()).filter(owner::equals).isEmpty()
+                ? "M6_PROXY_PRIMARY_AUTHORITY_LOST" : null;
     }
 
     private void publishRequestedClosure() {

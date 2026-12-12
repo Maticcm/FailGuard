@@ -4,8 +4,6 @@ import com.google.inject.Inject;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.database.RouteSuccessorStore;
-import com.maticcm.failguard.database.SimulationHealthStore;
-import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.velocity.FailGuardVelocity;
 import com.maticcm.failguard.velocity.VelocityBackendWatch;
@@ -45,9 +43,6 @@ import org.slf4j.Logger;
 @Plugin(id = "failguard-proxy-probe", name = "FailGuard Proxy Probe", version = "0.1.0-SNAPSHOT",
         dependencies = @Dependency(id = "failguard"))
 public final class ProxyRouteFixture {
-    private static final Duration FRESH_PROCESS_AGE = Duration.ofSeconds(1);
-    private static final Duration STALLED_PROCESS_AGE = Duration.ofSeconds(2);
-    private static final Duration STALLED_SIMULATION_AGE = Duration.ofSeconds(2);
     private final ProxyServer proxy;
     private final Logger logger;
     private final Path directory = Path.of(System.getProperty("failguard.fixture.directory"));
@@ -69,7 +64,6 @@ public final class ProxyRouteFixture {
     private VelocityRouteClosure closure;
     private RouteReadinessStore readiness;
     private VelocityReleaseService release;
-    private SimulationHealthStore health;
     private PrivateKey closureKey;
     private volatile VelocityBootCustody custody;
     private String route;
@@ -121,9 +115,6 @@ public final class ProxyRouteFixture {
             var boot = custody.proof();
             logger.info("M6_PROXY_BOOT_CLAIMED generation={}", boot.generation());
             ownership = new OwnershipStore(database);
-            if (watchHealth) {
-                health = new SimulationHealthStore(database);
-            }
             if (watchLink) {
                 proxy.getChannelRegistrar().register(MinecraftChannelIdentifier.from(BackendRouteHeartbeat.CHANNEL));
             }
@@ -234,24 +225,22 @@ public final class ProxyRouteFixture {
             try {
                 var installed = (FailGuardVelocity) proxy.getPluginManager().getPlugin("failguard").orElseThrow()
                         .getInstance().orElseThrow();
-                var watch = installed.watchProtectedBackend(frontend, connection.getChannel(), connection, closure, 1);
+                var pipeline = connection.getChannel().pipeline();
+                var heartbeat = watchLink && connection.getChannel().isActive() ? new BackendRouteHeartbeat(logger) : null;
+                if (heartbeat != null) {
+                    pipeline.addBefore(pipeline.context(connection).name(), "failguard-fixture-route-heartbeat", heartbeat);
+                }
+                var watch = installed.watchProtectedBackend(frontend, connection.getChannel(), connection, closure, 1,
+                        heartbeat == null ? null : heartbeat::timedOut, watchHealth, watchAuthority);
                 if (watch.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
                     throw new IllegalStateException("Backend watcher was not loaded from the Velocity plugin");
                 }
-                backendWatch = watch;
+                synchronized (this) {
+                    backendWatch = watch;
+                    routeHeartbeat = heartbeat;
+                }
             } catch (RuntimeException incompatible) {
                 failClosed(new SQLException("Could not bind the protected backend route", incompatible));
-                return;
-            }
-            var pipeline = connection.getChannel().pipeline();
-            if (watchLink && connection.getChannel().isActive()) {
-                var heartbeat = new BackendRouteHeartbeat(logger);
-                pipeline.addBefore(pipeline.context(connection).name(), "failguard-fixture-route-heartbeat", heartbeat);
-                synchronized (this) {
-                    if (admitted == frontend && watchedPrimary == connection) {
-                        routeHeartbeat = heartbeat;
-                    }
-                }
             }
         });
     }
@@ -316,13 +305,9 @@ public final class ProxyRouteFixture {
             if (!observeClosure() || !publishRestartClosure()) {
                 return;
             }
-            if (!revoked && (Files.exists(directory.resolve("revoke-proxy-route"))
-                    || backendStalled() || backendLinkTimedOut())) {
-                revoke(false);
+            if (!revoked && Files.exists(directory.resolve("revoke-proxy-route"))) {
+                revoke();
                 return;
-            }
-            if (watchAuthority && authorizedOwner != null && !revoked) {
-                checkServingAuthority();
             }
             if (!revoked || failed) {
                 if (!failed && !unreleasedRestart && (releasedHead == null || serialTransfers)) {
@@ -379,51 +364,6 @@ public final class ProxyRouteFixture {
         return true;
     }
 
-    private synchronized boolean backendLinkTimedOut() {
-        if (!"primary".equals(route) || admitted == null || watchedFrontend != admitted || !admitted.isActive()
-                || watchedPrimary == null
-                || !watchedPrimary.getChannel().isActive() || routeHeartbeat == null || !routeHeartbeat.timedOut()) {
-            return false;
-        }
-        logger.info("M6_PROXY_PRIMARY_LINK_TIMED_OUT");
-        return true;
-    }
-
-    private boolean backendStalled() throws SQLException {
-        synchronized (this) {
-            if (health == null || !"primary".equals(route) || admitted == null || watchedFrontend != admitted
-                    || !admitted.isActive()
-                    || watchedPrimary == null || !watchedPrimary.getChannel().isActive()) {
-                return false;
-            }
-        }
-        // Telemetry must remain readable while a suspended owner holds an uncommitted SQL row lock.
-        if (authorizedOwner == null) {
-            return false;
-        }
-        var observation = health.observe(authorizedOwner).orElse(null);
-        if (observation == null) {
-            return false;
-        }
-        if (observation.processAge().isNegative() || observation.simulationAge().isNegative()) {
-            throw new SQLException("Database time precedes the active health observation");
-        }
-        if (observation.simulationAge().compareTo(STALLED_SIMULATION_AGE) < 0) {
-            return false;
-        }
-        if (observation.processAge().compareTo(STALLED_PROCESS_AGE) >= 0) {
-            logger.info("M6_PROXY_PRIMARY_PROCESS_STALLED processAgeMs={} simulationAgeMs={} tick={}",
-                    observation.processAge().toMillis(), observation.simulationAge().toMillis(), observation.completedTick());
-            return true;
-        }
-        if (observation.processAge().compareTo(FRESH_PROCESS_AGE) <= 0) {
-            logger.info("M6_PROXY_PRIMARY_SIMULATION_STALLED processAgeMs={} simulationAgeMs={} tick={}",
-                    observation.processAge().toMillis(), observation.simulationAge().toMillis(), observation.completedTick());
-            return true;
-        }
-        return false;
-    }
-
     private void authorizeRelease() throws SQLException {
         Channel frontend;
         Channel backend;
@@ -446,19 +386,6 @@ public final class ProxyRouteFixture {
                 releasedHead = grant.get();
                 logger.info("M6_PROXY_RELEASE_GRANTED sequence={}", releasedHead.tick());
             }
-        }
-    }
-
-    private void checkServingAuthority() throws SQLException {
-        try {
-            if (ownership.current(stream).filter(authorizedOwner::equals).isEmpty()) {
-                revoke(false);
-            }
-        } catch (SQLException failure) {
-            if (!SqlFailures.connectionUnavailable(failure)) {
-                throw failure;
-            }
-            revoke(true);
         }
     }
 
@@ -494,7 +421,7 @@ public final class ProxyRouteFixture {
         logger.error("M6_FIXTURE_FAILED coordinating the signed route", failure);
     }
 
-    private void revoke(boolean databaseUnavailable) {
+    private void revoke() {
         Channel old;
         synchronized (this) {
             if (!"primary".equals(route)) {
@@ -505,9 +432,6 @@ public final class ProxyRouteFixture {
         }
         try {
             closure.request(Objects.requireNonNull(old), 1, authorizedOwner);
-            if (databaseUnavailable) {
-                logger.info("M6_PROXY_DATABASE_AUTHORITY_UNAVAILABLE");
-            }
         } catch (RuntimeException failure) {
             failed = true;
             logger.error("M6_FIXTURE_FAILED proxy route close failed", failure);

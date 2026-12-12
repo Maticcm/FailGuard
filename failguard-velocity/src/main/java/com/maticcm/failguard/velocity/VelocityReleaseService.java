@@ -32,6 +32,10 @@ public final class VelocityReleaseService {
         if (frontend == backend || !frontend.isActive() || !backend.isActive() || !closure.canRelease(owner)) {
             return Optional.empty();
         }
-        return permits.grantCurrentHead(owner, signingKey, previous);
+        var grant = permits.grantCurrentHead(owner, signingKey, previous);
+        if (grant.isPresent()) {
+            closure.recordAuthorizedOwner(frontend, backend, owner);
+        }
+        return grant;
     }
 }
