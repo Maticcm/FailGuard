@@ -12,6 +12,7 @@ import com.maticcm.failguard.storage.content.RecoveryMembers;
 import com.maticcm.failguard.storage.content.RecoveryMembers.Descriptor;
 import com.maticcm.failguard.storage.content.RecoveryMembers.JournalKey;
 import com.maticcm.failguard.storage.content.RecoveryMembers.Selection;
+import com.maticcm.failguard.storage.fs.LocalCustody;
 import com.maticcm.failguard.storage.reconcile.DirtyReconciliation;
 import com.maticcm.failguard.storage.space.RecoveryHeadroom;
 import java.io.ByteArrayInputStream;
@@ -190,11 +191,7 @@ class DetachedReplicaTest {
 
     @Test
     void survivesWorkerDeathBetweenDeploymentPublicationAndJournalReceipt() throws Exception {
-        String classpath = String.join(java.io.File.pathSeparator, location(Worker.class),
-                location(DetachedReplica.class), location(org.bouncycastle.crypto.digests.Blake3Digest.class));
-        var worker = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-cp", classpath, Worker.class.getName(), temp.toRealPath().toString(), oldId, currentId)
-                .redirectErrorStream(true).start();
+        var worker = startWorker("preparation");
         try {
             assertTimeoutPreemptively(Duration.ofSeconds(15), () ->
                     assertEquals("DEPLOYMENT_PUBLISHED", worker.inputReader().readLine()));
@@ -352,6 +349,52 @@ class DetachedReplicaTest {
         }
     }
 
+    @Test
+    void abruptlyTerminatedReadyReplicaCannotReuseItsAttemptOnRestart() throws Exception {
+        var worker = startWorker("readiness");
+        UUID processCustody;
+        try {
+            String ready = assertTimeoutPreemptively(Duration.ofSeconds(15), () -> worker.inputReader().readLine());
+            assertNotNull(ready);
+            assertTrue(ready.startsWith("READY "), ready);
+            processCustody = UUID.fromString(ready.substring("READY ".length()));
+            for (Path lock : List.of(temp.toRealPath().resolve("replica-readiness.lock"),
+                    staged.resolve("replica-deployment.lock"))) {
+                assertThrows(LocalCustody.Busy.class, () -> {
+                    try (var unexpected = LocalCustody.acquire(lock)) {
+                        fail("The ready replica should still hold its process and deployment custody");
+                    }
+                });
+            }
+        } finally {
+            worker.destroyForcibly();
+            assertTrue(worker.waitFor(10, TimeUnit.SECONDS));
+        }
+
+        var selection = selection(currentId);
+        var old = new ReplicaReadiness.Attempt(new UUID(4, 1), NODE, 2, selection,
+                new ReplicaReadiness.Instance(REPLICA, processCustody));
+        try (var catalog = catalog();
+             var restarted = ReplicaReadiness.open(temp.toRealPath(), REPLICA, rebuild(catalog))) {
+            assertNotEquals(old.replica().custody(), restarted.instance().custody());
+            assertThrows(IOException.class, () -> restarted.prepare(old, () -> old, transfer(), List.of(MEMBER),
+                    member -> fail("An abruptly terminated attempt must not reopen")));
+            var fresh = new ReplicaReadiness.Attempt(new UUID(4, 2), NODE, 2, selection, restarted.instance());
+            try (var held = restarted.prepare(fresh, () -> fresh, transfer(), List.of(MEMBER),
+                    member -> fail("The fresh attempt can reuse the verified journal"))) {
+                assertEquals(fresh, held.evidence(() -> fresh).attempt());
+            }
+        }
+    }
+
+    private Process startWorker(String mode) throws Exception {
+        String classpath = String.join(java.io.File.pathSeparator, location(Worker.class),
+                location(DetachedReplica.class), location(org.bouncycastle.crypto.digests.Blake3Digest.class));
+        return new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", classpath, Worker.class.getName(), temp.toRealPath().toString(), oldId, currentId, mode)
+                .redirectErrorStream(true).start();
+    }
+
     public static final class Worker {
         public static void main(String[] args) throws Exception {
             Path root = Path.of(args[0]);
@@ -365,16 +408,32 @@ class DetachedReplicaTest {
                 var rebuild = new DetachedReplica(pipeline, catalog, budget, budget, budget);
                 var input = new DetachedReplica.DeploymentInput(args[1], List.of(args[2]),
                         root.resolve("source"), CURRENT.length);
-                rebuild.prepare(selection(args[2]), input, List.of(MEMBER), member -> {
-                    System.out.println("DEPLOYMENT_PUBLISHED");
-                    try {
-                        new java.util.concurrent.CountDownLatch(1).await();
-                    } catch (InterruptedException interrupted) {
-                        Thread.currentThread().interrupt();
-                        throw new IOException(interrupted);
+                if (args[3].equals("readiness")) {
+                    try (var readiness = ReplicaReadiness.open(root, REPLICA, rebuild)) {
+                        var attempt = new ReplicaReadiness.Attempt(new UUID(4, 1), NODE, 2, selection(args[2]),
+                                readiness.instance());
+                        try (var held = readiness.prepare(attempt, () -> attempt, input, List.of(MEMBER),
+                                member -> new ByteArrayInputStream(CANONICAL))) {
+                            held.evidence(() -> attempt);
+                            barrier("READY " + readiness.instance().custody());
+                        }
                     }
+                    return;
+                }
+                rebuild.prepare(selection(args[2]), input, List.of(MEMBER), member -> {
+                    barrier("DEPLOYMENT_PUBLISHED");
                     throw new IOException("Unexpected restart barrier return");
                 }).close();
+            }
+        }
+
+        private static void barrier(String notification) throws IOException {
+            System.out.println(notification);
+            try {
+                new java.util.concurrent.CountDownLatch(1).await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException(interrupted);
             }
         }
     }
