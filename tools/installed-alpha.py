@@ -61,8 +61,8 @@ def owned_process(command, directory, log, *, graceful=False, console=False, err
                     process.wait(timeout=15)
 
 
-def wait_for(process, log, *markers):
-    end = time.monotonic() + 120
+def wait_for(process, log, *markers, timeout=120):
+    end = time.monotonic() + timeout
     while time.monotonic() < end:
         text = log.read_text(encoding="utf-8", errors="replace")
         if process.poll() is not None or any(marker in text for marker in (
@@ -170,12 +170,23 @@ def seed_world(root, args, runtime):
     log = template / "server.log"
     with owned_process(paper_command(args.java, args.paper_jar, runtime), template, log, console=True) as process:
         wait_for(process, log, "Done (")
+        # Paper can finish startup before the nonpersistent spawn chunk is loaded.
+        process.stdin.write(b"forceload add 1 0\n")
+        process.stdin.flush()
+        wait_for(process, log, "Marked chunk [0, 0]", timeout=10)
+        deadline = time.monotonic() + 10
+        while "Test passed" not in log.read_text(encoding="utf-8", errors="replace"):
+            if process.poll() is not None or time.monotonic() >= deadline:
+                raise RuntimeError(f"The stock console could not load the chest chunk; see {log}")
+            process.stdin.write(b"execute if loaded 1 -60 0\n")
+            process.stdin.flush()
+            time.sleep(0.25)
         process.stdin.write(
             b"setworldspawn 0 -60 0\n"
             b"setblock 1 -60 0 minecraft:chest[facing=west]\n"
             b'item replace block 1 -60 0 container.0 with minecraft:diamond[minecraft:custom_name={text:"FailGuard alpha"}] 7\n')
         process.stdin.flush()
-        wait_for(process, log, "Changed the block at", "Replaced a slot at")
+        wait_for(process, log, "Changed the block at", "Replaced a slot at", timeout=10)
         process.stdin.write(b"stop\n")
         process.stdin.flush()
         if process.wait(timeout=45) != 0:
