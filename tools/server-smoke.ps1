@@ -48,20 +48,19 @@ try {
     [void][IO.Directory]::CreateDirectory($plugins)
     $pluginName = "FailGuard-$Platform-0.1.0-SNAPSHOT.jar"
     Copy-Item -LiteralPath (Join-Path $root "failguard-$($Platform.ToLowerInvariant())/build/libs/$pluginName") -Destination $plugins
+    . (Join-Path $PSScriptRoot 'fixture-ports.ps1')
+    $port = 0
+    if ($NativeMode -eq 'connected' -or $null -ne [Environment]::GetEnvironmentVariable('FAILGUARD_TEST_PORT_RANGE')) {
+        $port = Get-FixturePort
+    }
     if ($Platform -eq 'Paper') {
         Set-Content -LiteralPath (Join-Path $work 'eula.txt') -Value 'eula=true'
         Set-Content -LiteralPath (Join-Path $work 'server.properties') -Value @(
-            'server-ip=127.0.0.1', 'server-port=0', 'view-distance=3', 'simulation-distance=3',
+            'server-ip=127.0.0.1', "server-port=$port", 'view-distance=3', 'simulation-distance=3',
             'level-type=minecraft:flat', 'level-seed=9150', 'enable-query=false'
         )
         if ($NativeMode -eq 'connected') {
-            $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-            $listener.Start()
-            $port = $listener.LocalEndpoint.Port
-            $listener.Stop()
             $properties = Join-Path $work 'server.properties'
-            (Get-Content -LiteralPath $properties) -replace '^server-port=0$', "server-port=$port" |
-                Set-Content -LiteralPath $properties
             Add-Content -LiteralPath $properties -Value 'online-mode=false', 'enforce-secure-profile=false', 'white-list=true'
             Set-Content -LiteralPath (Join-Path $work 'whitelist.json') -Value '[{"uuid":"c71e422e-8688-3b05-a59b-6ca59170a5e9","name":"FailGuardProbe"}]'
         }
@@ -75,7 +74,7 @@ try {
             Copy-Item -LiteralPath (Join-Path $root 'failguard-testing/build/libs/failguard-testing-0.1.0-SNAPSHOT.jar') -Destination $plugins
         }
     } else {
-        Set-Content -LiteralPath (Join-Path $work 'velocity.toml') -Value 'bind = "127.0.0.1:0"'
+        Set-Content -LiteralPath (Join-Path $work 'velocity.toml') -Value ('bind = "127.0.0.1:{0}"' -f $port)
     }
     Copy-Item -LiteralPath $server -Destination (Join-Path $work 'server.jar')
     $stdout = Join-Path $work 'stdout.log'
