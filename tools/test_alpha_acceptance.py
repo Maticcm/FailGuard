@@ -18,6 +18,7 @@ class AlphaAcceptanceTest(unittest.TestCase):
         digests = ["0" * 64, "1" * 64]
         with tempfile.TemporaryDirectory() as directory:
             evidence = Path(directory)
+            (evidence / "processes.json").write_text('{"primary":{"pid":123},"standby":{"pid":456}}', encoding="utf-8")
             for phase, epoch, count in zip(alpha.PHASES, (1, 1, 2, 2, 3), (0, 1, 1, 2, 2)):
                 stage = evidence / phase
                 stage.mkdir()
@@ -32,6 +33,18 @@ class AlphaAcceptanceTest(unittest.TestCase):
                 if phase in ("first-recovery", "second-recovery"):
                     rows.append(("readiness", epoch, owners[epoch - 1], boot, operations[count - 1],
                                  count, digests[count - 1]))
+                    kill = {"role": "primary", "pid": 123} if phase == "first-recovery" else {"role": "standby", "pid": 456}
+                    (stage / "kill.json").write_text(json.dumps({**kill, "exitCode": -9}), encoding="utf-8")
+                if phase == "second-write":
+                    rebuilt = {"owner": owners[1], "epoch": 2, "replica": "3" * 32,
+                               "custody": "4" * 32, "attempt": "5" * 32}
+                    (stage / "replica.json").write_text(json.dumps({
+                        **rebuilt, "headTick": 1, "headOperation": operations[0], "headDigest": digests[0],
+                        "deployment": "6" * 64, "memberSet": "7" * 64,
+                    }), encoding="utf-8")
+                    (stage / "receipt.json").write_text(json.dumps({
+                        **rebuilt, "tick": 2, "operation": operations[1], "digest": digests[1],
+                    }), encoding="utf-8")
                 (stage / "sql.tsv").write_text(
                     "".join("\t".join(map(str, row)) + "\n" for row in rows), encoding="utf-8")
                 (stage / "sql-result.json").write_text('{"state":"finished","exitCode":0}', encoding="utf-8")
@@ -51,6 +64,8 @@ class AlphaAcceptanceTest(unittest.TestCase):
                 ("first-recovery/client-result.json", lambda _: '{"state":"running","exitCode":null}', "did not finish"),
                 ("second-recovery/client.json", lambda body: body.replace('"confirmedSide": "chest"',
                                                                          '"confirmedSide": "player"'), "Wrong client"),
+                ("second-recovery/kill.json", lambda body: body.replace("456", "123"), "Missing owned JVM termination"),
+                ("second-write/receipt.json", lambda body: body.replace("5" * 32, "8" * 32), "different attempt"),
             )
             for file, mutate, reason in cases:
                 with self.subTest(file=file):

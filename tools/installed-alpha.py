@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import secrets
 import shutil
@@ -167,6 +168,7 @@ def start_database(resources, root, maria, port, password, observer):
         f"--ssl-cert={directory / 'server.pem'}", f"--ssl-key={directory / 'server.key'}",
         f"--ssl-ca={directory / 'ca.pem'}",
     ], directory, log, graceful=True))
+    (directory / "owned.pid").write_text(f"{process.pid}\n", encoding="ascii")
     wait_for(process, log, "ready for connections")
     sql = f"""
         CREATE DATABASE failguard_alpha;
@@ -197,10 +199,13 @@ def startup(args, root):
     ports = {role: free_port() for role in ("database", "primary", "standby", "proxy", "replication")}
     if len(set(ports.values())) != len(ports):
         raise RuntimeError("Port allocator repeated a configured listener")
-    (root / "inputs.json").write_text(json.dumps({
+    identity = {
         "stream": str(stream), "player": str(PLAYER_ID), "ports": ports, "sha256": digests,
         "runnerRevision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
-    }, indent=2) + "\n")
+        "artifactRevision": args.artifact_revision, "platform": platform.platform(),
+        "javaVersion": subprocess.check_output([args.java, "-version"], stderr=subprocess.STDOUT, text=True).strip(),
+    }
+    (root / "inputs.json").write_text(json.dumps(identity, indent=2) + "\n")
     password, observer = (secrets.token_hex(24) for _ in range(2))
     runtime = root / "paper-runtime"
     runtime.mkdir()
@@ -211,6 +216,7 @@ def startup(args, root):
         start_database(processes, root, args.maria_home, ports["database"], password, observer)
         provision_servers(root, args, ports, stream, password)
         roles = {}
+        commands = {}
         for role in ("primary", "standby", "proxy"):
             directory = root / role
             jar = args.velocity_jar if role == "proxy" else args.paper_jar
@@ -218,9 +224,12 @@ def startup(args, root):
             if role != "proxy":
                 command.append(f"-DbundlerRepoDir={runtime}")
             command += ["-jar", str(jar)] + ([] if role == "proxy" else ["--nogui"])
+            commands[role] = {"directory": str(directory), "argv": command}
             log = directory / "server.log"
             roles[role] = (processes.enter_context(owned_process(command, directory, log)), log)
-        (root / "processes.json").write_text(json.dumps({role: proc.pid for role, (proc, _) in roles.items()}) + "\n")
+        for role, (process, _) in roles.items():
+            commands[role]["pid"] = process.pid
+        (root / "processes.json").write_text(json.dumps(commands, indent=2) + "\n")
         wait_for(*roles["proxy"], "FAILGUARD_ALPHA_BOOT_AUTHENTICATED generation=1")
         wait_for(*roles["primary"], "FAILGUARD_ALPHA_WRITER_ACQUIRED epoch=1")
         wait_for(*roles["standby"], "FAILGUARD_ALPHA_REPLICA_RECEIVER_ACTIVE epoch=1")
@@ -246,6 +255,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--accept-minecraft-eula", action="store_true", required=True)
     parser.add_argument("--java", default="java")
+    parser.add_argument("--artifact-revision", help="source revision supplied by the artifact builder")
     for flag in ("paper-jar", "velocity-jar", "paper-plugin", "velocity-plugin", "maria-home", "connector", "output"):
         parser.add_argument(f"--{flag}", type=lambda path: Path(path).resolve(), required=True)
     args = parser.parse_args()
