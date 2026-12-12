@@ -62,21 +62,26 @@ public final class DetachedReplica {
 
     private final DeploymentPipeline deployment;
     private final ContentCatalog catalog;
-    private final RecoveryHeadroom headroom;
+    private final RecoveryHeadroom catalogBudget;
+    private final RecoveryHeadroom stageBudget;
+    private final RecoveryHeadroom transferBudget;
 
-    /** The caller keeps all roots detached and supplies the catalog filesystem's shared admission budget. */
-    public DetachedReplica(DeploymentPipeline deployment, ContentCatalog catalog, RecoveryHeadroom headroom) {
+    /** The caller keeps roots detached and supplies one shared admission budget per filesystem. */
+    public DetachedReplica(DeploymentPipeline deployment, ContentCatalog catalog, RecoveryHeadroom catalogBudget,
+                           RecoveryHeadroom stageBudget, RecoveryHeadroom transferBudget) {
         this.deployment = Objects.requireNonNull(deployment);
         this.catalog = Objects.requireNonNull(catalog);
-        this.headroom = Objects.requireNonNull(headroom);
+        this.catalogBudget = Objects.requireNonNull(catalogBudget);
+        this.stageBudget = Objects.requireNonNull(stageBudget);
+        this.transferBudget = Objects.requireNonNull(transferBudget);
     }
 
     public Prepared prepare(Selection selection, DeploymentInput input, List<Descriptor> offered,
                             RecoveryMembers.Source source) throws IOException {
         String manifestId = selection.generation().deploymentManifestId();
-        var staged = deployment.stage(manifestId, input.previousManifestId(), input.extension(),
-                input.immutableSource(), input.downloadBudget());
-        var journal = RecoveryMembers.prepare(catalog, headroom, selection, offered, source);
+        var staged = deployment.stageRequired(manifestId, input.previousManifestId(), input.extension(),
+                input.immutableSource(), input.downloadBudget(), stageBudget, transferBudget);
+        var journal = RecoveryMembers.prepare(catalog, catalogBudget, selection, offered, source);
         return finish(journal, staged.durability());
     }
 

@@ -210,7 +210,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | PRUNE-01 | 🧪 | Conservative equivalence and operator preview | The read-only evaluator retains candidates with unknown status or missing equivalence evidence in synthetic tests. Native evidence collection and operator integration remain open. [Pruning preview](docs/PRUNE_PREVIEW.md) |
 | PRUNE-02 | 🟡 | Coordinated prune, undo and retention | A revisioned protected-area catalog is verified with the read-only preview. Commands, audit, retention and reversible execution remain open. [Pruning preview](docs/PRUNE_PREVIEW.md#protected-area-catalog) |
-| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local recovery reservations preserve configured bytes and admission slots for required work. Catalog reachability and abandoned-stage cleanup passed. Prior generations survived worker termination and Linux filesystem exhaustion. Authoritative retention and unified worker admission remain open. [Headroom](docs/RECOVERY_HEADROOM.md) · [Staging cleanup](docs/SYNCHRONIZATION.md#abandoned-deployment-staging) |
+| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local recovery reservations preserve configured bytes and admission slots. Detached replica preparation reserves deployment transfer, staging and catalog capacity. Prior deployment generations survived worker termination and Linux filesystem exhaustion. Two-filesystem replica qualification, authoritative retention and unified runtime admission remain open. [Headroom](docs/RECOVERY_HEADROOM.md) · [Detached replica](docs/OFFLINE_PIPELINE.md#detached-replacement-replica) |
 
 ## Performance and adaptive resource management
 

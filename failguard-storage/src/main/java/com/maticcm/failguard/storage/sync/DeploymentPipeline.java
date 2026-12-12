@@ -3,6 +3,7 @@ package com.maticcm.failguard.storage.sync;
 import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.content.ContentCatalog;
 import com.maticcm.failguard.storage.reconcile.DirtyReconciliation;
+import com.maticcm.failguard.storage.space.RecoveryHeadroom;
 import com.maticcm.failguard.storage.transfer.ChunkTransfer;
 import java.io.EOFException;
 import java.io.IOException;
@@ -29,6 +30,9 @@ import org.bouncycastle.crypto.digests.Blake3Digest;
 public final class DeploymentPipeline {
     private static final int CHUNK_BYTES = 64 * 1024;
     private static final long MAX_ARTIFACT_BYTES = 1024L * 1024 * 1024;
+
+    private record RequiredCapacity(RecoveryHeadroom stage, RecoveryHeadroom transfer) {
+    }
 
     private static final class DownloadBudget {
         private long remaining;
@@ -166,13 +170,30 @@ public final class DeploymentPipeline {
     }
 
     DeploymentStaging.Staged stage(String selectedId, String installedId, List<String> extensionIds,
-                                   Path privateSnapshot, long downloadBudget, Runnable afterChunk) throws IOException {
+                                    Path privateSnapshot, long downloadBudget, Runnable afterChunk) throws IOException {
         return stage(selectedId, installedId, extensionIds, privateSnapshot, downloadBudget, afterChunk, null);
     }
 
     private DeploymentStaging.Staged stage(String selectedId, String installedId, List<String> extensionIds,
-            Path privateSnapshot, long downloadBudget, Runnable afterChunk, ContentCatalog.ReadPin retained)
+             Path privateSnapshot, long downloadBudget, Runnable afterChunk, ContentCatalog.ReadPin retained)
             throws IOException {
+        return stage(selectedId, installedId, extensionIds, privateSnapshot, downloadBudget, afterChunk, retained, null);
+    }
+
+    DeploymentStaging.Staged stageRequired(String selectedId, String installedId, List<String> extensionIds,
+            Path privateSnapshot, long downloadBudget, RecoveryHeadroom stageBudget, RecoveryHeadroom transferBudget)
+            throws IOException {
+        boolean sharedFilesystem = Files.getFileStore(stagingRoot).equals(Files.getFileStore(transferRoot));
+        if (sharedFilesystem != (stageBudget == transferBudget)) {
+            throw new IOException("Replica deployment budgets do not match the staging and transfer filesystems");
+        }
+        return stage(selectedId, installedId, extensionIds, privateSnapshot, downloadBudget, () -> {}, null,
+                new RequiredCapacity(stageBudget, transferBudget));
+    }
+
+    private DeploymentStaging.Staged stage(String selectedId, String installedId, List<String> extensionIds,
+            Path privateSnapshot, long downloadBudget, Runnable afterChunk, ContentCatalog.ReadPin retained,
+            RequiredCapacity capacity) throws IOException {
         var downloads = new DownloadBudget(downloadBudget);
         Path root = StableFileHash.requireRoot(privateSnapshot);
         checkSourceRoot(root);
@@ -211,6 +232,42 @@ public final class DeploymentPipeline {
         // A restart can reuse verified disk chunks, which the dry-run planner cannot yet observe.
         var plan = DeploymentTransferPlan.build(selectedId, installed, extension, observations,
                 retainedMembers, Long.MAX_VALUE);
+        if (capacity == null) {
+            return publish(selected, plan, installedRoot, root, downloads, afterChunk, retained);
+        }
+        if (Files.exists(stagingRoot.resolve(selected.id()), LinkOption.NOFOLLOW_LINKS)) {
+            return staging.verify(selected);
+        }
+
+        long stageBytes = 0;
+        long transferBytes;
+        try {
+            for (var operation : plan.preparation()) {
+                stageBytes = Math.addExact(stageBytes, operation.expected().artifact().size());
+            }
+            // Assembly can allocate the whole artifact even when the receive allowance is zero.
+            transferBytes = Math.addExact(plan.estimatedBytes(), Math.min(downloadBudget, plan.estimatedBytes()));
+            if (capacity.stage() == capacity.transfer()) {
+                stageBytes = Math.addExact(stageBytes, transferBytes);
+            }
+        } catch (ArithmeticException oversized) {
+            throw new IOException("Replica deployment write budget exceeds supported bounds", oversized);
+        }
+        try (var stageReservation = reserveRequired(capacity.stage(), stageBytes);
+             var transferReservation = capacity.stage() == capacity.transfer() ? null
+                     : reserveRequired(capacity.transfer(), transferBytes)) {
+            return publish(selected, plan, installedRoot, root, downloads, afterChunk, retained);
+        }
+    }
+
+    private static RecoveryHeadroom.Reservation reserveRequired(RecoveryHeadroom budget, long bytes) throws IOException {
+        return budget.reserve(RecoveryHeadroom.Work.REQUIRED, Math.max(1, bytes))
+                .orElseThrow(() -> new IOException("Insufficient required deployment capacity"));
+    }
+
+    private DeploymentStaging.Staged publish(DeploymentManifest selected, DeploymentTransferPlan plan,
+            Path installedRoot, Path root, DownloadBudget downloads, Runnable afterChunk,
+            ContentCatalog.ReadPin retained) throws IOException {
         var operations = new HashMap<ArtifactPath, DeploymentTransferPlan.Operation>();
         for (var op : plan.preparation()) {
             operations.put(op.path(), op);

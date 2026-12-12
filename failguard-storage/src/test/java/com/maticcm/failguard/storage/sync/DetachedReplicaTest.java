@@ -124,6 +124,29 @@ class DetachedReplicaTest {
         }
     }
 
+    @Test
+    void refusesDeploymentWritesWithoutRequiredFilesystemAdmission() throws Exception {
+        try (var catalog = catalog()) {
+            var limited = new RecoveryHeadroom(content, new RecoveryHeadroom.Limits(Long.MAX_VALUE, 0, 1, 1));
+            var rebuild = new DetachedReplica(pipeline, catalog, limited, limited, limited);
+            var failure = assertThrows(IOException.class, () -> rebuild.prepare(selection(currentId), transfer(),
+                    List.of(MEMBER), member -> fail("Deployment should fail before opening journal payloads")));
+            assertEquals("Insufficient required deployment capacity", failure.getMessage());
+            assertTrue(Files.notExists(staged.resolve(currentId)));
+            assertEquals(0, catalog.inspect().references());
+            assertEquals(0, limited.snapshot().reservations());
+
+            var shared = new RecoveryHeadroom(content, new RecoveryHeadroom.Limits(0, 0, 1, 1));
+            var separate = new DetachedReplica(pipeline, catalog, shared, shared, limited);
+            assertThrows(IOException.class, () -> separate.prepare(selection(currentId), transfer(), List.of(MEMBER),
+                    member -> fail("Same-filesystem roots require the same admission budget")));
+            try (var retried = rebuild(catalog).prepare(selection(currentId), transfer(), List.of(MEMBER),
+                    member -> new ByteArrayInputStream(CANONICAL))) {
+                assertEquals(currentId, retried.checkedDeployment().manifestId());
+            }
+        }
+    }
+
     private String publish(DirtyReconciliation queue, String previous, byte[] plugin, long created) throws IOException {
         return pipeline.reconcile(queue, source, NODE, DEPLOYMENT, created, previous,
                 Map.of(PAPER, digest(COMMON), PLUGIN, digest(plugin)), Set.of()).orElseThrow().id();
@@ -139,7 +162,8 @@ class DetachedReplicaTest {
 
     private DetachedReplica rebuild(ContentCatalog catalog) {
         var limits = new RecoveryHeadroom.Limits(0, 0, 1, 1);
-        return new DetachedReplica(pipeline, catalog, new RecoveryHeadroom(content, limits));
+        var budget = new RecoveryHeadroom(content, limits);
+        return new DetachedReplica(pipeline, catalog, budget, budget, budget);
     }
 
     private static Selection selection(String deployment) {
