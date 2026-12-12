@@ -4,6 +4,7 @@ import static com.maticcm.failguard.paper.PaperCheckpointCapture.method;
 import static com.maticcm.failguard.paper.PaperCheckpointCapture.resolve;
 
 import com.maticcm.failguard.database.CommitStore;
+import com.maticcm.failguard.database.AlphaSettings;
 import com.maticcm.failguard.database.OwnershipStore.Fence;
 import com.maticcm.failguard.database.RouteReadinessStore;
 import com.maticcm.failguard.storage.CommittedHead;
@@ -70,6 +71,11 @@ public final class PaperRecoveryService {
     /** Caller holds admission closed and supplies the selected deployment and private standby world. */
     public Staged stage(Fence owner, List<TickMutation> lineage, String deployment, ContentCatalog catalog,
                         Path worldRoot, World world) throws Exception {
+        return stage(owner, lineage, deployment, catalog, worldRoot, world, null, null);
+    }
+
+    Staged stage(Fence owner, List<TickMutation> lineage, String deployment, ContentCatalog catalog,
+                 Path worldRoot, World world, UUID expectedPlayer, AlphaSettings.Chest expectedChest) throws Exception {
         requireWorker();
         if (lineage.size() > MAX_LINEAGE) {
             throw new IllegalArgumentException("Recovery lineage exceeds the supported member count");
@@ -80,7 +86,7 @@ public final class PaperRecoveryService {
         requireDirectory(root);
         var custody = PaperRecoveryCustody.retain(catalog, head, deployment, records);
         try {
-            return stagePinned(owner, head, root, world, custody);
+            return stagePinned(owner, head, root, world, custody, expectedPlayer, expectedChest);
         } catch (Exception | Error failure) {
             try {
                 custody.close();
@@ -91,8 +97,8 @@ public final class PaperRecoveryService {
         }
     }
 
-    private Staged stagePinned(Fence owner, CommittedHead head, Path root, World world, PaperRecoveryCustody custody)
-            throws Exception {
+    private Staged stagePinned(Fence owner, CommittedHead head, Path root, World world, PaperRecoveryCustody custody,
+                               UUID expectedPlayer, AlphaSettings.Chest expectedChest) throws Exception {
         var mutation = custody.verifyAndReadHead();
         byte[] payload = mutation.payload();
         Object snapshot = read(new ByteArrayInputStream(payload));
@@ -101,6 +107,10 @@ public final class PaperRecoveryService {
         var nativePlayer = required(getCompound, snapshot, "playerData");
         var chest = chestRecovery.target(world, snapshot, required(getCompound, state, "container"),
                 (String) required(getString, nativePlayer, "Dimension"));
+        if (expectedPlayer != null && (!expectedPlayer.equals(player) || !chestRecovery.matches(chest,
+                expectedChest.x(), expectedChest.y(), expectedChest.z()))) {
+            throw new IllegalStateException("Committed state is outside the configured alpha player and chest scope");
+        }
         byte[] progress = ((String) required(getString, snapshot, "advancementFile")).getBytes(StandardCharsets.UTF_8);
         Path players = child(root, "players");
         Path dataFile = child(players, "data").resolve(player + ".dat");

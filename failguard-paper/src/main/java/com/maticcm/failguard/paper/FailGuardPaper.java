@@ -25,6 +25,9 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class FailGuardPaper extends JavaPlugin implements Listener {
@@ -33,7 +36,7 @@ public final class FailGuardPaper extends JavaPlugin implements Listener {
     private PaperTransferPackets transferPackets;
     private PaperCheckpointCapture checkpointCapture;
     private PaperSimulationHealth health;
-    private PaperAlphaReplication alphaReplication;
+    private volatile PaperAlphaReplication alphaReplication;
     private boolean stopping;
     private volatile boolean alphaConfigured;
 
@@ -81,7 +84,8 @@ public final class FailGuardPaper extends JavaPlugin implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void gateConfiguredAlpha(AsyncPlayerPreLoginEvent event) {
-        if (alphaConfigured) {
+        var replication = alphaReplication;
+        if (alphaConfigured && (replication == null || !replication.canAdmit(event.getUniqueId()))) {
             event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
                     Component.text("FailGuard experimental cluster is not ready"));
         }
@@ -90,6 +94,46 @@ public final class FailGuardPaper extends JavaPlugin implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void countCompletedTick(ServerTickEndEvent event) {
         completedTicks.incrementAndGet();
+        var replication = alphaReplication;
+        var gameplay = replication == null ? null : replication.gameplay();
+        if (gameplay != null) {
+            gameplay.tick(event);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    public void alphaJoin(PlayerJoinEvent event) {
+        if (alphaConfigured) {
+            var replication = alphaReplication;
+            var gameplay = replication == null ? null : replication.gameplay();
+            if (gameplay == null) {
+                event.getPlayer().kick();
+            } else {
+                gameplay.join(event.getPlayer());
+            }
+        }
+    }
+
+    @EventHandler
+    public void alphaQuit(PlayerQuitEvent event) {
+        var replication = alphaReplication;
+        var gameplay = replication == null ? null : replication.gameplay();
+        if (gameplay != null) {
+            gameplay.quit(event.getPlayer());
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void alphaClick(InventoryClickEvent event) {
+        if (alphaConfigured) {
+            var replication = alphaReplication;
+            var gameplay = replication == null ? null : replication.gameplay();
+            if (gameplay == null) {
+                event.setCancelled(true);
+            } else {
+                gameplay.click(event);
+            }
+        }
     }
 
     /** Starts liveness publication after the active runtime acquires its exact fence. */
