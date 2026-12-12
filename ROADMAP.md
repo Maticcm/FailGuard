@@ -173,7 +173,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | FILES-01 | [x] | File inventory and deployment policy | Post-manifest Linux and Windows jobs verified stopped stock Paper categories, separate roots, exact-byte approvals, native symlinks and NTFS junction refusal. [Verification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) · [Native qualification](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) |
 | FILES-02 | 🟡 | Staged install, deletions and revision control | Standalone deployment reconciliation, lineage planning, staging, exact-member integrity receipts and guarded directory/file transitions passed together. Activation and rollback authorization remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
-| FILES-03 | 🟡 | Stable updates and reconciliation | Native Linux and Windows watch events drive exact-byte generation publication before reconciliation acknowledgment. Hosted pipeline tests verify restart and resume on both. Watch polling retries a signalled key after a failed dirty-marker write. Runtime scheduling and integration remain open. [Reconciliation](docs/RECONCILIATION.md) · [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
+| FILES-03 | 🟡 | Stable updates and reconciliation | Native Linux and Windows watch events drive exact-byte generation publication before reconciliation acknowledgment. Watch polling retries failed dirty-marker writes; interrupted discovery preserves the durable claim. Hosted pipeline tests verify restart and resume. Runtime scheduling and integration remain open. [Reconciliation](docs/RECONCILIATION.md) · [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 
 ## File hashing, Merkle trees and integrity verification
 
@@ -270,7 +270,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | A staged standby JVM termination denied fresh admission and stale drain in both pinned Windows chest-transfer directions. The complete production crash matrix remains open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
 | TEST-03 | 🟡 | Connected client and automated distributed chaos | Ordered deterministic and seeded schedules reject duplicate JSON keys. Both standby crash directions and the four-case seed-19 mix passed on native Windows. Randomized faults within one cluster remain open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
-| TEST-04 | 🟡 | Scheduled qualification and release automation | Local runs retain terminal results and use verified disjoint port ranges. Hosted qualification targets ready pull requests and integration checkpoints, with manual dispatch for milestone and release candidates. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
+| TEST-04 | 🟡 | Scheduled qualification and release automation | Local runs retain terminal results, use verified disjoint port ranges and can reuse checksum-verified archives. Hosted qualification targets ready pull requests and integration checkpoints, with manual dispatch for milestone and release candidates. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
 
 ## Documentation and deployment
 

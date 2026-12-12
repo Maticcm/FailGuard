@@ -5,6 +5,7 @@ import static com.maticcm.failguard.storage.sync.InventoryPolicy.Disposition.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -94,6 +95,20 @@ class FileInventoryTest {
         assertThrows(IOException.class, () -> scanner(3, 2).scan(temp));
         assertEquals(1, scanner(3, 3).scan(temp).size());
         assertEquals(0, scanner(3, 3).scan(temp).getFirst().size());
+    }
+
+    @Test
+    void observesCancellationEvenForAnEmptySnapshot() throws IOException {
+        Path root = temp.toRealPath();
+        FileInventory scanner = scanner(3, 3);
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(InterruptedIOException.class, () -> scanner.scan(root));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+        assertTrue(scanner.scan(root).isEmpty());
     }
 
     @Test
