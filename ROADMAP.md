@@ -268,8 +268,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
-| TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills, synthetic native round trips and connected chest-transfer crash fixtures run. A staged standby JVM termination case is implemented pending a connected run. The complete production crash matrix remains open. |
-| TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client verifies scoped crash and recovery cases. An ordered schedule can select known boundaries, directions and delays deterministically or by seed. Connected schedule qualification and randomized faults within one cluster remain open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
+| TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | A staged standby JVM termination denied fresh admission and stale drain in both pinned Windows chest-transfer directions. The complete production crash matrix remains open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
+| TEST-03 | 🟡 | Connected client and automated distributed chaos | An ordered schedule selects fixture boundaries, directions and delays deterministically or by seed. The two-direction deterministic standby crash passed on Windows. Connected seeded plans and randomized faults within one cluster remain open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
 | TEST-04 | 🟡 | Scheduled qualification and release automation | Hosted integration jobs publish machine-readable exit records. Detached commands retain their outcomes after the launcher returns. Reserved loopback ranges passed connected link-cut and proxy database-cut cases on Windows and Ubuntu WSL. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
 
 ## Documentation and deployment
