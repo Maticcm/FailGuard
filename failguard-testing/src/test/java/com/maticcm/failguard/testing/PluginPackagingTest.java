@@ -58,7 +58,7 @@ class PluginPackagingTest {
             assertNotNull(paper.getEntry("org/bouncycastle/crypto/digests/Blake3Digest.class"));
             assertTrue(new String(read(paper, "META-INF/LICENSE.md"), StandardCharsets.UTF_8)
                     .contains("Bouncy Castle"));
-            assertNull(paper.getEntry("org/mariadb/jdbc/MariaDbDataSource.class"));
+            assertNotNull(paper.getEntry("org/mariadb/jdbc/MariaDbDataSource.class"));
             assertNull(paper.getEntry("io/netty/channel/Channel.class"));
             assertNull(paper.getEntry("net/minecraft/network/Connection.class"));
             assertNull(paper.getEntry("com/maticcm/failguard/testing/nativeprobe/FixtureOutputControls.class"));
@@ -78,7 +78,7 @@ class PluginPackagingTest {
             assertNotNull(jar.getEntry("com/maticcm/failguard/database/RouteReleaseStore.class"));
             assertTrue(new String(read(jar, "META-INF/LICENSE.md"), StandardCharsets.UTF_8)
                     .contains("Bouncy Castle"));
-            assertNull(jar.getEntry("org/mariadb/jdbc/MariaDbDataSource.class"));
+            assertNotNull(jar.getEntry("org/mariadb/jdbc/MariaDbDataSource.class"));
             assertNull(jar.getEntry("io/netty/channel/Channel.class"));
             assertNull(jar.getEntry("com/maticcm/failguard/testing/proxyprobe/ProxyRouteFixture.class"));
             assertNull(jar.getEntry("com/velocitypowered/api/plugin/Plugin.class"));

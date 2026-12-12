@@ -47,6 +47,7 @@ jobs:
             '--tests', '*ContentCatalogTest'
             '--tests', '*ContentReadPinTest'
             '--tests', '*RecoveryGenerationPinTest'
+            '--tests', '*RecoveryMembersTest'
           )
           & $wrapper --no-daemon :failguard-storage:test @testFilters --warning-mode fail
           exit $LASTEXITCODE
@@ -61,3 +62,4 @@ jobs:
             failguard-storage/build/test-results/test/TEST-*ContentCatalogTest.xml
             failguard-storage/build/test-results/test/TEST-*ContentReadPinTest.xml
             failguard-storage/build/test-results/test/TEST-*RecoveryGenerationPinTest.xml
+            failguard-storage/build/test-results/test/TEST-*RecoveryMembersTest.xml
