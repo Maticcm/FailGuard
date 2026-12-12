@@ -33,6 +33,8 @@ The standby journal withholds its signed receipt on Linux ENOSPC. Reopen repairs
 
 M6 crash fixture: see [two-Paper recovery](DISTRIBUTED_PAPER_FIXTURE.md) for signed route closure, staged recovery, client evidence and the open fault envelope.
 
+The [installed alpha acceptance](TESTING.md#installed-alpha-acceptance) uses an external client and SQL reader to verify replica restoration, a later protected write and a second failover. It is pending the installed startup/reconstruction lifecycle.
+
 TEST-04: local fixture setup can reuse [verified archives](TESTING.md). Scheduled chaos and release qualification remain open.
 
 The installed Paper JAR supplies quick-move admission, the bounded encoded output fence, native checkpoint capture, fenced commit and verified batch release. The shipped Velocity service signs the exact head for an active route. The serial fixture verifies independent input mismatches, lost SQL reply readback and refusal to reuse a consumed batch against an open route. General admission, proxy routing and recovery still require qualification through shipped entry points. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)

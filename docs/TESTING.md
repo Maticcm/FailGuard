@@ -1,5 +1,32 @@
 # Testing
 
+## Installed alpha acceptance
+
+The acceptance target is one configured Velocity proxy, two configured stock Paper servers and one disposable MariaDB on reserved loopback ports. Install the two FailGuard artifacts in their normal plugin directories; load no FailGuard probe plugins. Preload the same exact approved deployment on both backends. Use a private synthetic player, one accessible single chest with seven tagged items and no other inventory contents, and a fresh cluster stream. Start the server JVMs through an owning supervisor and keep their startup commands, process identities, archive digests and terminal records. This recipe requires the installed experimental lifecycle and replica reconstruction. The current development foundation cannot complete it.
+
+Collect these phase directories in one new evidence root, in order:
+
+1. `genesis`: start all configured processes normally and read the first owner and signed proxy boot from MariaDB. No gameplay decision exists. Do not initialize ownership from the test.
+2. `first-write`: the external client withdraws the tagged stack. Its server-confirmed view and a separate SQL query must agree with the first committed operation under epoch 1.
+3. `first-recovery`: abruptly kill and reap only the first Paper JVM, leave it down, and let the installed plugins detect loss and recover. A fresh client sees the tagged stack in the player inventory and tries the opposite quick-move during read-only recovery. Require unchanged state, no new SQL decision or release permit, signed closure for epoch 1 and exact readiness for the original head under epoch 2.
+4. `second-write`: restart the original backend from its persistent role as an isolated replacement. Require that the installed runtime reconstruct and verify the selected replica before reopening protected admission. The independent client deposits the original tagged stack; SQL must show one extending operation under epoch 2 with its own permit. Keep the separately authenticated replica/prepare evidence to show the protected path was used.
+5. `second-recovery`: abruptly kill and reap only the epoch-2 Paper process. A fresh client on the same Velocity process must see the exact tagged stack in the chest, with empty player storage and cursor. The SQL observer must still see both unchanged commits, two signed route closures and readiness for the later commit under a new third owner.
+
+Use the pinned protocol dependencies from the existing connected-client installation. This independent client sends normal protocol interactions and updates its view from server packets only. The first client records the exact stack representation to the private path used by every later client.
+
+```text
+python tools/fixture_result.py --result <phase>/client-result.json -- node tools/alpha-client.cjs <minecraft-protocol-dir> <proxy-port> <player-name> <chest-x> <chest-y> <chest-z> <side> <action> <private-item-file> > <phase>/client.json
+```
+
+In order, `<side> <action>` is `chest transfer`, `player readonly`, `player transfer`, `chest observe`. Use an independently provisioned `SELECT`-only account with the fixture database's qualified connection settings from `FAILGUARD_ALPHA_OBSERVER_URL`, `FAILGUARD_ALPHA_OBSERVER_USER` and `FAILGUARD_ALPHA_OBSERVER_PASSWORD`. The source-file observer uses Connector/J and produces a single consistent read-only SQL snapshot per phase.
+
+```text
+python tools/fixture_result.py --result <phase>/sql-result.json -- java --class-path <connector-j.jar> tools/alpha-sql.java <stream-uuid> > <phase>/sql.tsv
+python tools/verify-alpha-acceptance.py <evidence-root>
+```
+
+The verifier cross-checks both independent evidence streams. The owner must also retain the process-death, live replica readiness and fresh prepare-receipt evidence from the owned run. A complete run proves this synthetic single-chest profile only. Do not use this recipe on a customer cluster.
+
 Connected runs write `result.json` in the run directory and each distributed case directory. The Windows smoke launchers record their enclosing command outcome in their fixture directory. CI uploads these records with the logs and test reports. A run passes only when its result records `state: finished` and `exitCode: 0`. A process that terminates before writing the final record leaves `state: running` and a null exit code. Use `python tools/fixture_result.py --detach --result path/to/result.json -- COMMAND` to run a qualification command independently of the terminal. The launch returns after starting the supervisor. Read the result and its sibling log for the command outcome.
 
 The Gradle CI wrapper makes at most three attempts for Maven Central HTTP 429 or a temporary Paper Maven gateway failure. Each attempt is appended to the same build log. A different failure ends the command immediately.

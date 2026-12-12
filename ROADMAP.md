@@ -151,7 +151,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Paper publishes simulation health. Installed Velocity withdraws bound routes, selects signed same-host successor closure and verifies signed read-only admission. Primary admission and release scheduling and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
-| FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
+| FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes and verify the reconstructed replica before protected writes resume. The [installed alpha acceptance](docs/TESTING.md#installed-alpha-acceptance) checks two ownership transfers and a later protected commit; it awaits the installed lifecycle and has not run. |
 
 ## Planned maintenance and seamless player transfers
 
