@@ -1,6 +1,7 @@
 package com.maticcm.failguard.storage.sync;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -34,6 +35,7 @@ public final class FileInventory {
     }
 
     public List<Entry> scan(Path directory) throws IOException {
+        checkInterrupted();
         Path root = directory.toAbsolutePath().normalize();
         if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !root.equals(root.toRealPath())) {
             throw new IOException("Inventory root must be a real directory");
@@ -42,6 +44,7 @@ public final class FileInventory {
         var paths = new HashSet<String>();
         Files.walkFileTree(root, Set.of(), maxDepth + 1, new SimpleFileVisitor<>() {
             private ArtifactPath observe(Path file) throws IOException {
+                checkInterrupted();
                 Path relative = root.relativize(file);
                 if (paths.size() == maxEntries || relative.getNameCount() > maxDepth) {
                     throw new IOException("Inventory scan limit exceeded");
@@ -87,6 +90,13 @@ public final class FileInventory {
             }
         });
         entries.sort(Comparator.comparing(Entry::path));
+        checkInterrupted();
         return List.copyOf(entries);
+    }
+
+    static void checkInterrupted() throws InterruptedIOException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedIOException("File inventory interrupted");
+        }
     }
 }

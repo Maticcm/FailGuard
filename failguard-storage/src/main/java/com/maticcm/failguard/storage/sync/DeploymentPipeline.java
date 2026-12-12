@@ -88,12 +88,14 @@ public final class DeploymentPipeline {
         }
         DeploymentManifest selected;
         try {
+            FileInventory.checkInterrupted();
             var previous = previousId == null ? null : manifests.load(previousId);
             if (previous != null && (!node.equals(previous.source()) || !deployment.equals(previous.deployment()))) {
                 throw new IOException("Previous manifest belongs to a different source or deployment");
             }
             selected = discover(privateSnapshot, node, deployment, createdMillis, previous,
                     Map.copyOf(approvals), Set.copyOf(retirements));
+            FileInventory.checkInterrupted();
             manifests.save(selected);
         } catch (IOException | RuntimeException failure) {
             try {
