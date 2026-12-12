@@ -39,3 +39,31 @@ The connected crash fixture records live capture, allocation, tick time, prepare
 Integration-branch pushes and pull requests targeting that branch run hosted CI. Feature branches use the pull request run once the request is opened. Active integration runs can finish while the newest pending run waits. Superseded pull request runs can be cancelled. See [GitHub Actions concurrency](https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency).
 
 The hosted stock-server matrix isolates the two Paper transfer directions, the Velocity delivery suite, the Velocity decision, backend fault and database-loss suites, and two restart lanes. The database lane covers loss of only the proxy connection, loss of all three participant connections and abrupt restarts of its disposable MariaDB service container with a confirmed commit, a withheld reply and an open transaction. The staged restart lane runs intact and altered checkpoints and kills two proxies during one staged recovery. The release restart lane kills the serving proxy before a permit, with a verified release held and after one delivered packet. It also kills the first replacement on either side of durable closure. Each lane provisions a disposable database and has a 15-minute timeout.
+
+## Replay a distributed fault schedule
+
+Generate a deterministic schedule (withdrawal and deposit for each supplied boundary in order):
+
+```text
+python tools/fault_schedule.py --boundary proxy-standby-crash --output standby-crash.json
+```
+
+Or sample boundaries, transfer directions and per-direction replication relay delays:
+
+```text
+python tools/fault_schedule.py --boundary after-commit --boundary proxy-process-stall --seed 19 --count 4 --delay-ms 40 --output mixed-faults.json
+```
+
+Run the saved plan against a disposable loopback MariaDB instance with the fixture environment, or let the Windows launcher provision its own database:
+
+```text
+python tools/paper-integration.py --accept-minecraft-eula --distributed --fault-schedule standby-crash.json
+```
+
+```powershell
+& ./tools/mariadb-ownership-smoke.ps1 -MariaDbHome .local/mariadb-11.8.6-winx64 -Distributed -AcceptMinecraftEula -FaultSchedule standby-crash.json
+```
+
+The schedule uses the pinned Paper/client/Velocity setup. Every trial starts fresh Paper worlds and a new SQL stream. Trials run serially and stop on the first failure. Save `fault-schedule.json` from the run directory to replay its exact trial order; the recorded seed describes how it was generated. The schedule, run `result.json`, and each `trial-NN/distributed-*/result.json` establish what was selected, what started, and whether it finished. Keep the existing process and client logs alongside them. An absent trial result means the trial never recorded a start. The runner restricts schedules to 24 trials and 200 ms relay delay per direction. Database process termination and private tmpfs exhaustion use their existing dedicated supervisors.
+
+`proxy-standby-crash` is a deterministic fail-closed control. With one committed chest transfer, the old frontend revoked and the standby staged before publishing readiness, the runner kills and reaps only the standby JVM. The surviving primary must reject its stale drain and a fresh client must receive the proxy's explicit readiness denial. `standby-crash.json` records the kill boundary, owned process IDs and standby exit code. This case does not restart the standby or establish a second-failure recovery guarantee.
