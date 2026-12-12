@@ -151,7 +151,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Velocity owns withdrawal on socket loss, stall, link timeout and lost SQL authority in the qualified profiles. It verifies signed read-only admission after installed Paper acquires replacement ownership under the SQL lock. Runtime health publication and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
-| FAIL-03 | [ ] | Failback and redundancy restoration | Detached preparation survives worker death. Local readiness rechecks exact publication under held custody, and actual ready-process death invalidates the old attempt. Authenticated peer handoff and fenced protected-write recovery remain open. [Detached replica](docs/OFFLINE_PIPELINE.md#detached-replacement-replica) |
+| FAIL-03 | [ ] | Failback and redundancy restoration | Detached preparation and readiness survive process failure with fresh custody. A private verified seed preserves the exact committed WAL lineage. Authenticated peer handoff and fenced protected-write recovery remain open. [Detached replica](docs/OFFLINE_PIPELINE.md#detached-replacement-replica) |
 
 ## Planned maintenance and seamless player transfers
 
