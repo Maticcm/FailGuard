@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **18.1%**
 
-**15/83** verified requirements · **18** partial · **17** experimental · **2** blocked · **31** not implemented
+**15/83** verified requirements · **18** partial · **18** experimental · **2** blocked · **30** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -27,7 +27,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Tick-accurate replication | 1/3 | 33.3% | 0 | 1 | 1 | 0 |
 | Durable transaction journals | 1/3 | 33.3% | 0 | 1 | 0 | 1 |
 | Distributed commit protocol | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
-| MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
+| MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | Player inventory and entity synchronization | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
 | World, chunk and region synchronization | 0/4 | 0.0% | 1 | 0 | 0 | 3 |
 | Anti-duplication and zero-loss consistency | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: The installed Velocity release worker passed 12 connected cases on native Windows. Both serial clients observed separately authorized effects while the fixture poll was paused. The exact recovery-member verifier passed all 11 hosted checks. [Development log](docs/DEVELOPMENT_LOG.md) · [Recovery integration](https://github.com/Maticcm/FailGuard/pull/33)
+- **Latest verified test results**: Both installed Paper roles authenticated a configured TLS database, and installed Velocity persisted signed boot history across restart. Installed primary admission and the release worker passed the two Windows serial fixture cases. [Development log](docs/DEVELOPMENT_LOG.md) · [Experimental setup](docs/ALPHA.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, broader storage-fault qualification, and cross-host proxy custody remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -118,7 +118,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | DB-01 | [x] | Standalone transactional ownership admission | MariaDB 11.8.6 tests cover racing candidates, stale renewals and ownership readback. [Database ownership](docs/DATABASE_OWNERSHIP.md) |
 | DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | MariaDB, Paper and Velocity use signed closure, readiness and exact release authorization in the connected fixture. Production provisioning and full fault qualification remain open. [Evidence](docs/DATABASE_OWNERSHIP.md) |
-| DB-03 | [ ] | Schema migration, pooled connections and outage policy | Isolate DDL and operational grants. Test deadlines, fail-closed retries, restore/rollback and compatible migrations. |
+| DB-03 | 🧪 | Schema migration, pooled connections and outage policy | Both installed Paper roles and Velocity authenticated a dedicated TLS database from persistent local settings. Bootstrap created the existing schema and retained signed boot history across restart. Operational grants, pooled connections and migration rollback remain open. [Experimental setup](docs/ALPHA.md) |
 
 ## Player inventory and entity synchronization
 
