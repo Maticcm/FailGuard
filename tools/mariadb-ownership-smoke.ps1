@@ -27,11 +27,16 @@ param(
     [switch]$ProxyRestartChestTampered,
     [string[]]$Boundary,
     [string[]]$Direction,
-    [int]$TransportDelayMs
+    [int]$TransportDelayMs,
+    [string]$FaultSchedule
 )
 
 $ErrorActionPreference = 'Stop'
 $superviseCrash = $SharedDatabaseProcessCrash -or $AmbiguousDatabaseProcessCrash -or $RollbackDatabaseProcessCrash
+if ($FaultSchedule -and (!$Distributed -or !$AcceptMinecraftEula)) {
+    throw 'A fault schedule requires -Distributed and -AcceptMinecraftEula.'
+}
+$schedulePath = if ($FaultSchedule) { (Resolve-Path -LiteralPath $FaultSchedule).Path }
 if ($superviseCrash -and (!$Distributed -or !$ProxyFence)) {
     throw 'The database crash control requires -Distributed and -ProxyFence.'
 }
@@ -95,6 +100,7 @@ try {
         if ($Distributed) {
             if (!$AcceptMinecraftEula) { throw 'Distributed Paper fixtures require explicit Minecraft EULA acceptance.' }
             $options = @('--transport-delay-ms', $TransportDelayMs)
+            if ($schedulePath) { $options += @('--fault-schedule', $schedulePath) }
             if ($ProxyFence) { $options += @('--proxy-fence', '--velocity-jar', (Join-Path $root '.local/velocity.jar')) }
             if ($ProxyDrain) { $options += '--proxy-drain' }
             if ($ProxySerialTransfers) { $options += '--proxy-serial-transfers' }

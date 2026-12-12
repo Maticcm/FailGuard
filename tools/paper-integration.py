@@ -18,6 +18,7 @@ import uuid
 import zipfile
 from contextlib import ExitStack, contextmanager
 
+import fault_schedule
 from fixture_database_relay import database_relay
 from fixture_ports import bind_loopback, free_port
 from fixture_process import suspend_fixture
@@ -388,7 +389,7 @@ def delayed_transport(target_port, delay_ms, response_cut=None, request_cut=None
 
 def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, client, direction, forwarding_secret,
                        boundary, properties, tampered_restart, link_cut, authority_cut, database_url,
-                       database_control=None):
+                       database_control=None, standby_crash=False):
     primary, primary_log, primary_port = primary_runtime
     standby, standby_log, standby_port = standby_runtime
     mode = {"proxy-fence": "hold", "proxy-stall": "hold", "proxy-process-stall": "hold",
@@ -608,6 +609,31 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
             run(client_command(client, port, direction, "denied-readiness"),
                 case, 10, case / "readiness-denial-client.log")
             wait_for_log(proxy, proxy_log, "M6_PROXY_READINESS_DENIED")
+            if standby_crash:
+                # The probe is parked before readiness; keep it parked through abrupt termination.
+                if standby.poll() is not None:
+                    raise RuntimeError(f"Standby exited before the scheduled termination. See {standby_log}")
+                standby.kill()
+                exit_code = standby.wait(timeout=15)
+                if exit_code == 0:
+                    raise RuntimeError(f"Standby exited normally at the scheduled kill. See {standby_log}")
+                (case / "standby-crash.json").write_text(json.dumps({
+                    "fault": "kill", "boundary": "M6_STAGED_ADMISSION_CLOSED",
+                    "standbyPid": standby.pid, "standbyExitCode": exit_code,
+                    "primaryPid": primary.pid, "proxyPid": proxy.pid,
+                }) + "\n", encoding="utf-8")
+                (case / "retry-stale-drain").touch(exist_ok=False)
+                wait_for_start(primary, primary_log, "M6_REVOKED_DRAIN_REJECTED oldEpoch=1 currentEpoch=2")
+                denial = case / "standby-crash-denial-client.log"
+                run(client_command(client, port, direction, "denied-readiness"), case, 10, denial)
+                if "Admission rejected: Recovered checkpoint is not ready" not in denial.read_text(encoding="utf-8"):
+                    raise RuntimeError(f"Expected an explicit readiness rejection from the live proxy. See {denial}")
+                if ("M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace")
+                        or "M6_PROXY_STANDBY_ROUTE" in proxy_log.read_text(encoding="utf-8", errors="replace")
+                        or primary.poll() is not None or proxy.poll() is not None):
+                    raise RuntimeError(f"Expected staged standby death with no ready route. See {case}")
+                print(f"{direction}: client refused after the staged standby was killed and reaped", flush=True)
+                return
             (case / "resume-readiness").touch(exist_ok=False)
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")
         verify_recovered_source_tick(primary_log, standby_log, baseline=rollback, serial=mode == "serial")
@@ -918,6 +944,9 @@ def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False, se
 def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None,
                      tampered_restart=False, database_control_root=None, journal_directory=None):
     label = boundary
+    standby_crash = boundary == "proxy-standby-crash"
+    if standby_crash:
+        boundary = "proxy-fence"
     if tampered_restart:
         label += "-tampered" if tampered_restart == "player" else f"-{tampered_restart}-tampered"
     if database_control_root is not None and boundary == "shared-database-outage":
@@ -928,11 +957,11 @@ def distributed_case(root, java, paper, runtime, client, direction, boundary, de
     case.mkdir()
     with record_result(case / "result.json"):
         run_distributed_case(case, java, paper, runtime, client, direction, boundary, delay_ms,
-                             velocity, tampered_restart, database_control, journal_directory)
+                             velocity, tampered_restart, database_control, journal_directory, standby_crash)
 
 
 def run_distributed_case(case, java, paper, runtime, client, direction, boundary, delay_ms,
-                         velocity, tampered_restart, database_control, journal_directory):
+                         velocity, tampered_restart, database_control, journal_directory, standby_crash=False):
     fixture_keys(java, case, proxy=velocity is not None)
     artifact, = (ROOT / "failguard-paper" / "build" / "libs").glob("FailGuard-Paper-*.jar")
     with artifact.open("rb") as installed:
@@ -1017,7 +1046,7 @@ def run_distributed_case(case, java, paper, runtime, client, direction, boundary
                     verify_proxy_fence(case, java, velocity, (primary, primary_log, routed_port),
                                        (standby, standby_log, standby_port), client, direction, forwarding_secret,
                                        boundary, properties, tampered_restart, link_cut, authority_cut, database_url,
-                                       database_control)
+                                       database_control, standby_crash=standby_crash)
                 return
             item = case / "wire-item.dat"
             client_log = case / "primary-client.log"
@@ -1137,7 +1166,18 @@ def main():
                         help="include standby-disk-full using a private 2 MiB Linux tmpfs")
     parser.add_argument("--direction", action="append", choices=("withdrawal", "deposit"))
     parser.add_argument("--transport-delay-ms", type=int, default=0, help="delay each replication TCP direction")
+    parser.add_argument("--fault-schedule", type=Path, help="replay an exact ordered distributed fault schedule")
     args = parser.parse_args()
+    schedule = None
+    if args.fault_schedule is not None:
+        standalone = {"accept_minecraft_eula", "distributed", "paper_jar", "velocity_jar", "output", "fault_schedule"}
+        if not args.distributed or any(value != parser.get_default(name)
+                                       for name, value in vars(args).items() if name not in standalone):
+            parser.error("--fault-schedule requires --distributed and replaces the other scenario selectors")
+        try:
+            schedule = fault_schedule.load_schedule(args.fault_schedule)
+        except (OSError, ValueError) as failure:
+            parser.error(str(failure))
     direct_boundaries = args.boundary or (boundaries + ("standby-disk-full",) if args.journal_tmpfs else boundaries)
     disk_full = "standby-disk-full" in direct_boundaries
     if disk_full != (args.journal_tmpfs is not None) or (disk_full and (not args.distributed or args.proxy_fence)):
@@ -1181,10 +1221,12 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="paper-", dir=args.output.resolve()))
     print(f"Fixture logs: {root}", flush=True)
     with record_result(root / "result.json"):
-        run_fixtures(args, root, direct_boundaries)
+        if schedule is not None:
+            fault_schedule.write_schedule(root / "fault-schedule.json", schedule)
+        run_fixtures(args, root, direct_boundaries, schedule)
 
 
-def run_fixtures(args, root, direct_boundaries):
+def run_fixtures(args, root, direct_boundaries, schedule=None):
     paper = args.paper_jar.resolve() if args.paper_jar else root / "paper.jar"
     if args.paper_jar:
         verify(paper, PAPER_DIGEST)
@@ -1203,19 +1245,29 @@ def run_fixtures(args, root, direct_boundaries):
         paper_tasks += [":failguard-testing:nativeProbeJar", f"-PnativePaperHome={runtime}"]
     build(paper_tasks + ["--warning-mode", "fail"], root / "gradle.log")
     velocity = None
-    if args.proxy_fence or args.fetch:
+    use_proxy = args.proxy_fence or (schedule is not None and
+                                     any(trial["boundary"] in fault_schedule.PROXY for trial in schedule["trials"]))
+    if use_proxy or args.fetch:
         velocity = args.velocity_jar.resolve() if args.velocity_jar else root / "velocity.jar"
         if args.velocity_jar:
             verify(velocity, VELOCITY_DIGEST)
         else:
             download(VELOCITY_URL, velocity, VELOCITY_DIGEST)
         proxy_tasks = [":failguard-velocity:jar"]
-        if args.proxy_fence:
+        if use_proxy:
             proxy_tasks += [":failguard-testing:proxyProbeJar", f"-PnativeVelocityJar={velocity}"]
         build(proxy_tasks + ["--warning-mode", "fail"], root / "proxy-gradle.log")
     client = install_client(root / "client")
     if args.fetch:
         fetch_smoke(root, java, paper, velocity, runtime, client)
+        return
+    if schedule is not None:
+        for index, trial in enumerate(schedule["trials"], start=1):
+            trial_root = root / f"trial-{index:02}"
+            trial_root.mkdir()
+            boundary = trial["boundary"]
+            distributed_case(trial_root, java, paper, runtime, client, trial["direction"], boundary,
+                             trial["delayMs"], velocity=velocity if boundary in fault_schedule.PROXY else None)
         return
     for direction in args.direction or ("withdrawal", "deposit"):
         if args.proxy_fence:

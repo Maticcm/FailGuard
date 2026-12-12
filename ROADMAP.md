@@ -268,8 +268,8 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
-| TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills, synthetic native round trips and connected chest-transfer crash fixtures run. The complete production crash matrix remains open. |
-| TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives interrupted prepare and receipt return, two-Paper crashes, stale-owner rejection, recovery after abrupt backend socket loss and proxy restart denial. Randomized chaos and broader fault combinations remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | A staged standby JVM termination denied fresh admission and stale drain in both pinned Windows chest-transfer directions. The complete production crash matrix remains open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
+| TEST-03 | 🟡 | Connected client and automated distributed chaos | Ordered deterministic and seeded schedules reject duplicate JSON keys. Both standby crash directions and the four-case seed-19 mix passed on native Windows. Randomized faults within one cluster remain open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
 | TEST-04 | 🟡 | Scheduled qualification and release automation | Local runs retain terminal results, use verified disjoint port ranges and can reuse checksum-verified archives. Hosted qualification targets ready pull requests and integration checkpoints, with manual dispatch for milestone and release candidates. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
 
 ## Documentation and deployment
