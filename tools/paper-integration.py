@@ -617,10 +617,12 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
 
     if live_revocation:
         with replacement("velocity-restart") as (new_proxy, log, port):
-            wait_for_log(new_proxy, log, "M6_PROXY_RESTART_FENCED")
+            wait_for_log(new_proxy, log, "M6_PROXY_BOOT_SUCCESSOR generation=2")
             run(client_command(client, port, direction, "denied-readiness"),
                 case, 10, case / "proxy-restart-client.log")
             wait_for_log(new_proxy, log, "M6_PROXY_READINESS_DENIED")
+            if "M6_PROXY_STANDBY_ROUTE" in log.read_text(encoding="utf-8", errors="replace"):
+                raise RuntimeError(f"Proxy successor admitted a route without fresh readiness. See {log}")
             if primary.poll() is not None or standby.poll() is not None:
                 raise RuntimeError("Both backends must stay alive throughout the proxy restart")
 

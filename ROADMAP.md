@@ -270,7 +270,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | Storage process kills, synthetic native round trips and connected chest-transfer crash fixtures run. The complete production crash matrix remains open. |
 | TEST-03 | 🟡 | Connected client and automated distributed chaos | The pinned client drives interrupted prepare and receipt return, two-Paper crashes, stale-owner rejection, recovery after abrupt backend socket loss and proxy restart denial. Randomized chaos and broader fault combinations remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
-| TEST-04 | 🟡 | Scheduled qualification and release automation | Hosted integration jobs wait for the build to populate the shared Gradle cache and publish machine-readable exit records. The wrapper retries known repository errors within a fixed limit. Detached qualification commands retain their outcomes after the launcher returns. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
+| TEST-04 | 🟡 | Scheduled qualification and release automation | Hosted integration jobs publish machine-readable exit records. The live-revocation runner verifies the successor boot and client refusal without fresh readiness. Detached commands retain their outcomes after the launcher returns. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
 
 ## Documentation and deployment
 
