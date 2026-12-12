@@ -372,6 +372,30 @@ public final class ContentCatalog implements AutoCloseable {
         return new RecoveryPin(generation, pin(generation.referenceId()));
     }
 
+    static long referenceBytes(int members) {
+        return 2L * Integer.BYTES + (members + 2L) * HASH_BYTES;
+    }
+
+    /** Reestablish the file-force barrier for a catalog-published generation, including reused objects. */
+    synchronized void forceRetainedFiles(ReadPin pin) throws IOException {
+        requireOpen();
+        if (!pins.contains(pin) || pin.closing) {
+            throw new IOException("Content read pin is not active in this catalog");
+        }
+        for (Blob blob : pin.members.values()) {
+            forceFile(objects.resolve(blob.digest()));
+        }
+        forceFile(references.resolve(pin.referenceId));
+    }
+
+    private static void forceFile(Path file) throws IOException {
+        checkInterrupted();
+        regularSize(file);
+        try (var channel = FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            channel.force(true);
+        }
+    }
+
     public synchronized ReadPin pin(String referenceId) throws IOException {
         requireOpen();
         validateDigest(referenceId);
