@@ -115,7 +115,7 @@ public final class RouteClosureStore {
                 connection -> hasVerifiedClosure(connection, stream, expectedEpoch));
     }
 
-    private boolean hasVerifiedClosure(Connection connection, UUID stream, long epoch) throws SQLException {
+    boolean hasVerifiedClosure(Connection connection, UUID stream, long epoch) throws SQLException {
         Proof proof = find(connection, stream, epoch);
         return proof != null && verifies(proof) && OwnershipStore.hasRecordedOwner(connection, proof.owner());
     }

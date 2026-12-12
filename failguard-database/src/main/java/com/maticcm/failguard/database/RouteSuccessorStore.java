@@ -20,6 +20,8 @@ import javax.sql.DataSource;
 
 /** Records the closure of a predecessor's frontend after an exclusively held same-host proxy restart. */
 public final class RouteSuccessorStore {
+    public enum Recovery { PENDING, ALREADY_CLOSED, PUBLISHED }
+
     private enum ProofKind {
         DIRECT("FailGuard successor route close v1\0"),
         INTERRUPTED("FailGuard interrupted successor route close v1\0"),
@@ -88,6 +90,74 @@ public final class RouteSuccessorStore {
         predecessorPermits = new RouteReleaseStore(source, predecessor, proxyKey);
     }
 
+    /**
+     * Selects and publishes the first owner's closure under the stream lock. The caller must
+     * hold exclusive same-host frontend custody for the current boot.
+     */
+    public static Recovery recover(DataSource source, Fence owner, UUID currentBoot, PublicKey proxyKey,
+                                   PrivateKey key) throws SQLException {
+        if (owner.epoch() != 1) {
+            return Recovery.PENDING;
+        }
+        var ownership = new OwnershipStore(source);
+        var boots = new ProxyBootStore(source, proxyKey);
+        UUID stream = owner.stream();
+        return ownership.inTransaction(connection -> {
+            if (OwnershipStore.lockEpoch(connection, OwnershipStore.id(stream)) != owner.epoch()
+                    || !OwnershipStore.hasRecordedOwner(connection, owner)) {
+                return Recovery.PENDING;
+            }
+            var boot = boots.readVerified(connection, stream);
+            if (boot == null || !boot.session().equals(currentBoot) || boot.generation() < 2 || boot.generation() > 3) {
+                return Recovery.PENDING;
+            }
+            var serving = boots.readVerified(connection, stream, 1);
+            if (serving == null) {
+                return Recovery.PENDING;
+            }
+            UUID original = serving.session();
+            if (RouteClosureStore.hasStoredClosure(connection, stream, owner.epoch())) {
+                var originalClosure = new RouteClosureStore(source, original, proxyKey);
+                return originalClosure.hasVerifiedClosure(connection, stream, owner.epoch())
+                        ? Recovery.ALREADY_CLOSED : Recovery.PENDING;
+            }
+            var head = CommitStore.readHead(connection, stream);
+            if (head == null || head.epoch() != owner.epoch()) {
+                return Recovery.PENDING;
+            }
+            var selected = selectProof(source, proxyKey, connection, original, boot, head);
+            var existing = find(connection, stream, owner.epoch());
+            if (existing != null) {
+                if (owner.equals(existing.owner()) && selected.matches(existing, boot, head, connection)) {
+                    return Recovery.ALREADY_CLOSED;
+                }
+                if (boot.generation() == 3) {
+                    var previous = new RouteSuccessorStore(source, original, boot.predecessor(), proxyKey);
+                    if (previous.hasVerifiedEarlierClosure(connection, stream, owner.epoch(), currentBoot)) {
+                        return Recovery.ALREADY_CLOSED;
+                    }
+                }
+                return Recovery.PENDING;
+            }
+            if (!selected.matchesBoot(connection, boot) || !selected.matchesReleaseHistory(connection, owner, head)) {
+                return Recovery.PENDING;
+            }
+            selected.insertSigned(connection, owner, boot, head, key);
+            return Recovery.PUBLISHED;
+        });
+    }
+
+    private static RouteSuccessorStore selectProof(DataSource source, PublicKey proxyKey, Connection connection,
+                                                  UUID original, ProxyBootStore.Proof boot, CommittedHead head)
+            throws SQLException {
+        if (boot.generation() == 3) {
+            return afterInterruptedSuccession(source, original, boot.session(), proxyKey);
+        }
+        return RouteReleaseStore.hasRecordedPermit(connection, head)
+                ? new RouteSuccessorStore(source, original, boot.session(), proxyKey)
+                : afterUnreleasedCommit(source, original, boot.session(), proxyKey);
+    }
+
     /** The caller must hold exclusive custody and establish that the predecessor's frontend is closed. */
     public void publish(Fence owner, PrivateKey key) throws SQLException {
         ownership.inTransaction(connection -> {
@@ -110,14 +180,19 @@ public final class RouteSuccessorStore {
                 }
                 return null;
             }
-            byte[] signed = sign(message(owner, predecessor, successor, boot.generation(), head), key);
-            var closure = new Closure(owner, predecessor, successor, boot.generation(), head, signed);
-            if (!verifies(closure)) {
-                throw new IllegalArgumentException("Successor closure key does not match the pinned identity");
-            }
-            insert(connection, closure);
+            insertSigned(connection, owner, boot, head, key);
             return null;
         });
+    }
+
+    private void insertSigned(Connection connection, Fence owner, ProxyBootStore.Proof boot, CommittedHead head,
+                              PrivateKey key) throws SQLException {
+        byte[] signed = sign(message(owner, predecessor, successor, boot.generation(), head), key);
+        var closure = new Closure(owner, predecessor, successor, boot.generation(), head, signed);
+        if (!verifies(closure)) {
+            throw new IllegalArgumentException("Successor closure key does not match the pinned identity");
+        }
+        insert(connection, closure);
     }
 
     /** Confirms the recorded proof when the transaction response was lost. */
