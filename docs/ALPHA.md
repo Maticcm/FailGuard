@@ -30,4 +30,12 @@ keytool -genkeypair -alias local -keyalg Ed25519 -dname "CN=FailGuard local prox
 
 Start the stock servers normally. Both Paper installations should report `FAILGUARD_ALPHA_DATABASE_AUTHENTICATED` for their configured roles. Velocity should report `FAILGUARD_ALPHA_BOOT_AUTHENTICATED` after authenticating the database and persisting a signed boot. The installed plugins create the required tables and register the stream in the dedicated schema.
 
+## Provision the initial replica receiver
+
+For replication startup, use a fresh stream and add `replication.host` and `replication.port` to both Paper configurations. On primary these identify the standby endpoint. On standby they select its listener bind address. Place the Velocity signing certificate in `proxy-signing.pem` on both backends.
+
+Give each Paper installation a TLS identity in `peer-tls.p12` and place its passphrase in `peer-tls.password`. Put only the opposite backend's endpoint certificate in `peer-tls.pem`. The replicated peer endpoint uses TLS 1.3 and mutual certificate authentication. Give standby a separate Ed25519 `signing.p12` with alias `local` and passphrase file `signing.password` for journal receipts.
+
+Once Velocity signs boot 1, the configured primary can acquire the first SQL epoch and log `FAILGUARD_ALPHA_WRITER_ACQUIRED`. The standby adopts that epoch in its private journal and logs `FAILGUARD_ALPHA_REPLICA_RECEIVER_ACTIVE` when the listener is available. The prepare path checks the exact peer certificate and current owner on each request. These markers establish initial custody and listener availability. The gameplay and replacement-activation gates still apply independently.
+
 The configured startup gate currently refuses gameplay. The supported menu, autonomous recovery, reconstructed replica activation, protected writes and second failover remain alpha acceptance gates. Use disposable worlds and a fresh schema for startup verification.

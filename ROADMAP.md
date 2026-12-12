@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Both installed Paper roles authenticated a configured TLS database, and installed Velocity persisted signed boot history across restart. Installed primary admission and the release worker passed the two Windows serial fixture cases. [Development log](docs/DEVELOPMENT_LOG.md) · [Experimental setup](docs/ALPHA.md)
+- **Latest verified test results**: Installed stock plugins started one live SQL writer and a mutually authenticated standby receiver on Ubuntu WSL. Installed admission and release previously passed the two Windows serial fixture cases. [Development log](docs/DEVELOPMENT_LOG.md) · [Experimental setup](docs/ALPHA.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, broader storage-fault qualification, and cross-host proxy custody remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
