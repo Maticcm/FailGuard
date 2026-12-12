@@ -4,6 +4,14 @@
 
 The acceptance target is one configured Velocity proxy, two configured stock Paper servers and one disposable MariaDB on reserved loopback ports. Install the two FailGuard artifacts in their normal plugin directories; load no FailGuard probe plugins. Preload the same exact approved deployment on both backends. Use a private synthetic player, one accessible single chest with seven tagged items and no other inventory contents, and a fresh cluster stream. Start the server JVMs through an owning supervisor and keep their startup commands, process identities, archive digests and terminal records. This recipe requires the installed experimental lifecycle and replica reconstruction. The current development foundation cannot complete it.
 
+On Linux or Ubuntu WSL, the startup checkpoint can be reproduced without hand-configuring the disposable cluster. Use Java 25 with `keytool`, OpenSSL, a private MariaDB 11.8.6 binary distribution, and the pinned stock server JARs. Build the two installed FailGuard JARs from the candidate and pass them explicitly; the launcher installs no other plugins. Set `FAILGUARD_TEST_PORT_RANGE` to your reserved loopback range and use a new, short output path.
+
+```text
+python tools/installed-alpha.py --accept-minecraft-eula --paper-jar <paper.jar> --velocity-jar <velocity.jar> --paper-plugin <FailGuard-Paper.jar> --velocity-plugin <FailGuard-Velocity.jar> --maria-home <private-11.8.6> --connector <mariadb-java-client-3.5.11.jar> --output <new-private-run-directory>
+```
+
+The launcher provisions the documented [alpha settings](ALPHA.md), database TLS, pinned peer identities and separate runtime/observer SQL grants. It verifies startup and the empty genesis state from the independent SQL connection, then reaps the processes it started. Treat the run directory as private: it contains disposable credentials and database data as well as result files.
+
 Collect these phase directories in one new evidence root, in order:
 
 1. `genesis`: start all configured processes normally and read the first owner and signed proxy boot from MariaDB. No gameplay decision exists. Do not initialize ownership from the test.
