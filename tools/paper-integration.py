@@ -724,14 +724,15 @@ def verify_active_proxy_restart(original, replacement, primary_runtime, standby_
     with ExitStack() as boots:
         proxy, log, port = boots.enter_context(replacement("velocity-restart"))
         wait_for_log(proxy, log, "M6_PROXY_BOOT_SUCCESSOR")
+        wait_for_log(proxy, log, "M6_FIXTURE_SUCCESSOR_WRITE_INTERRUPTED")
         run(client_command(client, port, direction, "denied-readiness"),
             case, 10, case / "active-restart-unready-client.log")
         wait_for_log(proxy, log, "M6_PROXY_READINESS_DENIED")
         if "M6_RECOVERY_READY" in standby_log.read_text(encoding="utf-8", errors="replace"):
             raise RuntimeError("The standby recovered before successor closure")
         if not preclosure_restart:
-            (case / "verify-active-restart-closure").touch(exist_ok=False)
-            wait_for_log(proxy, log, "M6_PROXY_SUCCESSOR_ROUTE_CLOSED")
+            (case / "restore-successor-write").touch(exist_ok=False)
+            wait_for_log(proxy, log, "[failguard]: M6_PROXY_SUCCESSOR_ROUTE_CLOSED result=PUBLISHED")
             wait_for_start(standby, standby_log, "M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED")
         if preownership_restart or preclosure_restart:
             proxy.kill()
@@ -746,10 +747,12 @@ def verify_active_proxy_restart(original, replacement, primary_runtime, standby_
                 case, 10, case / "following-restart-unready-client.log")
             wait_for_log(proxy, log, "M6_PROXY_READINESS_DENIED")
             if preclosure_restart:
-                (case / "verify-active-restart-closure").touch(exist_ok=False)
-                wait_for_log(proxy, log, "M6_PROXY_SUCCESSOR_ROUTE_CLOSED")
+                wait_for_log(proxy, log, "M6_FIXTURE_SUCCESSOR_WRITE_INTERRUPTED")
+                (case / "restore-successor-write").touch(exist_ok=False)
+                wait_for_log(proxy, log, "[failguard]: M6_PROXY_SUCCESSOR_ROUTE_CLOSED result=PUBLISHED")
                 wait_for_start(standby, standby_log, "M6_STANDBY_SUCCESSOR_CLOSURE_VERIFIED")
             else:
+                wait_for_log(proxy, log, "[failguard]: M6_PROXY_SUCCESSOR_ROUTE_CLOSED result=ALREADY_CLOSED")
                 (case / "verify-following-boot").touch(exist_ok=False)
                 wait_for_start(standby, standby_log, "M6_STANDBY_FOLLOWING_BOOT_VERIFIED")
         wait_for_start(standby, standby_log, "M6_RECOVERY_READY")

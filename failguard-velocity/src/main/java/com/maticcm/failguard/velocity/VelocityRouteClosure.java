@@ -3,6 +3,7 @@ package com.maticcm.failguard.velocity;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.OwnershipStore.Fence;
 import com.maticcm.failguard.database.RouteClosureStore;
+import com.maticcm.failguard.database.RouteSuccessorStore;
 import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.velocitypowered.api.scheduler.ScheduledTask;
@@ -12,6 +13,7 @@ import java.security.GeneralSecurityException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.sql.SQLTimeoutException;
 import java.time.Duration;
 import java.util.Objects;
@@ -34,6 +36,8 @@ public final class VelocityRouteClosure implements AutoCloseable {
     private static final Duration STALL_AGE = Duration.ofSeconds(2);
 
     private final RouteClosureStore closures;
+    private final DataSource source;
+    private final PublicKey verificationKey;
     private final OwnershipStore ownership;
     private final SimulationHealthStore health;
     private final VelocityBootCustody custody;
@@ -45,11 +49,14 @@ public final class VelocityRouteClosure implements AutoCloseable {
     private final ReentrantLock advancing = new ReentrantLock();
     private volatile Publication terminal;
     private volatile boolean stopped;
+    private boolean successorResolved;
     private RouteClosureStore.Proof pending;
 
     VelocityRouteClosure(DataSource source, VelocityBootCustody custody, PublicKey verificationKey, PrivateKey key,
                          Scheduler scheduler, Object plugin, Logger logger) {
         this.custody = Objects.requireNonNull(custody);
+        this.source = source;
+        this.verificationKey = verificationKey;
         this.closures = new RouteClosureStore(source, custody.proof().session(), verificationKey);
         this.ownership = new OwnershipStore(source);
         this.health = new SimulationHealthStore(source);
@@ -123,10 +130,36 @@ public final class VelocityRouteClosure implements AutoCloseable {
                 if (binding != null && binding.frontend().isActive() && binding.backend().isActive()) {
                     superviseBoundRoute(binding);
                 }
+                recoverPredecessorClosure();
             }
             publishRequestedClosure();
         } finally {
             advancing.unlock();
+        }
+    }
+
+    private void recoverPredecessorClosure() {
+        var boot = custody.proof();
+        if (successorResolved || boot.generation() < 2 || boot.generation() > 3 || !custody.isValid()) {
+            return;
+        }
+        try {
+            var oldOwner = ownership.recordedOwner(boot.stream()).orElse(null);
+            if (oldOwner == null || oldOwner.epoch() != 1) {
+                successorResolved = true;
+                return;
+            }
+            var recovery = RouteSuccessorStore.recover(source, oldOwner, boot.session(), verificationKey, key);
+            if (recovery != RouteSuccessorStore.Recovery.PENDING) {
+                successorResolved = true;
+                logger.info("M6_PROXY_SUCCESSOR_ROUTE_CLOSED result={}", recovery);
+            }
+        } catch (SQLException failure) {
+            if (!SqlFailures.connectionUnavailable(failure) && !(failure instanceof SQLTimeoutException)) {
+                fail(failure);
+            }
+        } catch (RuntimeException failure) {
+            fail(failure);
         }
     }
 
