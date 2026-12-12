@@ -62,3 +62,5 @@ The [successor closure store](DATABASE_OWNERSHIP.md#proxy-boot-succession) verif
 Installed Velocity claims the [signed boot](DATABASE_OWNERSHIP.md#proxy-boot-succession) under exclusive local custody in every proxied profile. The [connected restart suite](DISTRIBUTED_PAPER_FIXTURE.md) exercises lock contention, refusal of a reused session and fresh checkpoint readiness. Release and readiness refuse authority without a verified current boot.
 
 M8 can consume the [immutable committed head](DATABASE_OWNERSHIP.md#committed-checkpoint-reference) to identify its candidate checkpoint. The local catalog can retain and pin an exact head and deployment. The first [detached recovery-member profile](CONTENT_CATALOG.md#detached-recovery-member-preparation) verifies a bounded authority selection and returns local publication evidence. Deployment/replica integration, cross-host evidence and activation remain open.
+
+The [detached replica worker](OFFLINE_PIPELINE.md#detached-replacement-replica) composes that profile with exact staged deployment verification. Live replica isolation, independent durability, admission and protected-write recovery remain M9 integration gates.

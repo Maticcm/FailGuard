@@ -20,6 +20,7 @@
 
 - AGENT-02 implemented the agreed detached `paper-single-chest/v1` worker at base `6d6edfa`. The Windows focused recovery/catalog suite recorded exit 0 with 23 cases and one skip, including two forced writer terminations and a fresh JVM reopening the exact generation. `gradlew.bat --no-daemon --max-workers=2 clean build --warning-mode fail` recorded exit 0 with 128 cases, eight skips and no failures or errors. The receipts distinguish local publication from integrity-only reopen. [Catalog profile and evidence](CONTENT_CATALOG.md#detached-recovery-member-preparation)
 - AGENT-02 added independent recipe parent verification. The Windows incremental recovery/catalog suite recorded exit 0 with 24 cases, one skip and no failures or errors. A digest-consistent missing genesis or interior edge failed both preparation and fresh catalog reopen. [Catalog profile and evidence](CONTENT_CATALOG.md#detached-recovery-member-preparation)
+- AGENT-02 composed exact deployment staging and journal verification into a detached replica handoff. The focused Windows Gradle suite recorded exit 0 for 14 tests with no skips, failures or errors. The test reuses unchanged deployment bytes, refuses a stale deployment selection, and rechecks both parts on reopen. [Detached replica](OFFLINE_PIPELINE.md#detached-replacement-replica)
 
 ## 2026-12-11
 

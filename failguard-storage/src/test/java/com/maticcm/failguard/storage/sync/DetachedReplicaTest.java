@@ -1,0 +1,155 @@
+package com.maticcm.failguard.storage.sync;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.maticcm.failguard.storage.CommittedHead;
+import com.maticcm.failguard.storage.MutationCodec;
+import com.maticcm.failguard.storage.TickMutation;
+import com.maticcm.failguard.storage.content.ContentCatalog;
+import com.maticcm.failguard.storage.content.ContentCatalog.Blob;
+import com.maticcm.failguard.storage.content.ContentCatalog.RecoveryGeneration;
+import com.maticcm.failguard.storage.content.RecoveryMembers;
+import com.maticcm.failguard.storage.content.RecoveryMembers.Descriptor;
+import com.maticcm.failguard.storage.content.RecoveryMembers.JournalKey;
+import com.maticcm.failguard.storage.content.RecoveryMembers.Selection;
+import com.maticcm.failguard.storage.reconcile.DirtyReconciliation;
+import com.maticcm.failguard.storage.space.RecoveryHeadroom;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class DetachedReplicaTest {
+    private static final UUID NODE = new UUID(2, 1);
+    private static final UUID DEPLOYMENT = new UUID(2, 2);
+    private static final ArtifactPath PAPER = new ArtifactPath("paper.jar");
+    private static final ArtifactPath PLUGIN = new ArtifactPath("plugins/fixture.jar");
+    private static final byte[] COMMON = {1, 2};
+    private static final byte[] OLD = {3, 4};
+    private static final byte[] CURRENT = {5, 6};
+    private static final TickMutation JOURNAL = new TickMutation(new UUID(3, 1), new UUID(3, 2), 1, 3, 0,
+            new byte[]{7, 8});
+    private static final byte[] CANONICAL = MutationCodec.encode(JOURNAL);
+    private static final Descriptor MEMBER = new Descriptor(new JournalKey(JOURNAL.epoch(), JOURNAL.tick(),
+            JOURNAL.operation()), new Blob(digest(CANONICAL), CANONICAL.length));
+
+    @TempDir Path temp;
+    private Path source;
+    private Path staged;
+    private Path content;
+    private DeploymentPipeline pipeline;
+    private String oldId;
+    private String currentId;
+
+    @BeforeEach
+    void fixture() throws IOException {
+        Path root = temp.toRealPath();
+        source = Files.createDirectory(root.resolve("source"));
+        Files.createDirectory(source.resolve("plugins"));
+        Path manifests = Files.createDirectory(root.resolve("manifests"));
+        Path transfer = Files.createDirectory(root.resolve("transfer"));
+        Path state = Files.createDirectory(root.resolve("state"));
+        staged = Files.createDirectory(root.resolve("staged"));
+        content = Files.createDirectory(root.resolve("content"));
+        pipeline = new DeploymentPipeline(new InventoryPolicy(Set.of(), Set.of(PAPER, PLUGIN), Set.of()),
+                new LocalManifestStore(manifests), staged, transfer, 16, 8, 1024, 4096);
+        Files.write(source.resolve(PAPER.value()), COMMON);
+        Files.write(source.resolve(PLUGIN.value()), OLD);
+        try (var queue = DirtyReconciliation.open(state)) {
+            oldId = publish(queue, null, OLD, 1);
+            pipeline.stage(oldId, null, List.of(oldId), source, COMMON.length + OLD.length);
+            Files.write(source.resolve(PLUGIN.value()), CURRENT);
+            queue.request(DirtyReconciliation.Reason.PERIODIC);
+            currentId = publish(queue, oldId, CURRENT, 2);
+        }
+    }
+
+    @Test
+    void rebuildsExactDeploymentAndJournalAndReopensWithoutSourceOrPublicationClaim() throws Exception {
+        try (var catalog = catalog()) {
+            var rebuild = rebuild(catalog);
+            assertThrows(IOException.class, () -> rebuild.reopen(selection(currentId)));
+            // Only the changed artifact fits the budget; the other member must come from the old stage.
+            Files.delete(source.resolve(PAPER.value()));
+            try (var prepared = rebuild.prepare(selection(currentId), transfer(), List.of(MEMBER),
+                    member -> new ByteArrayInputStream(CANONICAL))) {
+                assertEquals(currentId, prepared.checkedDeployment().manifestId());
+                assertEquals(DeploymentStaging.Durability.FILES_FORCED_AND_ATOMICALLY_PUBLISHED,
+                        prepared.deploymentDurability());
+                assertEquals(RecoveryMembers.Durability.CATALOG_FILES_FORCED_AND_ATOMICALLY_PUBLISHED,
+                        prepared.journalReceipt().durability());
+                assertEquals(selection(currentId), prepared.journalReceipt().selection());
+                var journal = prepared.openJournalMember(MEMBER.key());
+                assertEquals(JOURNAL, MutationCodec.decode(journal.readAllBytes()));
+                assertArrayEquals(COMMON, Files.readAllBytes(staged.resolve(currentId).resolve(PAPER.value())));
+                assertArrayEquals(OLD, Files.readAllBytes(staged.resolve(oldId).resolve(PLUGIN.value())));
+                assertArrayEquals(CURRENT, Files.readAllBytes(staged.resolve(currentId).resolve(PLUGIN.value())));
+                prepared.close();
+                assertThrows(IOException.class, journal::read);
+            }
+        }
+        Files.delete(source.resolve(PLUGIN.value()));
+        try (var catalog = catalog();
+             var reopened = rebuild(catalog).reopen(selection(currentId))) {
+            assertEquals(DeploymentStaging.Durability.VERIFIED_ONLY, reopened.deploymentDurability());
+            assertEquals(RecoveryMembers.Durability.VERIFIED_ONLY, reopened.journalReceipt().durability());
+            assertThrows(IOException.class, () -> rebuild(catalog).reopen(selection(oldId)));
+        }
+    }
+
+    @Test
+    void refusesDeploymentCorruptedWhileJournalArrivesAndOnFreshReopen() throws Exception {
+        try (var catalog = catalog()) {
+            var rebuild = rebuild(catalog);
+            Path target = staged.resolve(currentId).resolve(PLUGIN.value());
+            var failure = assertThrows(IOException.class, () -> rebuild.prepare(selection(currentId), transfer(),
+                    List.of(MEMBER), member -> {
+                        Files.write(target, OLD);
+                        return new ByteArrayInputStream(CANONICAL);
+                    }));
+            assertTrue(failure.getMessage().contains("Staged deployment integrity"));
+            assertEquals(1, catalog.inspect().references());
+        }
+        try (var catalog = catalog()) {
+            assertThrows(IOException.class, () -> rebuild(catalog).reopen(selection(currentId)));
+            assertArrayEquals(OLD, Files.readAllBytes(staged.resolve(oldId).resolve(PLUGIN.value())));
+        }
+    }
+
+    private String publish(DirtyReconciliation queue, String previous, byte[] plugin, long created) throws IOException {
+        return pipeline.reconcile(queue, source, NODE, DEPLOYMENT, created, previous,
+                Map.of(PAPER, digest(COMMON), PLUGIN, digest(plugin)), Set.of()).orElseThrow().id();
+    }
+
+    private DetachedReplica.DeploymentInput transfer() {
+        return new DetachedReplica.DeploymentInput(oldId, List.of(currentId), source, CURRENT.length);
+    }
+
+    private ContentCatalog catalog() throws IOException {
+        return ContentCatalog.open(content, 16, 1024, 4096);
+    }
+
+    private DetachedReplica rebuild(ContentCatalog catalog) {
+        var limits = new RecoveryHeadroom.Limits(0, 0, 1, 1);
+        return new DetachedReplica(pipeline, catalog, new RecoveryHeadroom(content, limits));
+    }
+
+    private static Selection selection(String deployment) {
+        var head = new CommittedHead(JOURNAL.stream(), JOURNAL.operation(), JOURNAL.epoch(), JOURNAL.tick(),
+                MutationCodec.blake3(CANONICAL));
+        return new Selection(new RecoveryGeneration(head, deployment), RecoveryMembers.PAPER_SINGLE_CHEST_V1,
+                new UUID(3, 3), "minecraft:overworld", "paper-26.3-273/single-chest", List.of(MEMBER));
+    }
+
+    private static String digest(byte[] bytes) {
+        return HexFormat.of().formatHex(MutationCodec.blake3(bytes));
+    }
+}
