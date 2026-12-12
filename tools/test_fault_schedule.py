@@ -58,6 +58,35 @@ class FaultScheduleTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fault_schedule.load_schedule(path)
 
+    def test_loader_rejects_duplicate_fields(self):
+        body = '{"schema":1,"seed":null,"trials":[{"boundary":"after-commit","direction":"withdrawal","delayMs":0}]}'
+        original = {
+            "schema": '"schema":1',
+            "seed": '"seed":null',
+            "trials": '"trials":[',
+            "boundary": '"boundary":"after-commit"',
+            "direction": '"direction":"withdrawal"',
+            "delayMs": '"delayMs":0',
+        }
+        duplicate = {
+            "schema": '"schema":2,',
+            "seed": '"seed":19,',
+            "trials": '"trials":[],',
+            "boundary": '"boundary":"before-prepare",',
+            "direction": '"direction":"deposit",',
+            "delayMs": '"delayMs":40,',
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "schedule.json"
+            for key, field in original.items():
+                with self.subTest(key=key):
+                    path.write_text(body.replace(field, duplicate[key] + field, 1), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, f"Duplicate fault schedule field: '{key}'"):
+                        fault_schedule.load_schedule(path)
+            path.write_text(body.replace('"seed":null', '"seed":{"nested":0,"nested":1}'), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Duplicate fault schedule field: 'nested'"):
+                fault_schedule.load_schedule(path)
+
     def test_mixed_schedule_runs_each_trial_in_order_with_isolated_case_roots(self):
         plan = fault_schedule.generate_schedule(["after-commit", "proxy-standby-crash"], None, None, 0)
         plan["trials"].append(plan["trials"][0])

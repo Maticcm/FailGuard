@@ -74,4 +74,6 @@ The schedule uses the pinned Paper/client/Velocity setup. Every trial starts fre
 
 `proxy-standby-crash` is a deterministic fail-closed control. With one committed chest transfer, the old frontend revoked and the standby staged before publishing readiness, the runner kills and reaps only the standby JVM. The surviving primary must reject its stale drain and a fresh client must receive the proxy's explicit readiness denial. `standby-crash.json` records the kill boundary, owned process IDs and standby exit code. This case does not restart the standby or establish a second-failure recovery guarantee.
 
+Replay rejects duplicate JSON object fields at every nesting level, including repeated root fields and repeated boundary, direction or delay fields in a trial.
+
 On Windows at `9aaa10f`, Temurin 25.0.1, stock Paper 26.3 build 273, stock Velocity 4.3.1 build 45, MariaDB 11.8.6 and the pinned client completed both scripted directions in the reserved loopback range `25000–25999`. Both case logs show a stale drain refused at epoch 2 and a fresh client's explicit readiness denial after standby termination. The supervisor, database launcher, run and both cases recorded exit 0.
