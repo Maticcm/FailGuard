@@ -5,7 +5,6 @@ import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore;
 import com.maticcm.failguard.database.ProxyBootStore;
 import com.maticcm.failguard.database.RouteClosureStore;
-import com.maticcm.failguard.database.SimulationHealthStore;
 import com.maticcm.failguard.database.SqlFailures;
 import com.maticcm.failguard.paper.EncodedOutputHold;
 import com.maticcm.failguard.paper.FailGuardPaper;
@@ -55,11 +54,8 @@ import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -159,20 +155,13 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
     private PaperCheckpointCapture checkpointCapture;
     private SSLContext primaryTls;
     private PublicKey standbyProofKey;
-    private final ScheduledExecutorService healthWorker;
-    private final AtomicLong completedTicks = new AtomicLong();
     private final CountDownLatch recoveryStop = new CountDownLatch(1);
     private final CountDownLatch resumeSimulation = new CountDownLatch(1);
-    private long heartbeatSequence;
-    private boolean healthDatabaseUnavailable;
 
     DistributedTransferFixture(JavaPlugin plugin, ExecutorService io, boolean standby) {
         this.plugin = plugin;
         this.io = io;
         this.standby = standby;
-        healthWorker = !standby && (stallFixture || processStallFixture || sharedOutageFixture)
-                ? Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("failguard-fixture-health").factory())
-                : null;
         var server = ((org.bukkit.craftbukkit.CraftServer) plugin.getServer()).getServer();
         recoveryWorld = server.getWorldPath(LevelResource.PLAYER_DATA_DIR).getParent().getParent();
         recoveryLevel = plugin.getServer().getWorlds().getFirst();
@@ -200,38 +189,10 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             }
             primaryTls = identity("primary");
             standbyProofKey = keys("standby-cert").getCertificate("peer").getPublicKey();
-            if (healthWorker != null) {
-                var health = new SimulationHealthStore(database);
-                healthWorker.scheduleWithFixedDelay(() -> publishHealth(health), 0, 200, TimeUnit.MILLISECONDS);
-            }
             ready = true;
             plugin.getLogger().info("M6_PRIMARY_READY");
         } catch (Exception failure) {
             fail(failure);
-        }
-    }
-
-    private void publishHealth(SimulationHealthStore health) {
-        var current = owner;
-        long tick = completedTicks.get();
-        if (current == null || tick == 0) {
-            return;
-        }
-        try {
-            health.publish(current, ++heartbeatSequence, tick);
-            healthDatabaseUnavailable = false;
-        } catch (java.sql.SQLException failure) {
-            boolean lostConnection = (sharedOutageFixture || processStallFixture)
-                    && SqlFailures.connectionUnavailable(failure);
-            boolean timedOutDuringStall = processStallFixture && failure instanceof java.sql.SQLTimeoutException;
-            if (lostConnection || timedOutDuringStall) {
-                if (!healthDatabaseUnavailable) {
-                    healthDatabaseUnavailable = true;
-                    plugin.getLogger().info("M6_PRIMARY_DATABASE_UNAVAILABLE");
-                }
-            } else {
-                fail(failure);
-            }
         }
     }
 
@@ -240,9 +201,6 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         ready = false;
         recoveryStop.countDown();
         resumeSimulation.countDown();
-        if (healthWorker != null) {
-            healthWorker.shutdownNow();
-        }
     }
 
     @EventHandler
@@ -252,9 +210,14 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
             return;
         }
         try {
-            var owners = new OwnershipStore(database());
             if (!standby) {
+                var database = database();
+                var owners = new OwnershipStore(database);
                 owner = owners.tryAcquire(stream, UUID.randomUUID(), 0, LEASE).orElseThrow();
+                if (stallFixture || processStallFixture || sharedOutageFixture) {
+                    var installed = (FailGuardPaper) plugin.getServer().getPluginManager().getPlugin("FailGuard");
+                    Objects.requireNonNull(installed).startProtectedSimulationHealth(database, owner);
+                }
             } else {
                 if (!Objects.requireNonNull(admission).allows(event.getUniqueId())) {
                     throw new IllegalStateException("Standby lost recovery readiness before admission");
@@ -294,10 +257,8 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
                             outputControls.tracePrefix());
                 }
             }
-            var packetHandler = Objects.requireNonNull(channel.pipeline().context(player.connection.connection));
             if (!standby && linkPartitionFixture) {
-                channel.pipeline().addBefore(packetHandler.name(), "failguard-fixture-route-heartbeat",
-                        new RouteHeartbeatResponder(Objects.requireNonNull(outputControls)));
+                installed.installProtectedRouteHeartbeat(channel, gate);
             }
             var input = installed.installProtectedTransferInput(channel, standby ? null : gate);
             if (input.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
@@ -472,9 +433,6 @@ final class DistributedTransferFixture implements Listener, AutoCloseable {
         pendingCapture = null;
         if (pending != null) {
             captureAtTickBoundary(pending, event.getTickNumber(), event.getTickDuration());
-        }
-        if (healthWorker != null) {
-            completedTicks.incrementAndGet();
         }
     }
 

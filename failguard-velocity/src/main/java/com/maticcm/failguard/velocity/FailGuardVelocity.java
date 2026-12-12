@@ -4,9 +4,12 @@ import com.google.inject.Inject;
 import com.maticcm.failguard.common.diagnostics.FetchDisplay;
 import com.maticcm.failguard.common.diagnostics.LocalStatus;
 import com.velocitypowered.api.event.Subscribe;
+import com.velocitypowered.api.event.connection.PluginMessageEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.plugin.Plugin;
 import com.velocitypowered.api.proxy.ProxyServer;
+import com.velocitypowered.api.proxy.Player;
+import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import com.velocitypowered.api.proxy.server.RegisteredServer;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
@@ -23,7 +26,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 
@@ -40,6 +43,7 @@ public final class FailGuardVelocity {
     }
     private final ProxyServer proxy;
     private final Logger logger;
+    private final AtomicBoolean rejectedClientHeartbeat = new AtomicBoolean();
     private volatile boolean runtimeQualified;
     private long startedNanos;
     private String version;
@@ -85,17 +89,34 @@ public final class FailGuardVelocity {
                                                             UUID proxySession, PublicKey proxyKey, PrivateKey key)
             throws IOException, SQLException {
         qualifyPinnedVelocity();
+        proxy.getChannelRegistrar().register(MinecraftChannelIdentifier.from(VelocityBackendHeartbeat.CHANNEL));
         return VelocityBootCustody.claim(database, directory, stream, proxySession, proxyKey, key);
+    }
+
+    @Subscribe
+    public void reserveProtectedHeartbeat(PluginMessageEvent event) {
+        if (runtimeQualified && VelocityBackendHeartbeat.CHANNEL.equals(event.getIdentifier().getId())) {
+            event.setResult(PluginMessageEvent.ForwardResult.handled());
+            if (event.getSource() instanceof Player && rejectedClientHeartbeat.compareAndSet(false, true)) {
+                logger.info("M6_PROXY_CLIENT_HEARTBEAT_REJECTED");
+            }
+        }
     }
 
     public VelocityBackendWatch watchProtectedBackend(Channel frontend, Channel backend, ChannelHandler connection,
                                                        VelocityRouteClosure closure, long epoch,
-                                                       BooleanSupplier linkTimedOut, boolean simulation, boolean authority) {
+                                                       boolean link, boolean simulation, boolean authority) {
         requirePinnedVelocity();
         try {
+            var heartbeat = link && backend.isActive()
+                    ? new VelocityBackendHeartbeat(connection.getClass().getClassLoader(), logger) : null;
             var watch = VelocityBackendWatch.bind(frontend, backend, connection, logger,
                     () -> closure.request(frontend, epoch, null));
-            closure.supervise(frontend, backend, epoch, linkTimedOut, simulation, authority);
+            if (heartbeat != null) {
+                var pipeline = backend.pipeline();
+                pipeline.addBefore(pipeline.context(connection).name(), "failguard-route-heartbeat", heartbeat);
+            }
+            closure.supervise(frontend, backend, epoch, heartbeat, simulation, authority);
             return watch;
         } catch (ReflectiveOperationException | LinkageError incompatible) {
             throw new IllegalStateException("Pinned Velocity backend binding is unavailable", incompatible);
