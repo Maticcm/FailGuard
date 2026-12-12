@@ -9,6 +9,7 @@ import com.maticcm.failguard.storage.reconcile.DirtyReconciliation;
 import com.maticcm.failguard.storage.transfer.ChunkTransfer;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -116,6 +117,35 @@ class DeploymentPipelineTest {
         assertTrue(Files.exists(a.directory().resolve(OLD.value())));
         assertThrows(IllegalArgumentException.class,
                 () -> pipeline.stage(first.id(), second.id(), List.of(first.id()), source, 999_999));
+    }
+
+    @Test
+    void cancelledDiscoveryKeepsTheDurableClaimAndPublishesOnlyOnRetry() throws Exception {
+        Path source = Files.createDirectory(temp.resolve("source"));
+        Path catalog = Files.createDirectory(temp.resolve("catalog"));
+        Path transfer = Files.createDirectory(temp.resolve("transfer"));
+        Path staged = Files.createDirectory(temp.resolve("staged"));
+        Path state = Files.createDirectory(temp.resolve("state"));
+        var pipeline = pipeline(singlePluginPolicy(), catalog, staged, transfer);
+        try (var queue = DirtyReconciliation.open(state)) {
+            Thread.currentThread().interrupt();
+            try {
+                assertThrows(InterruptedIOException.class, () -> pipeline.reconcile(
+                        queue, source, NODE, DEPLOYMENT, 1, null, Map.of(), Set.of()));
+                assertTrue(Thread.currentThread().isInterrupted());
+            } finally {
+                Thread.interrupted();
+            }
+            assertTrue(Files.isRegularFile(state.resolve("reconcile.dirty")));
+            try (var files = Files.list(catalog)) {
+                assertEquals(0, files.count());
+            }
+            var manifest = pipeline.reconcile(queue, source, NODE, DEPLOYMENT, 1, null, Map.of(), Set.of())
+                    .orElseThrow();
+            assertEquals(1, manifest.generation());
+            assertTrue(manifest.entries().isEmpty());
+            assertFalse(Files.exists(state.resolve("reconcile.dirty")));
+        }
     }
 
     @Test
