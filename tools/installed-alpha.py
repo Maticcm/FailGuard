@@ -31,10 +31,12 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def run(command, log, *, cwd=None, input_bytes=None, env=None, timeout=30, private_input=False):
-    with log.open("wb") as output:
+def run(command, log, *, cwd=None, input_bytes=None, env=None, timeout=30, private_input=False, errors=None):
+    with ExitStack() as stack:
+        output = stack.enter_context(log.open("wb"))
+        stderr = stack.enter_context(errors.open("wb")) if errors else subprocess.STDOUT
         subprocess.run(command, cwd=cwd, input=input_bytes, env=env, stdout=output,
-                       stderr=subprocess.DEVNULL if private_input else subprocess.STDOUT, check=True, timeout=timeout)
+                       stderr=subprocess.DEVNULL if private_input else stderr, check=True, timeout=timeout)
 
 
 @contextmanager
@@ -275,15 +277,32 @@ def startup(args, root):
             "&connectTimeout=3000&socketTimeout=5000"
         )
         with record_result(genesis / "sql-result.json"):
-            run([args.java, "--class-path", str(args.connector), str(ROOT / "tools" / "alpha-sql.java"), str(stream)],
-                genesis / "sql.tsv", env=env)
+            sql_snapshot(args, stream, env, genesis / "sql.tsv")
         lines = (genesis / "sql.tsv").read_text().splitlines()
         if (len(lines) != 2 or not re.fullmatch(r"owner\t1\t[0-9A-F]{32}", lines[0])
                 or not re.fullmatch(r"boot\t1\t[0-9A-F]{32}", lines[1])):
             raise RuntimeError("Expected one owner, one proxy boot and no decisions in the independent SQL snapshot")
         print(f"Installed startup and genesis verified; evidence: {root}", flush=True)
         if args.client_module:
-            first_write(args, root, roles, ports["proxy"], stream, env)
+            decision = first_write(args, root, roles, ports["proxy"], stream, env)
+            if args.first_failover:
+                first_recovery(args, root, roles, ports["proxy"], stream, env, decision)
+
+
+def sql_snapshot(args, stream, observer_environment, output):
+    run([args.java, "--class-path", str(args.connector), str(ROOT / "tools" / "alpha-sql.java"), str(stream)],
+        output, env=observer_environment, errors=output.with_suffix(".stderr.log"))
+    return output.read_text().splitlines()
+
+
+def client_step(args, root, evidence, port, before, action, after):
+    with record_result(evidence / "client-result.json"):
+        run(["node", str(ROOT / "tools" / "alpha-client.cjs"), str(args.client_module), str(port),
+             PLAYER, before, action, str(root / "expected-item.bin")],
+            evidence / "client.json", timeout=30, errors=evidence / "client.stderr.log")
+    result = json.loads((evidence / "client.json").read_text())
+    if (result.get("action"), result.get("initialSide"), result.get("confirmedSide")) != (action, before, after):
+        raise RuntimeError(f"The independent client did not verify {action}: {evidence}")
 
 
 def first_write(args, root, roles, port, stream, observer_environment):
@@ -291,15 +310,10 @@ def first_write(args, root, roles, port, stream, observer_environment):
     wait_for(*roles["primary"], "FAILGUARD_ALPHA_GAMEPLAY_ADMISSION epoch=1 writable=true")
     evidence = root / "first-write"
     evidence.mkdir()
-    with record_result(evidence / "client-result.json"):
-        run(["node", str(ROOT / "tools" / "alpha-client.cjs"), str(args.client_module), str(port),
-             PLAYER, "chest", "transfer", str(root / "expected-item.bin")],
-            evidence / "client.json", timeout=30)
+    client_step(args, root, evidence, port, "chest", "transfer", "player")
     with record_result(evidence / "sql-result.json"):
-        run([args.java, "--class-path", str(args.connector), str(ROOT / "tools" / "alpha-sql.java"), str(stream)],
-            evidence / "sql.tsv", env=observer_environment)
+        after = sql_snapshot(args, stream, observer_environment, evidence / "sql.tsv")
     before = (root / "genesis" / "sql.tsv").read_text().splitlines()
-    after = (evidence / "sql.tsv").read_text().splitlines()
     decisions = [row.split("\t") for row in after if row.startswith("decision\t")]
     permits = [row.split("\t") for row in after if row.startswith("permit\t")]
     if (len(after) != 4 or len(decisions) != 1 or len(permits) != 1
@@ -311,10 +325,53 @@ def first_write(args, root, roles, port, stream, observer_environment):
         raise RuntimeError(f"Unexpected first protected decision: {evidence}")
     if permits != [["permit", operation, before[-1].split("\t")[-1]]]:
         raise RuntimeError(f"First protected decision has no permit for the initial proxy boot: {evidence}")
-    result = json.loads((evidence / "client.json").read_text())
-    if (result.get("action"), result.get("initialSide"), result.get("confirmedSide")) != ("transfer", "chest", "player"):
-        raise RuntimeError(f"The independent client did not verify the withdrawal: {evidence}")
     print(f"Installed first protected withdrawal and SQL decision verified; evidence: {evidence}", flush=True)
+    return decision
+
+
+def first_recovery(args, root, roles, port, stream, observer_environment, decision):
+    evidence = root / "first-recovery"
+    evidence.mkdir()
+    primary, _ = roles["primary"]
+    if primary.poll() is not None:
+        raise RuntimeError("The owned initial writer exited before the scheduled failover")
+    primary.kill()
+    code = primary.wait(timeout=15)
+    (evidence / "kill.json").write_text(json.dumps({"role": "primary", "pid": primary.pid, "exitCode": code}) + "\n")
+    if code != -9:
+        raise RuntimeError("Expected SIGKILL for the owned initial writer")
+    _, tick, _, _, operation, digest_value = decision
+    before = (root / "genesis" / "sql.tsv").read_text().splitlines()
+    previous_owner, boot = [line.split("\t")[-1] for line in before]
+    deadline = time.monotonic() + 120
+
+    def verified(rows):
+        fields = [line.split("\t") for line in rows]
+        active = [row for row in fields if row[0] == "owner"]
+        if len(active) != 1 or active[0][1] != "2" or active[0][-1] == previous_owner:
+            return False
+        expected = [
+            active[0], ["boot", "1", boot], decision, ["permit", operation, boot],
+            ["closure", "1", previous_owner, boot],
+            ["readiness", "2", active[0][-1], boot, operation, tick, digest_value],
+        ]
+        return sorted(fields) == sorted(expected)
+
+    with record_result(evidence / "readiness-result.json"):
+        while time.monotonic() < deadline:
+            if roles["standby"][0].poll() is not None or roles["proxy"][0].poll() is not None:
+                raise RuntimeError("A surviving process exited before first recovery")
+            rows = sql_snapshot(args, stream, observer_environment, evidence / "waiting-sql.tsv")
+            if verified(rows):
+                break
+            time.sleep(0.5)
+        else:
+            raise RuntimeError(f"No exact signed replacement readiness appeared after the first kill: {evidence}")
+    client_step(args, root, evidence, port, "player", "readonly", "player")
+    with record_result(evidence / "sql-result.json"):
+        if not verified(sql_snapshot(args, stream, observer_environment, evidence / "sql.tsv")):
+            raise RuntimeError("Authority changed across the independent read-only attempt")
+    print(f"Installed first failover verified the read-only checkpoint; evidence: {evidence}", flush=True)
 
 
 def main():
@@ -324,9 +381,12 @@ def main():
     parser.add_argument("--artifact-revision", help="source revision supplied by the artifact builder")
     parser.add_argument("--client-module", type=lambda path: Path(path).resolve(),
                         help="pinned minecraft-protocol directory; request the first protected chest transfer")
+    parser.add_argument("--first-failover", action="store_true", help="kill the initial owner and verify read-only recovery")
     for flag in ("paper-jar", "velocity-jar", "paper-plugin", "velocity-plugin", "maria-home", "connector", "output"):
         parser.add_argument(f"--{flag}", type=lambda path: Path(path).resolve(), required=True)
     args = parser.parse_args()
+    if args.first_failover and not args.client_module:
+        parser.error("--first-failover requires --client-module")
     os.umask(0o077)
     args.output.mkdir()
     with record_result(args.output / "result.json"):

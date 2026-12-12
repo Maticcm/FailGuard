@@ -16,6 +16,8 @@ On Ubuntu WSL, launcher `5576082` with the exact installed JARs built from `d151
 
 With an installed gameplay candidate, add `--client-module <minecraft-protocol-dir>` to provision the configured single chest, wait for installed gameplay admission, and perform the first protected withdrawal. The launcher seeds the chest and one tagged stack with normal stock console commands. It then requires the external client's server-confirmed projection and an independently read SQL decision with the initial owner's permit. Startup-only candidates do not pass this mode.
 
+With installed first-failover recovery available, add `--first-failover`. The launcher kills and reaps only the owned initial Paper JVM, leaves it down, and waits for exact epoch-2 readiness and old-route closure in an independent SQL snapshot. A fresh client tries a quick-move on the read-only backend, and the same SQL decision and permits must survive unchanged. This mode does not imply the replacement has been rebuilt or that writes can resume.
+
 Collect these phase directories in one new evidence root, in order:
 
 1. `genesis`: start all configured processes normally and read the first owner and signed proxy boot from MariaDB. No gameplay decision exists. Do not initialize ownership from the test.
