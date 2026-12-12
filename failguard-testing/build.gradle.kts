@@ -63,6 +63,7 @@ if (nativePaperHome.isPresent) {
     tasks.register<Jar>("nativeProbeJar") {
         archiveBaseName.set("FailGuard-NativeTransferProbe")
         manifest.attributes("paperweight-mappings-namespace" to "mojang")
+        from(sourceSets.main.map { it.output })
         from(nativeProbe.output)
         val deps = configurations.named(nativeProbe.runtimeClasspathConfigurationName)
         dependsOn(deps)

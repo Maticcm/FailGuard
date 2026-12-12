@@ -909,9 +909,10 @@ def run_distributed_case(case, java, paper, runtime, client, direction, boundary
         artifact_digest = hashlib.file_digest(installed, "sha256").hexdigest()
     transport_port = free_port()
     forwarding_secret = uuid.uuid4().hex if velocity else None
+    stream = uuid.uuid4()
     properties = (
         f"-Dfailguard.fixture.directory={case}", f"-Dfailguard.fixture.boundary={boundary}",
-        f"-Dfailguard.fixture.stream={uuid.uuid4()}",
+        f"-Dfailguard.fixture.stream={stream}",
         f"-Dfailguard.fixture.paperPluginDigest={artifact_digest}",
     )
     if velocity:
@@ -988,6 +989,10 @@ def run_distributed_case(case, java, paper, runtime, client, direction, boundary
                                        (standby, standby_log, standby_port), client, direction, forwarding_secret,
                                        boundary, properties, tampered_restart, link_cut, authority_cut, database_url,
                                        database_control)
+                if boundary == "proxy-serial-transfers":
+                    probe, = (ROOT / "failguard-testing" / "build" / "libs").glob("FailGuard-NativeTransferProbe-*.jar")
+                    run([java, "-cp", str(probe), "com.maticcm.failguard.testing.SerialTransferOracle",
+                         str(stream), str(proxy_session)], case, 20, case / "serial-sql-oracle.log")
                 return
             item = case / "wire-item.dat"
             client_log = case / "primary-client.log"

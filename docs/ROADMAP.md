@@ -43,6 +43,8 @@ Integration-branch CI allows an active fault matrix to finish while a newer comm
 
 Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. [Test runners](TESTING.md)
 
+The reliability [fault coverage matrix](FAULT_COVERAGE.md) distinguishes scoped, experimental and missing evidence for TEST-02/03/04. The serial fixture additionally inspects MariaDB directly after the connected recovery check. General writable recovery and qualification under combined faults remain open.
+
 The shipped Paper replacement service selects signed closure, acquires the next epoch and reconciles the local journal. The recovery service retains and pins its exact SQL-verified lineage before staging the native player files and applying the chest. A separate fixture deployment manifest identifies the approved plugin. Paper verifies every pinned member before readiness and read-only admission. Full runtime promotion, complete deployment coverage, broader world and entity recovery and safe writable promotion remain open. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
 
 Installed Velocity autonomously closes the bound frontend after backend socket loss and publishes its signed closure while holding boot custody. The same worker evaluates simulation, link and ownership evidence in the qualified supervision profiles. A separate bounded worker revalidates the signed standby route at login and while a frontend remains connected. The serial control pauses the probe poll through read-only recovery. Runtime telemetry production and successor closure orchestration still require integration. [Connected fixture](DISTRIBUTED_PAPER_FIXTURE.md)
