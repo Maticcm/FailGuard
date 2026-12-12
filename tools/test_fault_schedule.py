@@ -76,3 +76,21 @@ class FaultScheduleTest(unittest.TestCase):
                              [(trial["direction"], trial["boundary"]) for trial in plan["trials"]])
             self.assertEqual([call.kwargs["velocity"] for call in exercise.call_args_list],
                              [None, None, root / "velocity.jar", root / "velocity.jar", None])
+
+    def test_rejects_duplicate_keys_before_schema_validation_at_any_depth(self):
+        trial = '{"boundary":"after-commit","direction":"deposit","delayMs":0}'
+        plans = (
+            (f'{{"schema":2,"schema":1,"seed":null,"trials":[{trial}]}}', "schema"),
+            (f'{{"schema":1,"seed":null,"trials":[{trial.replace("0}", "0,\"delayMs\":0}")}]}}', "delayMs"),
+            (r'{"schema":1,"seed":null,"trials":[{"boundary":"after-commit","direction":"deposit",'
+             r'"\u0064irection":"withdrawal","delayMs":0}]}', "direction"),
+            (f'{{"schema":1,"seed":null,"trials":[{trial}],"extra":{{"nested":[{{"key":1,"key":2}}]}}}}',
+             "key"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "schedule.json"
+            for body, key in plans:
+                with self.subTest(key=key):
+                    path.write_text(body, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, f"Duplicate fault schedule key: {key!r}"):
+                        fault_schedule.load_schedule(path)

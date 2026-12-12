@@ -29,12 +29,21 @@ def bounded_integer(value, minimum, maximum):
     return type(value) is int and minimum <= value <= maximum
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate fault schedule key: {key!r}")
+        result[key] = value
+    return result
+
+
 def load_schedule(path):
     with path.open("rb") as source:
         body = source.read(16 * 1024 + 1)
     if len(body) > 16 * 1024:
         raise ValueError("Fault schedule exceeds 16 KiB")
-    schedule = json.loads(body)
+    schedule = json.loads(body, object_pairs_hook=unique_object)
     if (not isinstance(schedule, dict) or set(schedule) != {"schema", "seed", "trials"}
             or type(schedule["schema"]) is not int or schedule["schema"] != 1
             or (schedule["seed"] is not None and not bounded_integer(schedule["seed"], 0, MAX_SEED))
