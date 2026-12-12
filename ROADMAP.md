@@ -269,7 +269,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | TEST-01 | [x] | Reproducible packaging checks and hosted build definition | Local packaging tests passed; the workflow runs the wrapper and is defined in [CI](.github/workflows/ci.yml). |
 | TEST-02 | 🟡 | Isolated JVM fault and stock Paper test fixtures | A staged standby JVM termination denied fresh admission and stale drain in both pinned Windows chest-transfer directions. The complete production crash matrix remains open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
-| TEST-03 | 🟡 | Connected client and automated distributed chaos | An ordered schedule selects fixture boundaries, directions and delays deterministically or by seed and rejects ambiguous JSON keys. The two-direction deterministic standby crash passed on Windows. Connected seeded plans and randomized faults within one cluster remain open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
+| TEST-03 | 🟡 | Connected client and automated distributed chaos | Ordered deterministic and seeded schedules reject duplicate JSON keys. Both standby crash directions and the four-case seed-19 mix passed on native Windows. Randomized faults within one cluster remain open. [Testing](docs/TESTING.md#replay-a-distributed-fault-schedule) |
 | TEST-04 | 🟡 | Scheduled qualification and release automation | Local runs retain terminal results and use verified disjoint port ranges. Hosted qualification targets ready pull requests and integration checkpoints, with manual dispatch for milestone and release candidates. Long chaos, security and release qualification remain open. [Testing](docs/TESTING.md) |
 
 ## Documentation and deployment
