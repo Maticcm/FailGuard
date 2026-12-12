@@ -17,7 +17,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 <!-- roadmap-progress:start -->
 **Overall implementation progress** · `███░░░░░░░░░░░░░░░░░` **18.1%**
 
-**15/83** verified requirements · **18** partial · **17** experimental · **2** blocked · **31** not implemented
+**15/83** verified requirements · **18** partial · **18** experimental · **2** blocked · **30** not implemented
 
 | Category | Verified | Progress | 🟡 | 🧪 | 🔴 | Open |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -27,7 +27,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | Tick-accurate replication | 1/3 | 33.3% | 0 | 1 | 1 | 0 |
 | Durable transaction journals | 1/3 | 33.3% | 0 | 1 | 0 | 1 |
 | Distributed commit protocol | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
-| MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 0 | 0 | 1 |
+| MariaDB integration and ownership fencing | 1/3 | 33.3% | 1 | 1 | 0 | 0 |
 | Player inventory and entity synchronization | 0/3 | 0.0% | 0 | 1 | 0 | 2 |
 | World, chunk and region synchronization | 0/4 | 0.0% | 1 | 0 | 0 | 3 |
 | Anti-duplication and zero-loss consistency | 1/3 | 33.3% | 0 | 0 | 1 | 1 |
@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Installed Velocity successor closure passed ten Windows and ten Ubuntu WSL cases. Every case and enclosing run recorded exit 0. Hosted liveness commit `458eb4d` passed all nine jobs. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48954606904) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: Installed stock plugins started one live SQL writer and a mutually authenticated standby receiver on Ubuntu WSL. Installed admission and release previously passed the two Windows serial fixture cases. [Development log](docs/DEVELOPMENT_LOG.md) · [Experimental setup](docs/ALPHA.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, broader storage-fault qualification, and cross-host proxy custody remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -118,7 +118,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | DB-01 | [x] | Standalone transactional ownership admission | MariaDB 11.8.6 tests cover racing candidates, stale renewals and ownership readback. [Database ownership](docs/DATABASE_OWNERSHIP.md) |
 | DB-02 | 🟡 | Fenced commit decisions and runtime reconciliation | MariaDB, Paper and Velocity use signed closure, readiness and exact release authorization in the connected fixture. Production provisioning and full fault qualification remain open. [Evidence](docs/DATABASE_OWNERSHIP.md) |
-| DB-03 | [ ] | Schema migration, pooled connections and outage policy | Isolate DDL and operational grants. Test deadlines, fail-closed retries, restore/rollback and compatible migrations. |
+| DB-03 | 🧪 | Schema migration, pooled connections and outage policy | Both installed Paper roles and Velocity authenticated a dedicated TLS database from persistent local settings. Bootstrap created the existing schema and retained signed boot history across restart. Operational grants, pooled connections and migration rollback remain open. [Experimental setup](docs/ALPHA.md) |
 
 ## Player inventory and entity synchronization
 
@@ -149,9 +149,9 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Paper publishes simulation health. Installed Velocity withdraws bound routes, selects signed same-host successor closure and verifies signed read-only admission. Primary admission and release scheduling and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Paper publishes simulation health. Installed Velocity schedules signed releases, withdraws bound routes, selects signed same-host successor closure and verifies read-only admission. Configured primary admission and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
-| FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
+| FAIL-03 | [ ] | Failback and redundancy restoration | Detached preparation and readiness survive process failure with fresh custody. A private verified seed hands an exclusive journal to the Paper replica prepare endpoint. Configured startup, authenticated activation and fenced protected-write recovery remain open. [Detached replica](docs/OFFLINE_PIPELINE.md#detached-replacement-replica) |
 
 ## Planned maintenance and seamless player transfers
 
@@ -180,7 +180,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
 | HASH-01 | [x] | BLAKE3-256 integrity primitive | Tested against a published vector and used for journal frame integrity. [Journal](docs/JOURNAL.md) |
-| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | Versioned deployment manifests, bounded snapshot hashing and concurrent publication passed. The connected chest fixture holds an exact-generation pin for the complete SQL-verified lineage and separately selected fixture deployment. Same-length member corruption prevents readiness. Complete checkpoint coverage and activation remain open. [Recovery pins](docs/CONTENT_CATALOG.md#committed-recovery-generation-pins) · [Synchronization](docs/SYNCHRONIZATION.md#local-deployment-manifests) · [Native qualification](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) |
+| HASH-02 | 🟡 | File and checkpoint manifests with integrity audit | The connected chest fixture pins the SQL-verified lineage and separate fixture deployment. The detached `paper-single-chest/v1` verifier binds the exact members, verifies bytes and parent links, and preserves unrelated reader custody during provider I/O. Complete checkpoint coverage and activation remain open. [Recovery-member verification](docs/CONTENT_CATALOG.md#detached-recovery-member-preparation) · [Synchronization](docs/SYNCHRONIZATION.md#local-deployment-manifests) · [Native qualification](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) |
 | HASH-03 | 🧪 | Merkle indexes | In-memory Merkle comparison outperformed a linear baseline on nested 100,000-file manifests and regressed on flat manifests. A persistent rebuildable cache shortened large nested reloads. Representative workload selection remains open. [Benchmark](docs/SYNCHRONIZATION.md#merkle-comparison) |
 
 ## Incremental synchronization and binary deltas
@@ -210,7 +210,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | PRUNE-01 | 🧪 | Conservative equivalence and operator preview | The read-only evaluator retains candidates with unknown status or missing equivalence evidence in synthetic tests. Native evidence collection and operator integration remain open. [Pruning preview](docs/PRUNE_PREVIEW.md) |
 | PRUNE-02 | 🟡 | Coordinated prune, undo and retention | A revisioned protected-area catalog is verified with the read-only preview. Commands, audit, retention and reversible execution remain open. [Pruning preview](docs/PRUNE_PREVIEW.md#protected-area-catalog) |
-| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local recovery reservations preserve configured bytes and admission slots for required work. Catalog reachability and abandoned-stage cleanup passed. Prior generations survived worker termination and Linux filesystem exhaustion. Authoritative retention and unified worker admission remain open. [Headroom](docs/RECOVERY_HEADROOM.md) · [Staging cleanup](docs/SYNCHRONIZATION.md#abandoned-deployment-staging) |
+| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local recovery reservations preserve configured bytes and slots. Detached replica deployment admission was tested on one and two native Windows filesystems. Prior deployment generations survived worker termination and Linux filesystem exhaustion. Authoritative retention and unified runtime admission remain open. [Headroom](docs/RECOVERY_HEADROOM.md) · [Detached replica](docs/OFFLINE_PIPELINE.md#detached-replacement-replica) |
 
 ## Performance and adaptive resource management
 

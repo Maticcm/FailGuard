@@ -453,6 +453,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                          properties, database_url=database_url) as (
             proxy, proxy_log, port), ExitStack() as paused:
         wait_for_log(proxy, proxy_log, "M6_PROXY_BOOT_CLAIMED generation=1")
+        if mode == "serial":
+            pause_fixture_poll()
         item = case / "wire-item.dat"
         client_log = case / "primary-client.log"
         with client_log.open("wb") as output, subprocess.Popen(
@@ -495,8 +497,10 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                                                            client, direction, True, database_control)
                 else:
                     wait_for_start(primary, primary_log, "M6_COMMITTED")
-                    if not unreleased_restart:
-                        wait_for_log(proxy, proxy_log, "M6_PROXY_RELEASE_GRANTED")
+                    if unreleased_restart:
+                        wait_for_log(proxy, proxy_log, "M6_FIXTURE_RELEASE_WRITE_INTERRUPTED")
+                    else:
+                        wait_for_log(proxy, proxy_log, "[failguard]: M6_PROXY_RELEASE_GRANTED")
                 if active_restart:
                     if mode == "prefix":
                         wait_for_start(primary, primary_log, "M6_PRIMARY_PREFIX")
@@ -526,7 +530,6 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                             raise RuntimeError(f"Expected Paper artifact decisions {expected}, got {observed}. See {primary_log}")
                     if mode == "serial":
                         verify_serial_delivery(primary_log, proxy_log, client_log)
-                        pause_fixture_poll()
                     else:
                         verify_release_order(primary_log, client_log, ["1"])
                 if not live_primary:
@@ -897,7 +900,11 @@ def verify_serial_delivery(primary_log, proxy_log, client_log):
     primary = primary_log.read_text(encoding="utf-8", errors="replace")
     proxy = proxy_log.read_text(encoding="utf-8", errors="replace")
     client = client_log.read_text(encoding="utf-8", errors="replace")
-    permits = re.findall(r"M6_PROXY_RELEASE_GRANTED sequence=(\d+)", proxy)
+    release_marker = "[failguard]: M6_PROXY_RELEASE_GRANTED sequence="
+    permits = re.findall(re.escape(release_marker) + r"(\d+)", proxy)
+    paused = proxy.find("M6_FIXTURE_PROXY_POLL_PAUSED")
+    if paused < 0 or paused > proxy.find(release_marker):
+        raise RuntimeError(f"The serial permit preceded the paused fixture poll. See {proxy_log}")
     verified = re.findall(r"Serial transfer verified sequence=(\d+)", client)
     decisions = re.findall(r"(M6_PAPER_ARTIFACT_COMMITTED|M6_SQL_REPLY_LOST|M6_SQL_DECISION_READBACK) sequence=(\d+)",
                            primary)

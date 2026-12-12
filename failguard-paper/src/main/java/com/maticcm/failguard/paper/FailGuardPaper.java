@@ -3,11 +3,15 @@ package com.maticcm.failguard.paper;
 import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.maticcm.failguard.common.diagnostics.FetchDisplay;
 import com.maticcm.failguard.common.diagnostics.LocalStatus;
+import com.maticcm.failguard.database.AlphaSettings;
 import com.maticcm.failguard.database.OwnershipStore.Fence;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.papermc.paper.ServerBuildInfo;
 import java.net.InetSocketAddress;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.time.Duration;
@@ -16,9 +20,11 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.net.ssl.SSLContext;
 import javax.sql.DataSource;
+import net.kyori.adventure.text.Component;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class FailGuardPaper extends JavaPlugin implements Listener {
@@ -27,7 +33,9 @@ public final class FailGuardPaper extends JavaPlugin implements Listener {
     private PaperTransferPackets transferPackets;
     private PaperCheckpointCapture checkpointCapture;
     private PaperSimulationHealth health;
+    private PaperAlphaReplication alphaReplication;
     private boolean stopping;
+    private volatile boolean alphaConfigured;
 
     @Override
     public void onEnable() {
@@ -37,9 +45,46 @@ public final class FailGuardPaper extends JavaPlugin implements Listener {
         var command = Objects.requireNonNull(getCommand("failguard"));
         command.setExecutor(fetch);
         command.setTabCompleter(fetch);
+        var directory = getDataFolder().toPath();
+        alphaConfigured = !Files.notExists(directory.resolve(AlphaSettings.FILE), LinkOption.NOFOLLOW_LINKS);
         getServer().getPluginManager().registerEvents(this, this);
+        if (alphaConfigured) {
+            getServer().getScheduler().runTaskAsynchronously(this, () -> initializeAlpha(directory));
+        }
         showBootBanner();
         getLogger().info("FailGuard Paper loaded. Cluster protection is unavailable in this build.");
+    }
+
+    private void initializeAlpha(java.nio.file.Path directory) {
+        try {
+            requirePinnedPaper();
+            var settings = AlphaSettings.load(directory).orElseThrow();
+            if (settings.role().equals("proxy")) {
+                throw new IOException("Expected a Paper role");
+            }
+            var database = settings.openDatabase();
+            getLogger().info("FAILGUARD_ALPHA_DATABASE_AUTHENTICATED role=" + settings.role());
+            if (settings.hasReplicationEndpoint()) {
+                var replication = new PaperAlphaReplication(this, settings, database);
+                synchronized (this) {
+                    if (!stopping) {
+                        alphaReplication = replication;
+                        replication.start();
+                    }
+                }
+            }
+        } catch (Exception failure) {
+            getLogger().warning("FailGuard alpha Paper initialization refused ("
+                    + failure.getClass().getSimpleName() + ")");
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void gateConfiguredAlpha(AsyncPlayerPreLoginEvent event) {
+        if (alphaConfigured) {
+            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_OTHER,
+                    Component.text("FailGuard experimental cluster is not ready"));
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -59,6 +104,14 @@ public final class FailGuardPaper extends JavaPlugin implements Listener {
     @Override
     public synchronized void onDisable() {
         stopping = true;
+        if (alphaReplication != null) {
+            alphaReplication.close();
+            alphaReplication = null;
+        }
+        stopProtectedSimulationHealth();
+    }
+
+    synchronized void stopProtectedSimulationHealth() {
         if (health != null) {
             health.close();
             health = null;
