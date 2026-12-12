@@ -15,6 +15,30 @@ import java.util.HexFormat;
 
 /** Publishes a private, inactive seed in the existing journal format. */
 public final class DetachedJournalSeed implements AutoCloseable {
+    /** The activation worker owns this exact writer handle until the prepare receiver closes it. */
+    public static final class ReceiverCopy implements AutoCloseable {
+        private final Path path;
+        private final TickJournal journal;
+
+        private ReceiverCopy(Path path, TickJournal journal) {
+            this.path = path;
+            this.journal = journal;
+        }
+
+        public Path path() {
+            return path;
+        }
+
+        public TickJournal journal() {
+            return journal;
+        }
+
+        @Override
+        public void close() throws IOException {
+            journal.close();
+        }
+    }
+
     private final Path path;
     private final long bytes;
     private final long limit;
@@ -64,13 +88,87 @@ public final class DetachedJournalSeed implements AutoCloseable {
 
     /** The caller must take exclusive journal custody and recheck SQL before adopting the live epoch. */
     public synchronized Path verifyForHandoff(ReplicaReadiness.Authority authority) throws IOException {
-        if (!custody.isValid()) {
-            throw new IOException("Detached journal seed custody is closed");
-        }
+        requireCustody();
         held.evidence(authority);
         verify(path, bytes, limit, attempt.selection());
         held.evidence(authority);
         return path;
+    }
+
+    /**
+     * Materialize an exclusive writer in a separate private receiver root. The activation worker
+     * must revalidate SQL and adopt the live epoch on the returned handle before offering prepares.
+     * A receiver copy is never selected by filename or reused by this method after interruption.
+     */
+    public synchronized ReceiverCopy openReceiverCopy(Path privateReceiverRoot, RecoveryHeadroom budget,
+                                                       ReplicaReadiness.Authority authority) throws IOException {
+        requireCustody();
+        held.evidence(authority);
+        Path root = privateReceiverRoot.toAbsolutePath().normalize();
+        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS) || !root.equals(root.toRealPath())
+                || root.startsWith(path.getParent()) || path.startsWith(root)) {
+            throw new IOException("Replacement receiver must use a separate private directory");
+        }
+        requireSeedFile(path, bytes);
+        try (var reservation = budget.reserve(RecoveryHeadroom.Work.REQUIRED, bytes)
+                .orElseThrow(() -> new IOException("Insufficient required receiver journal capacity"))) {
+            return copyAndOpen(root, authority);
+        }
+    }
+
+    private ReceiverCopy copyAndOpen(Path root, ReplicaReadiness.Authority authority) throws IOException {
+        Path copy = Files.createTempFile(root, ".replica-receiver-", ".fgj");
+        TickJournal writer = null;
+        try {
+            copyExactBytes(copy);
+            requireSeedFile(copy, bytes);
+            writer = TickJournal.openSeed(copy, attempt.selection().generation().head().stream(), limit);
+            verifyJournal(writer, copy, bytes, attempt.selection());
+            held.evidence(authority);
+            return new ReceiverCopy(copy, writer);
+        } catch (IOException | RuntimeException | Error failure) {
+            if (writer != null) {
+                try {
+                    writer.close();
+                } catch (IOException closeFailure) {
+                    failure.addSuppressed(closeFailure);
+                    // A failed close makes deletion unsafe; leave the unselected receiver copy.
+                    throw failure;
+                }
+            }
+            try {
+                Files.deleteIfExists(copy);
+            } catch (IOException cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private void copyExactBytes(Path copy) throws IOException {
+        try (var input = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS);
+             var output = Files.newOutputStream(copy, java.nio.file.StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            var buffer = new byte[64 * 1024];
+            long remaining = bytes;
+            while (remaining > 0) {
+                checkInterrupted();
+                int count = input.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+                if (count < 1) {
+                    throw new IOException("Detached journal seed was shortened during copy");
+                }
+                output.write(buffer, 0, count);
+                remaining -= count;
+            }
+            if (input.read() != -1) {
+                throw new IOException("Detached journal seed grew during copy");
+            }
+        }
+    }
+
+    private void requireCustody() throws IOException {
+        if (!custody.isValid()) {
+            throw new IOException("Detached journal seed custody is closed");
+        }
     }
 
     @Override
@@ -131,23 +229,32 @@ public final class DetachedJournalSeed implements AutoCloseable {
     }
 
     private static void verify(Path candidate, long bytes, long limit, Selection selection) throws IOException {
+        requireSeedFile(candidate, bytes);
+        try (var journal = TickJournal.openSeed(candidate, selection.generation().head().stream(), limit)) {
+            verifyJournal(journal, candidate, bytes, selection);
+        }
+    }
+
+    private static void requireSeedFile(Path candidate, long bytes) throws IOException {
         if (!Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS)
                 || !candidate.equals(candidate.toRealPath()) || Files.size(candidate) != bytes) {
             throw new IOException("Detached journal seed has an unexpected path or size");
         }
+    }
+
+    private static void verifyJournal(TickJournal journal, Path candidate, long bytes, Selection selection)
+            throws IOException {
         var head = selection.generation().head();
-        try (var journal = TickJournal.openSeed(candidate, head.stream(), limit)) {
-            var replay = journal.replayAfter(0);
-            if (journal.pending().isPresent() || replay.size() != selection.expected().size()) {
-                throw new IOException("Detached journal seed does not contain only the required committed lineage");
-            }
-            for (int i = 0; i < replay.size(); i++) {
-                checkInterrupted();
-                verifyMember(selection.expected().get(i), replay.get(i));
-            }
-            if (!head.matches(replay.getLast()) || Files.size(candidate) != bytes) {
-                throw new IOException("Detached journal seed does not match the selected head");
-            }
+        var replay = journal.replayAfter(0);
+        if (journal.pending().isPresent() || replay.size() != selection.expected().size()) {
+            throw new IOException("Detached journal seed does not contain only the required committed lineage");
+        }
+        for (int i = 0; i < replay.size(); i++) {
+            checkInterrupted();
+            verifyMember(selection.expected().get(i), replay.get(i));
+        }
+        if (!head.matches(replay.getLast()) || Files.size(candidate) != bytes) {
+            throw new IOException("Detached journal seed does not match the selected head");
         }
     }
 

@@ -95,13 +95,19 @@ class DetachedJournalSeedTest {
                     assertTrue(journal.pending().isEmpty());
                     assertThrows(IllegalStateException.class, () -> journal.prepare(NEXT));
                 }
-                Path independentCopy = Files.copy(candidate, root.resolve("handoff-test.fgj"));
-                try (var journal = TickJournal.open(independentCopy, STREAM, JOURNAL_LIMIT)) {
+                Path receiver = Files.createDirectory(root.resolve("receiver"));
+                Files.writeString(receiver.resolve("previous.fgj"), "previous");
+                try (var handoff = seed.openReceiverCopy(receiver, budget, () -> attempt)) {
+                    var journal = handoff.journal();
+                    assertEquals(List.of(FIRST, LAST), journal.replayAfter(0));
+                    assertThrows(IOException.class, () -> TickJournal.open(handoff.path(), STREAM, JOURNAL_LIMIT));
                     journal.adoptEpoch(attempt.activeEpoch());
                     assertEquals(TickJournal.State.PREPARED, journal.prepare(NEXT));
                     assertEquals(NEXT, journal.pending().orElseThrow());
                     assertEquals(List.of(FIRST, LAST), journal.replayAfter(0));
                 }
+                assertEquals("previous", Files.readString(receiver.resolve("previous.fgj")));
+                assertEquals(candidate, seed.verifyForHandoff(() -> attempt));
                 held.close();
                 assertThrows(IOException.class, () -> seed.verifyForHandoff(() -> attempt));
             }
@@ -162,6 +168,14 @@ class DetachedJournalSeedTest {
                     assertEquals(List.of("replica-journal-seed.lock"),
                             entries.map(path -> path.getFileName().toString()).toList());
                 }
+                Path receiver = Files.createDirectory(root.resolve("receiver"));
+                try (var seed = DetachedJournalSeed.prepare(seedRoot, JOURNAL_LIMIT, budget, held, () -> attempt)) {
+                    assertThrows(IOException.class, () -> seed.openReceiverCopy(seedRoot, budget, () -> attempt));
+                    assertThrows(IOException.class, () -> seed.openReceiverCopy(receiver, noSpace, () -> attempt));
+                    try (var entries = Files.list(receiver)) {
+                        assertEquals(0, entries.count());
+                    }
+                }
             }
         }
     }
@@ -169,13 +183,16 @@ class DetachedJournalSeedTest {
     @Test
     void abruptFirstPrepareKeepsSeedHeadUntilASeparateDecisionCommitsANewerHead() throws Exception {
         Path candidate;
-        Path privateCopy = root.resolve("private-receiver.fgj");
+        Path privateCopy;
         try (var catalog = catalog(); var readiness = readiness(catalog)) {
             var attempt = attempt(1, readiness);
             try (var held = ready(readiness, attempt);
                  var seed = DetachedJournalSeed.prepare(seedRoot, JOURNAL_LIMIT, budget, held, () -> attempt)) {
                 candidate = seed.verifyForHandoff(() -> attempt);
-                Files.copy(candidate, privateCopy);
+                try (var receiver = seed.openReceiverCopy(Files.createDirectory(root.resolve("receiver")),
+                        budget, () -> attempt)) {
+                    privateCopy = receiver.path();
+                }
             }
         }
 
@@ -204,6 +221,30 @@ class DetachedJournalSeedTest {
              var original = TickJournal.openSeed(candidate, STREAM, JOURNAL_LIMIT)) {
             assertEquals(List.of(FIRST, LAST, later), journal.replayAfter(0));
             assertEquals(List.of(FIRST, LAST), original.replayAfter(0));
+        }
+    }
+
+    @Test
+    void changedAuthorityAfterCopyClosesUnhandedWriterAndPreservesSavedJournals() throws Exception {
+        Path receiver = Files.createDirectory(root.resolve("receiver"));
+        Path previous = Files.writeString(receiver.resolve("previous.fgj"), "previous");
+        try (var catalog = catalog(); var readiness = readiness(catalog)) {
+            var attempt = attempt(1, readiness);
+            var superseded = attempt(2, readiness);
+            try (var held = ready(readiness, attempt);
+                 var seed = DetachedJournalSeed.prepare(seedRoot, JOURNAL_LIMIT, budget, held, () -> attempt)) {
+                var canonical = Files.readAllBytes(seed.verifyForHandoff(() -> attempt));
+                var reads = new AtomicInteger();
+                assertThrows(IOException.class, () -> seed.openReceiverCopy(receiver, budget,
+                        () -> reads.incrementAndGet() <= 2 ? attempt : superseded));
+                assertEquals(3, reads.get());
+                assertEquals(0, budget.snapshot().reservations());
+                try (var files = Files.list(receiver)) {
+                    assertEquals(List.of(previous), files.toList());
+                }
+                assertEquals("previous", Files.readString(previous));
+                assertArrayEquals(canonical, Files.readAllBytes(seedRoot.resolve(selection.id() + ".fgj")));
+            }
         }
     }
 
