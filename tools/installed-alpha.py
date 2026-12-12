@@ -40,10 +40,12 @@ def run(command, log, *, cwd=None, input_bytes=None, env=None, timeout=30, priva
 
 
 @contextmanager
-def owned_process(command, directory, log, *, graceful=False, console=False):
-    with log.open("wb") as output, subprocess.Popen(command, cwd=directory,
-                                                    stdin=subprocess.PIPE if console else subprocess.DEVNULL,
-                                                    stdout=output, stderr=subprocess.STDOUT) as process:
+def owned_process(command, directory, log, *, graceful=False, console=False, errors=None):
+    with ExitStack() as stack:
+        output = stack.enter_context(log.open("wb"))
+        stderr = stack.enter_context(errors.open("wb")) if errors else subprocess.STDOUT
+        process = stack.enter_context(subprocess.Popen(
+            command, cwd=directory, stdin=subprocess.PIPE if console else subprocess.DEVNULL, stdout=output, stderr=stderr))
         try:
             yield process
         finally:
@@ -285,9 +287,10 @@ def startup(args, root):
             raise RuntimeError("Expected one owner, one proxy boot and no decisions in the independent SQL snapshot")
         print(f"Installed startup and genesis verified; evidence: {root}", flush=True)
         if args.client_module:
-            decision = first_write(args, root, roles, ports["proxy"], stream, env)
             if args.first_failover:
-                first_recovery(args, root, roles, ports["proxy"], stream, env, decision)
+                transfer_and_kill(args, root, roles, ports["proxy"], stream, env)
+            else:
+                first_write(args, root, roles, ports["proxy"], stream, env)
 
 
 def sql_snapshot(args, stream, observer_environment, output):
@@ -296,14 +299,22 @@ def sql_snapshot(args, stream, observer_environment, output):
     return output.read_text().splitlines()
 
 
-def client_step(args, root, evidence, port, before, action, after):
-    with record_result(evidence / "client-result.json"):
-        run(["node", str(ROOT / "tools" / "alpha-client.cjs"), str(args.client_module), str(port),
-             PLAYER, before, action, str(root / "expected-item.bin")],
-            evidence / "client.json", timeout=30, errors=evidence / "client.stderr.log")
+def client_command(args, root, port, before, action):
+    return ["node", str(ROOT / "tools" / "alpha-client.cjs"), str(args.client_module), str(port),
+            PLAYER, before, action, str(root / "expected-item.bin")]
+
+
+def verify_client(evidence, before, action, after):
     result = json.loads((evidence / "client.json").read_text())
     if (result.get("action"), result.get("initialSide"), result.get("confirmedSide")) != (action, before, after):
         raise RuntimeError(f"The independent client did not verify {action}: {evidence}")
+
+
+def client_step(args, root, evidence, port, before, action, after):
+    with record_result(evidence / "client-result.json"):
+        run(client_command(args, root, port, before, action),
+            evidence / "client.json", timeout=30, errors=evidence / "client.stderr.log")
+    verify_client(evidence, before, action, after)
 
 
 def first_write(args, root, roles, port, stream, observer_environment):
@@ -312,6 +323,10 @@ def first_write(args, root, roles, port, stream, observer_environment):
     evidence = root / "first-write"
     evidence.mkdir()
     client_step(args, root, evidence, port, "chest", "transfer", "player")
+    verify_first_write(args, root, stream, observer_environment, evidence)
+
+
+def verify_first_write(args, root, stream, observer_environment, evidence):
     with record_result(evidence / "sql-result.json"):
         after = sql_snapshot(args, stream, observer_environment, evidence / "sql.tsv")
     before = (root / "genesis" / "sql.tsv").read_text().splitlines()
@@ -330,17 +345,31 @@ def first_write(args, root, roles, port, stream, observer_environment):
     return decision
 
 
-def first_recovery(args, root, roles, port, stream, observer_environment, decision):
+def transfer_and_kill(args, root, roles, port, stream, observer_environment):
+    wait_for(*roles["proxy"], "FAILGUARD_ALPHA_PROXY_ADMISSION")
+    wait_for(*roles["primary"], "FAILGUARD_ALPHA_GAMEPLAY_ADMISSION epoch=1 writable=true")
+    write = root / "first-write"
+    write.mkdir()
     evidence = root / "first-recovery"
     evidence.mkdir()
-    primary, _ = roles["primary"]
-    if primary.poll() is not None:
-        raise RuntimeError("The owned initial writer exited before the scheduled failover")
-    primary.kill()
-    code = primary.wait(timeout=15)
-    (evidence / "kill.json").write_text(json.dumps({"role": "primary", "pid": primary.pid, "exitCode": code}) + "\n")
-    if code != -9:
-        raise RuntimeError("Expected SIGKILL for the owned initial writer")
+    with record_result(write / "client-result.json"), owned_process(
+            client_command(args, root, port, "chest", "transfer") + ["hold"], root, write / "client.json",
+            errors=write / "client.stderr.log") as client:
+        wait_for(client, write / "client.json", '"waitingForFault":true')
+        verify_client(write, "chest", "transfer", "player")
+        decision = verify_first_write(args, root, stream, observer_environment, write)
+        primary, _ = roles["primary"]
+        if primary.poll() is not None or client.poll() is not None:
+            raise RuntimeError("The initial writer and its client must both be alive at the scheduled kill")
+        primary.kill()
+        code = primary.wait(timeout=15)
+        (evidence / "kill.json").write_text(json.dumps({"role": "primary", "pid": primary.pid, "exitCode": code}) + "\n")
+        if code != -9 or client.wait(timeout=15) != 0:
+            raise RuntimeError("Expected SIGKILL for the owned writer followed by the confirmed client's disconnect")
+    first_recovery(args, root, roles, port, stream, observer_environment, decision, evidence)
+
+
+def first_recovery(args, root, roles, port, stream, observer_environment, decision, evidence):
     _, tick, _, _, operation, digest_value = decision
     before = (root / "genesis" / "sql.tsv").read_text().splitlines()
     previous_owner, boot = [line.split("\t")[-1] for line in before]

@@ -18,11 +18,12 @@ function stackAt (items, side) {
   return slot
 }
 
-function run ([modulePath, port, username, before, action, stackFile]) {
+function run ([modulePath, port, username, before, action, stackFile, hold]) {
   assert.ok(Number(port) > 0 && Number(port) < 65536 && Number.isInteger(Number(port)))
   assert.ok(/^[A-Za-z0-9_]{3,16}$/.test(username))
   assert.ok(['chest', 'player'].includes(before))
   assert.ok(['observe', 'transfer', 'readonly'].includes(action))
+  assert.ok(hold === undefined || (hold === 'hold' && action === 'transfer'))
   assert.ok(stackFile, 'use a private path for the exact protocol item reference')
   const reference = fs.existsSync(stackFile) ? v8.deserialize(fs.readFileSync(stackFile)) : undefined
   assert.ok(reference || (before === 'chest' && action === 'transfer'), 'start with the withdrawal trial')
@@ -37,9 +38,10 @@ function run ([modulePath, port, username, before, action, stackFile]) {
   let referenceItem = reference
   let issued = false
   let complete = false
+  let confirmed = false
   let offeredSlot
   let settle
-  const deadline = setTimeout(() => finish(new Error('Timed out waiting for authoritative chest evidence')), 25000)
+  let deadline = setTimeout(() => finish(new Error('Timed out waiting for authoritative chest evidence')), 25000)
 
   function finish (failure, evidence) {
     if (complete) return
@@ -49,7 +51,7 @@ function run ([modulePath, port, username, before, action, stackFile]) {
     if (failure) {
       process.exitCode = 1
       console.error(failure.message)
-    } else {
+    } else if (evidence) {
       console.log(JSON.stringify({ schema: 1, action, initialSide: before, ...evidence }))
     }
     client.end()
@@ -57,7 +59,7 @@ function run ([modulePath, port, username, before, action, stackFile]) {
 
   function guard (handler) {
     return (...args) => {
-      if (complete) return
+      if (complete || confirmed) return
       try {
         handler(...args)
       } catch (failure) {
@@ -108,7 +110,14 @@ function run ([modulePath, port, username, before, action, stackFile]) {
     if (occupied.length !== 1 || !menu.items.slice(target === 'chest' ? 0 : 27, target === 'chest' ? 27 : 63)
       .some(item => item?.itemCount > 0)) return
     assert.deepEqual(stackAt(menu.items, target).item, referenceItem)
-    finish(null, { confirmedSide: target })
+    if (hold) {
+      confirmed = true
+      clearTimeout(deadline)
+      deadline = setTimeout(() => finish(new Error('The confirmed client did not disconnect after the fault')), 120000)
+      console.log(JSON.stringify({ schema: 1, action, initialSide: before, confirmedSide: target, waitingForFault: true }))
+    } else {
+      finish(null, { confirmedSide: target })
+    }
   }
 
   client.on('position', guard(packet => {
@@ -138,8 +147,10 @@ function run ([modulePath, port, username, before, action, stackFile]) {
   client.on('set_cursor_item', guard(packet => {
     if (menu) assert.equal(packet.contents?.itemCount ?? 0, 0, 'cursor became nonempty')
   }))
-  client.on('error', guard(error => finish(error)))
-  client.on('end', guard(reason => finish(new Error(`Unexpected disconnect: ${reason}`))))
+  client.on('error', error => {
+    if (!confirmed || error.code !== 'ECONNRESET') finish(error)
+  })
+  client.on('end', reason => finish(confirmed ? null : new Error(`Unexpected disconnect: ${reason}`)))
 }
 
 module.exports = { stackAt }
