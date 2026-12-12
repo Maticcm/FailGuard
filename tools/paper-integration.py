@@ -519,6 +519,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                         wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_TRANSPORT_LOST")
                 else:
                     wait_for_start(primary, primary_log, "M6_PRIMARY_HELD_AFTER_AUTHORIZATION")
+                    if simulation_stall or process_stall or shared_database_outage:
+                        wait_for_start(primary, primary_log, "[FailGuard] M6_PRIMARY_HEALTH_PUBLISHED")
                     if primary_client.poll() is not None:
                         raise RuntimeError(f"Client disconnected before an already authorized drain was held. See {client_log}")
                     if pause_for_fault:
@@ -533,7 +535,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                                                            primary_runtime, standby_runtime, primary_client,
                                                            client, direction, shared_database_outage, database_control)
                     elif link_cut is not None:
-                        wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_HEARTBEAT_VERIFIED", "M6_PROXY_CLIENT_HEARTBEAT_REJECTED")
+                        wait_for_log(proxy, proxy_log, "[failguard]: M6_PROXY_ROUTE_HEARTBEAT_VERIFIED",
+                                     "[failguard]: M6_PROXY_CLIENT_HEARTBEAT_REJECTED")
                         stalled = time.monotonic()
                         link_cut.touch(exist_ok=False)
                         wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_LINK_TIMED_OUT")

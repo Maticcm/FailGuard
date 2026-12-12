@@ -1,11 +1,25 @@
 # AGENT-02 synchronization and storage
 
+## Current handoff — 2026-12-12
 
-## Resume byte budget
+- **Host and checkout:** Shared native Windows host, separate `~/FailGuard-agent02` clone. `agent02/sync/watch-hint-retry` starts at foundation `8166cd9`. Gradle home, temporary files and qualification evidence are isolated under `.local/`; this work uses no connected servers, listener ports or database.
+- **Integrated:** PRs #2–#30 are merged. All fetched `agent02/*` tips are ancestors of foundation; no published migration checkpoint or unfinished branch was found. Unpublished former-laptop state is unverified. FILES-01 remains verified, including the #20 Windows/Linux same-digest publication qualification. See [the public roadmap](../../ROADMAP.md) and [technical roadmap](../ROADMAP.md) for all remaining gates.
+- **Current task:** Protect native watch hints against a failed dirty-marker write, and retry failed watch coverage refreshes. This is a standalone FILES-03 slice.
+- **Recovery contract:** [Windows migration notice](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648191055), [proposal response](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648194890) and [lead confirmation](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648235222). `paper-single-chest/v1` selects the exact genesis-to-head lineage, world/dimension, adapter and separate deployment digest. Journal keys use origin epoch, committed sequence and operation UUID. Storage verifies exact canonical bytes and records local forced publication plus pinned reopen; authority owns lineage interpretation, freshness, native verification and retention. Cross-host evidence and retirement authorization remain open. Installed Paper retains its current exact-generation pin interface.
+- **Redundancy restoration:** The next storage slice is detached replica preparation against immutable authority-selected inputs with private resume state, required capacity reservation and post-interruption re-verification. Write eligibility still requires the lead's fenced authority and an independently durable peer.
+- **Verification:** Native Windows, Temurin 25.0.1 and Python 3.12.10. Isolated Gradle `--no-daemon --max-workers=2 :failguard-storage:test --warning-mode fail` recorded exit 0 (112 tests, 8 skipped) and `--no-daemon --max-workers=2 clean build --warning-mode fail` recorded exit 0 (122 tests, 8 skipped); both had zero failures and errors. The first storage run exited 1 because an injected `JAVA_TOOL_OPTIONS` banner replaced the first merged output line of child process probes. The rerun used only isolated `TEMP`/`TMP`. Local JSON, logs and JUnit XML are in `.local/verification/`.
+- **Pending qualification and benchmarks:** Ubuntu WSL is available, but `java` is not on its default path; use hosted Linux qualification. No performance benchmark ran on the shared host. Historical native samples favored 79,234-byte full zlib transport over uncompressed fixed and rolling estimates of 130,668 and 130,518 bytes for one 811,008-byte Paper region revision. See [delta measurements](../FIXED_BLOCK_DELTAS.md). Issue #1 allocates TCP 22000–24999 for later AGENT-02 connected runs; reserve a time slot with the lead before launching heavyweight fixtures.
+- **Next action:** Submit the independently qualified watch retry for lead review and implement the agreed local recovery-member verifier on a separate branch. Keep peer authentication and rebuild-attempt binding pending cross-host agreement.
+
+## Historical work and evidence
+
+The historical entries below record prior branch snapshots and review queues. Their open-PR and next-action notes have been superseded by the handoff above.
+
+### Resume byte budget
 
 On `agent02/sync/resume-byte-budget` from integrated foundation `e241864`, the detached pipeline now budgets only requested data for missing chunks. The targeted pipeline and transfer-plan tests passed with JDK 25. The real receiver crash test retries the missing single byte without spending the allowance again on the persisted chunk. Native workflow result and review remain pending. Network backpressure and authoritative bandwidth priority are separate work.
 
-## Current work
+### Recovery-pin development
 
 The 15 prepared pull requests are merged through foundation `e241864`. FILES-01 is qualified on the integrated manifest. The README shows 18.1%.
 
@@ -16,7 +30,7 @@ Next, coordinate the exact recovery member coverage and staging receipt binding 
 A detached checkout at `e241864` overlaid `git diff e241864 <revision> -- failguard-storage/src` from `f7d1822`, `431b7c8` and `f6bac3d` in that order. `./gradlew --no-daemon clean build --warning-mode fail` passed 117 tests and skipped the Windows-only junction test. The Linux build used both private 2 MiB mounts and the stopped stock Paper fixture. The three follow-up PRs remain open for lead review.
 
 
-## Earlier verification
+### Earlier verification
 
 - **Scope** File inventory, hashing, manifests, transfer, staging, world indexing, priorities, caching, pruning analysis and storage retention. Shared checkpoint, transport and release interfaces require coordination in [issue #1](https://github.com/Maticcm/FailGuard/issues/1).
 - **Integration baseline** Inventory started at `efa636b`. Inventory PR #2 was integrated at `3294827`. The current manifest branch includes that commit and offline Anvil PR #4 at `49b05a8` and resumable staging PR #5 at `24d4cd5`.
@@ -28,7 +42,7 @@ A detached checkout at `e241864` overlaid `git diff e241864 <revision> -- failgu
 - **Integration dependency** AGENT-01 owns authoritative checkpoint binding, admission, activation and the recoverable journal. Review the [proposed read-only pin handle](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7597168053) before wiring it. The lead controls integration of every PR.
 - **Next action** Monitor and fix issues on ready manifest PR #3. Once it integrates, refresh #6, #8 and #12 and regenerate combined roadmap evidence. Keep wiring work pending the shared pinning, transport and activation contracts. Verify bounded hash worker admission and prepare live load and failure qualification with the lead.
 
-## Combined local test
+### Combined local test
 
 A detached checkout at `8240a85` overlaid changed production and test files under `failguard-storage/src`, in this order.
 
@@ -38,7 +52,7 @@ A detached checkout at `8240a85` overlaid changed production and test files unde
 
 `./gradlew --no-daemon clean test --warning-mode fail` passed 79 tests with zero failures, errors or skips. This included 71 storage tests. The combined run reused the ordinary test entry points. Connected Paper/Velocity and MariaDB qualification remain separate.
 
-## Current verification and review
+### Earlier verification and review
 
 - **Active branch** `agent02/sync/offline-pipeline` on [#21](https://github.com/Maticcm/FailGuard/pull/21). Prerequisites are #3, #7, #8, #12 and #19. The current integration tip tested together with storage work is `dd10d3f`. The branch refresh preserves shared roadmap evidence and keeps M8 activation open.
 - **Priority PRs** Manifest #3 fixed the directory-to-file tombstone review. Custody #19 fixes Linux same-process duplicate opens and passed the independent child-JVM probe. Reconciliation #7, catalog #13 and metadata #16 reuse that guard. Scoring #10 now checks fixed numeric weights and selection order.
@@ -54,7 +68,7 @@ A detached checkout at `8240a85` overlaid changed production and test files unde
 - **Current integration queue** #3 and #19 are mergeable with successful CI. #9, #10, #11, #14 and #17 also passed their latest hosted checks. #7 (`379848f`), #8 (`a20f075`), #12 (`c371249`), #13 (`ce2c05b`) and #16 (`fa58b54`) refreshed against `dd10d3f`, preserved lead changes and passed roadmap validation. #8 and #12 reran their targeted storage suites. #7, #13 and #16 preserved their previously verified inputs and also appear in the combined run. The foundation still requires lead integration.
 - **Next action** Refresh the FILES-01 native branch after manifest integration. Tighten dependents when #19 and #3 merge. Bind the storage reader handle to the lead's immutable head type only after it lands. Agree on exact identity, reference retirement and activation receipt compatibility before implementing the connected wire or live serving path.
 
-## Latest combined verification
+### Earlier combined verification
 
 The detached Linux checkout at `dd10d3f` passed 104 tests, including 96 storage tests, with zero failures, errors or skips. This uses the above 99-test overlays as a starting point and substitutes the following source files.
 
@@ -64,7 +78,7 @@ The detached Linux checkout at `dd10d3f` passed 104 tests, including 96 storage 
 
 Inside a private Linux mount namespace, mount two separate empty 2 MiB `tmpfs` directories with `nosuid,nodev,noexec`. Set `FAILGUARD_TEST_STAGING_TMPFS` and `FAILGUARD_TEST_HEADROOM_TMPFS` to the respective roots and run `./gradlew --no-daemon clean test --warning-mode fail`. Both real filesystem tests ran in this combined build. The individual reproducible commands are in #18 and #26.
 
-## December 11 integration qualification
+### December 11 integration qualification
 
 - The integration series starts at `073c625` and contains the existing focused branches in order #20, #18, #13, #6, #8, #12, #15, #16, #24, #25, #22, #23, #26, #21, #27. The lead already merged the manifest #3 and the custody repair #19. The lead has published the separate `CommittedHead` contract.
 - The combined branch at `0188591` passed a clean JDK 25 build and 112 tests with no failures. The Linux run set both private 2 MiB filesystem fixtures and used a stopped stock Paper directory. The NTFS-only test was skipped and passed independently in the Windows native job.
