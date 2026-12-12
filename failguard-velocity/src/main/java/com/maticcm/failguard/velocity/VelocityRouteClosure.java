@@ -19,7 +19,6 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.BooleanSupplier;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 
@@ -28,7 +27,7 @@ public final class VelocityRouteClosure implements AutoCloseable {
     public enum Publication { IDLE, CLOSING, PUBLISHED, FAILED }
 
     private record Request(Channel frontend, long epoch, Fence knownOwner) {}
-    private record Route(Channel frontend, Channel backend, long epoch, BooleanSupplier linkTimedOut,
+    private record Route(Channel frontend, Channel backend, long epoch, VelocityBackendHeartbeat heartbeat,
                          boolean simulation, boolean authority, Fence owner) {}
 
     private static final Duration FRESH_PROCESS_AGE = Duration.ofSeconds(1);
@@ -60,9 +59,9 @@ public final class VelocityRouteClosure implements AutoCloseable {
                 .repeat(Duration.ofMillis(100)).schedule();
     }
 
-    void supervise(Channel frontend, Channel backend, long epoch, BooleanSupplier linkTimedOut,
+    void supervise(Channel frontend, Channel backend, long epoch, VelocityBackendHeartbeat heartbeat,
                    boolean simulation, boolean authority) {
-        var binding = new Route(frontend, backend, epoch, linkTimedOut, simulation, authority, null);
+        var binding = new Route(frontend, backend, epoch, heartbeat, simulation, authority, null);
         route.updateAndGet(current -> {
             if (current != null && current.frontend().isActive() && current.frontend() != frontend) {
                 throw new IllegalStateException("A different protected frontend is still active");
@@ -74,7 +73,7 @@ public final class VelocityRouteClosure implements AutoCloseable {
     void recordAuthorizedOwner(Channel frontend, Channel backend, Fence owner) {
         route.updateAndGet(current -> current != null && current.frontend() == frontend
                 && current.backend() == backend && current.epoch() == owner.epoch()
-                ? new Route(frontend, backend, current.epoch(), current.linkTimedOut(), current.simulation(),
+                ? new Route(frontend, backend, current.epoch(), current.heartbeat(), current.simulation(),
                             current.authority(), owner) : current);
     }
 
@@ -102,6 +101,7 @@ public final class VelocityRouteClosure implements AutoCloseable {
         return !stopped && terminal == null && requested.get() == null && custody.isValid()
                 && stream().equals(owner.stream()) && binding != null && binding.frontend() == frontend
                 && binding.backend() == backend && binding.epoch() == owner.epoch()
+                && (binding.heartbeat() == null || binding.heartbeat().current())
                 && (binding.owner() == null || binding.owner().equals(owner));
     }
 
@@ -158,7 +158,7 @@ public final class VelocityRouteClosure implements AutoCloseable {
     }
 
     private String failureSignal(Route binding) throws SQLException {
-        if (binding.linkTimedOut() != null && binding.linkTimedOut().getAsBoolean()) {
+        if (binding.heartbeat() != null && binding.heartbeat().timedOut()) {
             return "M6_PROXY_PRIMARY_LINK_TIMED_OUT";
         }
         var owner = binding.owner();
