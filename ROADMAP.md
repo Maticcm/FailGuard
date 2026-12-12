@@ -57,7 +57,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
 - **Latest verified test results**: Installed Velocity verified signed standby admission across ten Windows cases and eight Ubuntu WSL cases. Both runs and all cases recorded exit 0. Hosted commit `a9a8794` passed all nine jobs. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48950420622) · [Development log](docs/DEVELOPMENT_LOG.md)
-- **Known blockers**: Wider gameplay coverage, live writes after reconnect, storage faults, proxy restart before ownership transfer, and a Windows manifest publication race remain open.
+- **Known blockers**: Wider gameplay coverage, live writes after reconnect, broader storage-fault qualification, and cross-host proxy custody remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
 ## Core architecture and project foundation
@@ -173,7 +173,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | FILES-01 | [x] | File inventory and deployment policy | Post-manifest Linux and Windows jobs verified stopped stock Paper categories, separate roots, exact-byte approvals, native symlinks and NTFS junction refusal. [Verification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) · [Native qualification](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) |
 | FILES-02 | 🟡 | Staged install, deletions and revision control | Standalone deployment reconciliation, lineage planning, staging, exact-member integrity receipts and guarded directory/file transitions passed together. Activation and rollback authorization remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
-| FILES-03 | 🟡 | Stable updates and reconciliation | Native Linux and Windows watch events drive exact-byte generation publication before reconciliation acknowledgment. Hosted pipeline tests verify restart and resume on both. Interrupted discovery leaves the durable claim pending for retry. Runtime scheduling and integration remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
+| FILES-03 | 🟡 | Stable updates and reconciliation | Native Linux and Windows watch events drive exact-byte generation publication before reconciliation acknowledgment. Watch polling retries failed dirty-marker writes; interrupted discovery preserves the durable claim. Hosted pipeline tests verify restart and resume. Runtime scheduling and integration remain open. [Reconciliation](docs/RECONCILIATION.md) · [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 
 ## File hashing, Merkle trees and integrity verification
 
