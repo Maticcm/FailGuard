@@ -45,6 +45,8 @@ class PluginPackagingTest {
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperRecoveryCustody.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperChestRecovery.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperReplacementService.class"));
+            assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperSimulationHealth.class"));
+            assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperRouteHeartbeat.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/EncodedOutputHold.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/ProtectedTransferInput.class"));
             assertNotNull(paper.getEntry("com/maticcm/failguard/paper/PaperTransferPackets.class"));
@@ -72,6 +74,7 @@ class PluginPackagingTest {
             assertNotNull(jar.getEntry("com/maticcm/failguard/velocity/VelocityRouteClosure.class"));
             assertNotNull(jar.getEntry("com/maticcm/failguard/velocity/VelocityBootCustody.class"));
             assertNotNull(jar.getEntry("com/maticcm/failguard/velocity/VelocityStandbyAdmission.class"));
+            assertNotNull(jar.getEntry("com/maticcm/failguard/velocity/VelocityBackendHeartbeat.class"));
             assertNotNull(jar.getEntry("com/maticcm/failguard/database/RouteReleaseStore.class"));
             assertTrue(new String(read(jar, "META-INF/LICENSE.md"), StandardCharsets.UTF_8)
                     .contains("Bouncy Castle"));

@@ -47,10 +47,32 @@ def verify(file, expected):
 
 
 def download(url, file, digest):
+    cache_dir = os.environ.get("FAILGUARD_TEST_DOWNLOAD_CACHE")
+    cache_entry = Path(cache_dir) / digest if cache_dir else None
+    if cache_entry is not None and cache_entry.exists():
+        shutil.copyfile(cache_entry, file)
+        verify(file, digest)
+        print(f"Fixture download cache hit: {file.name} sha256={digest}", flush=True)
+        return
     run(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", "120",
          "--user-agent", "FailGuard integration (github.com/Maticcm/FailGuard)",
          "--output", str(file), url], file.parent, 130, file.with_suffix(".download.log"))
     verify(file, digest)
+    if cache_entry is not None:
+        cache_entry.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=cache_entry.parent, prefix=".download-", delete=False) as pending:
+            staged = Path(pending.name)
+        try:
+            shutil.copyfile(file, staged)
+            verify(staged, digest)
+            try:
+                # Publish a complete entry without replacing one another fixture may be using.
+                os.link(staged, cache_entry)
+            except FileExistsError:
+                verify(cache_entry, digest)
+        finally:
+            staged.unlink(missing_ok=True)
+        print(f"Fixture download cache filled: {file.name} sha256={digest}", flush=True)
 
 
 def install_client(directory):
@@ -518,6 +540,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                         wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_TRANSPORT_LOST")
                 else:
                     wait_for_start(primary, primary_log, "M6_PRIMARY_HELD_AFTER_AUTHORIZATION")
+                    if simulation_stall or process_stall or shared_database_outage:
+                        wait_for_start(primary, primary_log, "[FailGuard] M6_PRIMARY_HEALTH_PUBLISHED")
                     if primary_client.poll() is not None:
                         raise RuntimeError(f"Client disconnected before an already authorized drain was held. See {client_log}")
                     if pause_for_fault:
@@ -532,7 +556,8 @@ def verify_proxy_fence(case, java, velocity, primary_runtime, standby_runtime, c
                                                            primary_runtime, standby_runtime, primary_client,
                                                            client, direction, shared_database_outage, database_control)
                     elif link_cut is not None:
-                        wait_for_log(proxy, proxy_log, "M6_PROXY_ROUTE_HEARTBEAT_VERIFIED", "M6_PROXY_CLIENT_HEARTBEAT_REJECTED")
+                        wait_for_log(proxy, proxy_log, "[failguard]: M6_PROXY_ROUTE_HEARTBEAT_VERIFIED",
+                                     "[failguard]: M6_PROXY_CLIENT_HEARTBEAT_REJECTED")
                         stalled = time.monotonic()
                         link_cut.touch(exist_ok=False)
                         wait_for_log(proxy, proxy_log, "M6_PROXY_PRIMARY_LINK_TIMED_OUT")

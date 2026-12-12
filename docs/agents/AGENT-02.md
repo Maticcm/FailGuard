@@ -1,29 +1,29 @@
 # AGENT-02 synchronization and storage
 
 ## Current handoff — 2026-12-12
-
 - **Host:** Shared native Windows host with an independent `~/FailGuard-agent02` checkout, `.local/gradle`, `.local/tmp`, and terminal/JUnit evidence in `.local/verification/`. TCP 22000–24999 is reserved for AGENT-02; no connected fixture, database, or performance benchmark ran. Ubuntu WSL is installed, but `java` is not on its default path.
-- **Base and review:** Foundation `74eedcf` introduces local-first qualification. PRs #2–#30 were integrated before migration; no published handoff branch was found. Ready for lead review: [#31 watch retry](https://github.com/Maticcm/FailGuard/pull/31), [#33 recovery members](https://github.com/Maticcm/FailGuard/pull/33) and [#36 inventory cancellation](https://github.com/Maticcm/FailGuard/pull/36). AGENT-03 independently verified the seven recovery-member tests on Windows. [Shared-host coordination](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648276981)
-- **Current task:** The [agreed first recovery profile](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648235222) is implemented as a standalone detached worker. It binds the immutable head and separate deployment digest to the recipe, scope and exact journal descriptors. It reserves required capacity, reuses verified objects, and emits local publication evidence with a live pin. Plain reopen emits integrity evidence. The installed Paper pin API remains compatible.
+- **Goal:** Assemble the experimental installable alpha first. Storage contributes exact reconstruction and a live receiver journal handoff; connected replication, authenticated activation and the next failover are the owner-facing exit gates. Optional experiments and compaction are deferred.
+- **Base and review:** [#31](https://github.com/Maticcm/FailGuard/pull/31) integrated at `1df18ed`; [#36](https://github.com/Maticcm/FailGuard/pull/36) integrated at `406bd8b`. [#33](https://github.com/Maticcm/FailGuard/pull/33) is ready at `a8bfab1`. AGENT-01 retains integration authority and AGENT-03 owns independent acceptance qualification.
+- **Recovery profile:** The [agreed first profile](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648235222) binds the exact head, deployment, recipe, scope and journal descriptors. It reserves required capacity and verifies bytes and parent edges. A bounded preparation lease lets provider I/O run outside the catalog monitor. The installed Paper pin API remains compatible.
 - **Baseline:** The Windows focused storage baseline at `8166cd9` recorded exit 0 with 112 tests, eight skips and no failures or errors. The isolated clean build recorded exit 0 with 122 tests, eight skips and no failures or errors. A first run was invalidated by a `JAVA_TOOL_OPTIONS` banner in child-process probe output; the rerun used only isolated process temp roots.
-- **Latest verification:** Isolated Windows recovery/catalog suite at integration base `4115fd2` recorded exit 0 (24 tests, one skip), including rejection of digest-consistent missing genesis and interior edges. The earlier clean build at `6d6edfa` recorded exit 0 (128 tests, eight skips). Neither run had failures or errors. Hosted Linux and connected replica qualification are pending.
+- **Latest verification:** Windows recovery/catalog suite for `45f542b` recorded exit 0 (28 tests, one skip) including deliberately blocked provider callbacks, concurrent retention, interruption and failed publication. AGENT-03 independently verified the fix and reproduced the regression on the prior head. The earlier clean build at `6d6edfa` recorded exit 0 (128 tests, eight skips).
 - **Benchmarks:** No new measurements. Historical native samples favored 79,234-byte full zlib over 130,668-byte fixed and 130,518-byte rolling estimates for one 811,008-byte Paper region revision. [Delta evidence](../FIXED_BLOCK_DELTAS.md)
 - **Local-first evidence:** #36 at `9ca7b6c` skipped hosted checks as a draft. Marking the same SHA ready started the main workflow and both native offline jobs passed. The main matrix was in progress when this handoff was recorded. [Draft/ready evidence](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648467238)
 - **Active branch:** [`agent02/sync/replica-rebuild`, draft #38](https://github.com/Maticcm/FailGuard/pull/38), based on `c8449cf` from #33 and foundation `74eedcf`. It composes exact deployment and journal verification with required admission. Windows recorded exit 0 for the 14-case composition suite and 18-case reservation suite (one Linux-only skip), with no failures or errors.
 - **Two-volume and restart verification:** All five Windows replica tests recorded exit 0 with a private second filesystem. Transfer denial released the stage reservation, and abrupt worker death between deployment and journal publication left an exact stage that resumed with zero deployment downloads.
 - **Active work:** [Draft #40](https://github.com/Maticcm/FailGuard/pull/40), `agent02/sync/replica-readiness`, stacked on #38 at `ecc0235`, implements the local readiness handoff and deployment publication record. Windows recorded exit 0 for 36 focused cases (one skip) and ten replica cases (zero skips) including abrupt death with both locks held. [FAIL-03 authority inputs](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648535073) and [deployment publication](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648666257) are coordinated on issue #1.
 - **Active seed branch:** [Draft #41](https://github.com/Maticcm/FailGuard/pull/41), `agent02/storage/replica-journal-seed`, is stacked on #40 at `012c683`. It creates an inactive exact journal under private custody and independently reopens it without torn-tail repair or adopting the live epoch. The incremental Windows build of exact `2c0acdd` recorded exit 0 (148 tests, eight skips), including first-prepare process death and later local head recovery. Exact commands, logs, exit JSON and JUnit results are in `.local/verification/`.
-- **Next:** #33 at `a8bfab1` uses foundation `406bd8b`, remains mergeable against `a5bbed8` and passed all 11 updated offline recovery tests on native Linux and Windows. Its ready connected matrix is pending. Refresh #38 against the integrated #33 before promotion. #41's agreed exclusive receiver writer handoff passed the 14-case incremental Windows suite (one skip, no failures or errors). AGENT-01 owns live activation and epoch adoption; AGENT-03 owns the connected oracle. [Compaction/retirement proposal](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648899011) is review-only; required recovery history remains retained.
+- **Next:** Review one combined storage continuation containing #38, #40 and #41 after #33. The agreed exclusive receiver writer handoff passed 14 incremental Windows cases (one skip, no failures). Wire the installed rebuild worker to authenticated immutable input selection and hand the same verified journal writer to AGENT-01's activation. AGENT-03 supplies the connected oracle.
 
 ## Historical work and evidence
 
-The entries below record earlier development snapshots. Their open-PR and next-action notes have been superseded.
+The historical entries below record prior branch snapshots and review queues. Their open-PR and next-action notes have been superseded by the handoff above.
 
-## Resume byte budget
+### Resume byte budget
 
 On `agent02/sync/resume-byte-budget` from integrated foundation `e241864`, the detached pipeline now budgets only requested data for missing chunks. The targeted pipeline and transfer-plan tests passed with JDK 25. The real receiver crash test retries the missing single byte without spending the allowance again on the persisted chunk. Native workflow result and review remain pending. Network backpressure and authoritative bandwidth priority are separate work.
 
-## Current work
+### Recovery-pin development
 
 The 15 prepared pull requests are merged through foundation `e241864`. FILES-01 is qualified on the integrated manifest. The README shows 18.1%.
 
@@ -34,7 +34,7 @@ Next, coordinate the exact recovery member coverage and staging receipt binding 
 A detached checkout at `e241864` overlaid `git diff e241864 <revision> -- failguard-storage/src` from `f7d1822`, `431b7c8` and `f6bac3d` in that order. `./gradlew --no-daemon clean build --warning-mode fail` passed 117 tests and skipped the Windows-only junction test. The Linux build used both private 2 MiB mounts and the stopped stock Paper fixture. The three follow-up PRs remain open for lead review.
 
 
-## Earlier verification
+### Earlier verification
 
 - **Scope** File inventory, hashing, manifests, transfer, staging, world indexing, priorities, caching, pruning analysis and storage retention. Shared checkpoint, transport and release interfaces require coordination in [issue #1](https://github.com/Maticcm/FailGuard/issues/1).
 - **Integration baseline** Inventory started at `efa636b`. Inventory PR #2 was integrated at `3294827`. The current manifest branch includes that commit and offline Anvil PR #4 at `49b05a8` and resumable staging PR #5 at `24d4cd5`.
@@ -46,7 +46,7 @@ A detached checkout at `e241864` overlaid `git diff e241864 <revision> -- failgu
 - **Integration dependency** AGENT-01 owns authoritative checkpoint binding, admission, activation and the recoverable journal. Review the [proposed read-only pin handle](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7597168053) before wiring it. The lead controls integration of every PR.
 - **Next action** Monitor and fix issues on ready manifest PR #3. Once it integrates, refresh #6, #8 and #12 and regenerate combined roadmap evidence. Keep wiring work pending the shared pinning, transport and activation contracts. Verify bounded hash worker admission and prepare live load and failure qualification with the lead.
 
-## Combined local test
+### Combined local test
 
 A detached checkout at `8240a85` overlaid changed production and test files under `failguard-storage/src`, in this order.
 
@@ -56,7 +56,7 @@ A detached checkout at `8240a85` overlaid changed production and test files unde
 
 `./gradlew --no-daemon clean test --warning-mode fail` passed 79 tests with zero failures, errors or skips. This included 71 storage tests. The combined run reused the ordinary test entry points. Connected Paper/Velocity and MariaDB qualification remain separate.
 
-## Current verification and review
+### Earlier verification and review
 
 - **Active branch** `agent02/sync/offline-pipeline` on [#21](https://github.com/Maticcm/FailGuard/pull/21). Prerequisites are #3, #7, #8, #12 and #19. The current integration tip tested together with storage work is `dd10d3f`. The branch refresh preserves shared roadmap evidence and keeps M8 activation open.
 - **Priority PRs** Manifest #3 fixed the directory-to-file tombstone review. Custody #19 fixes Linux same-process duplicate opens and passed the independent child-JVM probe. Reconciliation #7, catalog #13 and metadata #16 reuse that guard. Scoring #10 now checks fixed numeric weights and selection order.
@@ -72,7 +72,7 @@ A detached checkout at `8240a85` overlaid changed production and test files unde
 - **Current integration queue** #3 and #19 are mergeable with successful CI. #9, #10, #11, #14 and #17 also passed their latest hosted checks. #7 (`379848f`), #8 (`a20f075`), #12 (`c371249`), #13 (`ce2c05b`) and #16 (`fa58b54`) refreshed against `dd10d3f`, preserved lead changes and passed roadmap validation. #8 and #12 reran their targeted storage suites. #7, #13 and #16 preserved their previously verified inputs and also appear in the combined run. The foundation still requires lead integration.
 - **Next action** Refresh the FILES-01 native branch after manifest integration. Tighten dependents when #19 and #3 merge. Bind the storage reader handle to the lead's immutable head type only after it lands. Agree on exact identity, reference retirement and activation receipt compatibility before implementing the connected wire or live serving path.
 
-## Latest combined verification
+### Earlier combined verification
 
 The detached Linux checkout at `dd10d3f` passed 104 tests, including 96 storage tests, with zero failures, errors or skips. This uses the above 99-test overlays as a starting point and substitutes the following source files.
 
@@ -82,7 +82,7 @@ The detached Linux checkout at `dd10d3f` passed 104 tests, including 96 storage 
 
 Inside a private Linux mount namespace, mount two separate empty 2 MiB `tmpfs` directories with `nosuid,nodev,noexec`. Set `FAILGUARD_TEST_STAGING_TMPFS` and `FAILGUARD_TEST_HEADROOM_TMPFS` to the respective roots and run `./gradlew --no-daemon clean test --warning-mode fail`. Both real filesystem tests ran in this combined build. The individual reproducible commands are in #18 and #26.
 
-## December 11 integration qualification
+### December 11 integration qualification
 
 - The integration series starts at `073c625` and contains the existing focused branches in order #20, #18, #13, #6, #8, #12, #15, #16, #24, #25, #22, #23, #26, #21, #27. The lead already merged the manifest #3 and the custody repair #19. The lead has published the separate `CommittedHead` contract.
 - The combined branch at `0188591` passed a clean JDK 25 build and 112 tests with no failures. The Linux run set both private 2 MiB filesystem fixtures and used a stopped stock Paper directory. The NTFS-only test was skipped and passed independently in the Windows native job.
