@@ -151,7 +151,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Paper publishes simulation health. Installed Velocity schedules signed releases, withdraws bound routes, selects signed same-host successor closure and verifies read-only admission. Configured primary admission and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
-| FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
+| FAIL-03 | [ ] | Failback and redundancy restoration | Detached preparation and readiness survive process failure with fresh custody. A private verified seed hands an exclusive journal to the Paper replica prepare endpoint. Configured startup, authenticated activation and fenced protected-write recovery remain open. [Detached replica](docs/OFFLINE_PIPELINE.md#detached-replacement-replica) |
 
 ## Planned maintenance and seamless player transfers
 
@@ -210,7 +210,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | PRUNE-01 | 🧪 | Conservative equivalence and operator preview | The read-only evaluator retains candidates with unknown status or missing equivalence evidence in synthetic tests. Native evidence collection and operator integration remain open. [Pruning preview](docs/PRUNE_PREVIEW.md) |
 | PRUNE-02 | 🟡 | Coordinated prune, undo and retention | A revisioned protected-area catalog is verified with the read-only preview. Commands, audit, retention and reversible execution remain open. [Pruning preview](docs/PRUNE_PREVIEW.md#protected-area-catalog) |
-| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local recovery reservations preserve configured bytes and admission slots for required work. Catalog reachability and abandoned-stage cleanup passed. Prior generations survived worker termination and Linux filesystem exhaustion. Authoritative retention and unified worker admission remain open. [Headroom](docs/RECOVERY_HEADROOM.md) · [Staging cleanup](docs/SYNCHRONIZATION.md#abandoned-deployment-staging) |
+| PRUNE-03 | 🟡 | Disk headroom and failure cleanup | Local recovery reservations preserve configured bytes and slots. Detached replica deployment admission was tested on one and two native Windows filesystems. Prior deployment generations survived worker termination and Linux filesystem exhaustion. Authoritative retention and unified runtime admission remain open. [Headroom](docs/RECOVERY_HEADROOM.md) · [Detached replica](docs/OFFLINE_PIPELINE.md#detached-replacement-replica) |
 
 ## Performance and adaptive resource management
 

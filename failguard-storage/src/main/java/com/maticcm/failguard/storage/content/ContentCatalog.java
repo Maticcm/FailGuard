@@ -132,6 +132,15 @@ public final class ContentCatalog implements AutoCloseable {
             return members;
         }
 
+        void verifyReference() throws IOException {
+            synchronized (ContentCatalog.this) {
+                requireOpen();
+                if (closing || !readReference(references.resolve(referenceId)).equals(members.keySet())) {
+                    throw new IOException("Retained reference no longer matches the held pin");
+                }
+            }
+        }
+
         public InputStream open(String digest) throws IOException {
             synchronized (ContentCatalog.this) {
                 requireOpen();

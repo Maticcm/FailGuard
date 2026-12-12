@@ -160,6 +160,11 @@ public final class RecoveryMembers {
             return pin.open(member.digest());
         }
 
+        /** Reverify this held selection without creating a new pin or a new durability claim. */
+        public void reverify() throws IOException {
+            verifyMembers(pin, receipt.selection(), null);
+        }
+
         @Override
         public void close() throws IOException {
             pin.close();
@@ -234,29 +239,8 @@ public final class RecoveryMembers {
         String selectionId = selection.id();
         ReadPin pin = catalog.pin(selectionId);
         try {
-            var observed = new ArrayList<Descriptor>();
-            var expectedBlobs = new LinkedHashSet<Blob>();
-            for (Descriptor descriptor : selection.expected()) {
-                Blob actual = pin.members().get(descriptor.blob().digest());
-                if (!descriptor.blob().equals(actual)) {
-                    throw new IOException("Pinned recovery member differs from the authority selection");
-                }
-                observed.add(new Descriptor(descriptor.key(), actual));
-                expectedBlobs.add(actual);
-            }
-            if (pin.members().size() != expectedBlobs.size()) {
-                throw new IOException("Pinned recovery reference contains unexpected members");
-            }
-            if (durability == Durability.CATALOG_FILES_FORCED_AND_ATOMICALLY_PUBLISHED) {
-                catalog.forceRetainedFiles(pin);
-            }
-            long parent = 0;
-            for (Descriptor member : observed) {
-                try (var verified = pin.open(member.blob().digest())) {
-                    verifyJournalMember(selection, member, parent, verified.readNBytes((int) member.blob().bytes()));
-                }
-                parent = member.key().sequence();
-            }
+            var observed = verifyMembers(pin, selection,
+                    durability == Durability.CATALOG_FILES_FORCED_AND_ATOMICALLY_PUBLISHED ? catalog : null);
             return new Verified(pin, new Receipt(selection, selectionId, selection.memberSetId(), observed, durability));
         } catch (IOException | RuntimeException | Error failure) {
             try {
@@ -266,6 +250,35 @@ public final class RecoveryMembers {
             }
             throw failure;
         }
+    }
+
+    private static List<Descriptor> verifyMembers(ReadPin pin, Selection selection, ContentCatalog forceCatalog)
+            throws IOException {
+        pin.verifyReference();
+        var observed = new ArrayList<Descriptor>();
+        var expectedBlobs = new LinkedHashSet<Blob>();
+        for (Descriptor descriptor : selection.expected()) {
+            Blob actual = pin.members().get(descriptor.blob().digest());
+            if (!descriptor.blob().equals(actual)) {
+                throw new IOException("Pinned recovery member differs from the authority selection");
+            }
+            observed.add(new Descriptor(descriptor.key(), actual));
+            expectedBlobs.add(actual);
+        }
+        if (pin.members().size() != expectedBlobs.size()) {
+            throw new IOException("Pinned recovery reference contains unexpected members");
+        }
+        if (forceCatalog != null) {
+            forceCatalog.forceRetainedFiles(pin);
+        }
+        long parent = 0;
+        for (Descriptor member : observed) {
+            try (var verified = pin.open(member.blob().digest())) {
+                verifyJournalMember(selection, member, parent, verified.readNBytes((int) member.blob().bytes()));
+            }
+            parent = member.key().sequence();
+        }
+        return observed;
     }
 
     private static void verifyJournalMember(Selection selection, Descriptor member, long parent, byte[] bytes)
