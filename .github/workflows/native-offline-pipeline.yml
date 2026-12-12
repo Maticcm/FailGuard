@@ -3,6 +3,7 @@ name: Native offline pipeline
 on:
   pull_request:
     branches: [failguard/foundation]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/native-offline-pipeline.yml'
       - 'failguard-storage/src/**/sync/**'
@@ -16,11 +17,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: offline-pipeline-${{ github.ref }}
+  group: offline-pipeline-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   offline-pipeline:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     strategy:
       fail-fast: false
       matrix:

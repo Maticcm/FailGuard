@@ -40,15 +40,13 @@ $bin = Join-Path (Resolve-Path -LiteralPath $MariaDbHome).Path 'bin'
 $fixture = Join-Path $root ".local/mariadb-tests/$([guid]::NewGuid())"
 $datadir = Join-Path $fixture 'data'
 . (Join-Path $PSScriptRoot 'fixture-result.ps1')
+. (Join-Path $PSScriptRoot 'fixture-ports.ps1')
 $record = Start-RecordedFixture $fixture
 $nativeStatus = $null
 $status = $null
 Write-Output "MariaDB fixture logs: $fixture"
 try {
-    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    $listener.Start()
-    $port = $listener.LocalEndpoint.Port
-    $listener.Stop()
+    $port = Get-FixturePort
     $rootPassword = [guid]::NewGuid().ToString('N')
     $testPassword = [guid]::NewGuid().ToString('N')
     & (Join-Path $bin 'mariadb-install-db.exe') "--datadir=$datadir" "--password=$rootPassword" "--port=$port"

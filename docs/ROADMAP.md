@@ -41,7 +41,7 @@ M6 performance evidence includes phase-separated connected transactions over loo
 
 Integration-branch CI allows an active fault matrix to finish while a newer commit is queued. Feature branches run the same checks through their pull requests. See the [CI test strategy](TESTING.md) for trigger scope and command coverage.
 
-Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. [Test runners](TESTING.md)
+Connected qualification records run and case exit states. The detached supervisor preserves the command outcome after its launcher returns. Client logs supplement the terminal result. Local verification uses disjoint loopback ranges and coordinated heavyweight fixture windows. Hosted CI qualifies review-ready changes and integration checkpoints. [Test runners](TESTING.md) · [Coordination](COORDINATION.md)
 
 The reliability [fault coverage matrix](FAULT_COVERAGE.md) distinguishes scoped, experimental and missing evidence for TEST-02/03/04. The serial fixture additionally inspects MariaDB directly after the connected recovery check. General writable recovery and qualification under combined faults remain open.
 
