@@ -81,6 +81,10 @@ class FaultScheduleTest(unittest.TestCase):
         trial = '{"boundary":"after-commit","direction":"deposit","delayMs":0}'
         plans = (
             (f'{{"schema":2,"schema":1,"seed":null,"trials":[{trial}]}}', "schema"),
+            (f'{{"schema":1,"seed":null,"seed":7,"trials":[{trial}]}}', "seed"),
+            (f'{{"schema":1,"seed":null,"trials":[],"trials":[{trial}]}}', "trials"),
+            (r'{"schema":1,"seed":null,"trials":[{"boundary":"after-prepare","boundary":"after-commit",'
+             r'"direction":"deposit","delayMs":0}]}', "boundary"),
             (f'{{"schema":1,"seed":null,"trials":[{trial.replace("0}", "0,\"delayMs\":0}")}]}}', "delayMs"),
             (r'{"schema":1,"seed":null,"trials":[{"boundary":"after-commit","direction":"deposit",'
              r'"\u0064irection":"withdrawal","delayMs":0}]}', "direction"),
