@@ -1,0 +1,25 @@
+import importlib.util
+from pathlib import Path
+import unittest
+
+
+spec = importlib.util.spec_from_file_location(
+    "client_dependency_qualification", Path(__file__).with_name("qualify-client-dependencies.py"))
+qualification = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qualification)
+
+
+class ClientDependencyQualificationTest(unittest.TestCase):
+    def test_distinguishes_advisories_from_failed_or_incomplete_scans(self):
+        cases = [
+            (0, {"metadata": {"vulnerabilities": {"total": 0}}}, "clean"),
+            (1, {"metadata": {"vulnerabilities": {"total": 5}}}, "findings"),
+            (1, {"error": {"code": "E503"}}, "tool-error"),
+            (1, {"metadata": {"vulnerabilities": {"total": 0}}}, "tool-error"),
+            (0, {"metadata": {"vulnerabilities": {"total": 5}}}, "tool-error"),
+            (0, {}, "tool-error"),
+            (None, {}, "tool-error"),
+        ]
+        for exit_code, report, expected in cases:
+            with self.subTest(exit_code=exit_code, report=report):
+                self.assertEqual(qualification.audit_status(exit_code, report), expected)
