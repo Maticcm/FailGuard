@@ -2,7 +2,6 @@ package com.maticcm.failguard.testing.proxyprobe;
 
 import com.google.inject.Inject;
 import com.maticcm.failguard.database.OwnershipStore;
-import com.maticcm.failguard.storage.CommittedHead;
 import com.maticcm.failguard.velocity.FailGuardVelocity;
 import com.maticcm.failguard.velocity.VelocityBackendWatch;
 import com.maticcm.failguard.velocity.VelocityBootCustody;
@@ -35,7 +34,6 @@ import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
@@ -61,7 +59,6 @@ public final class ProxyRouteFixture {
     private final boolean preownershipRestart = "proxy-preownership-restart".equals(boundary);
     private final boolean preclosureRestart = "proxy-preclosure-restart".equals(boundary);
     private final boolean unreleasedRestart = "proxy-unreleased-restart".equals(boundary);
-    private final boolean serialTransfers = "proxy-serial-transfers".equals(boundary);
     private final boolean activeRestart = "proxy-active-restart".equals(boundary)
             || "proxy-prefix-restart".equals(boundary) || preownershipRestart || preclosureRestart || unreleasedRestart;
     private OwnershipStore ownership;
@@ -71,14 +68,11 @@ public final class ProxyRouteFixture {
     private volatile VelocityBootCustody custody;
     private String route;
     private Channel admitted;
-    private Channel watchedFrontend;
     private MinecraftConnection watchedPrimary;
     private boolean revoked;
     private boolean pollPaused;
     private final AtomicBoolean polling = new AtomicBoolean();
     private volatile boolean failed;
-    private CommittedHead releasedHead;
-    private OwnershipStore.Fence authorizedOwner;
     private volatile VelocityBackendWatch backendWatch;
 
     @Inject
@@ -114,9 +108,15 @@ public final class ProxyRouteFixture {
             var boot = custody.proof();
             logger.info("M6_PROXY_BOOT_CLAIMED generation={}", boot.generation());
             ownership = new OwnershipStore(database);
-            var closureDatabase = activeRestart && boot.generation() > 1 ? interruptSuccessorWrite(database) : database;
+            var closureDatabase = activeRestart && boot.generation() > 1
+                    ? interruptWrite(database, "failguard_proxy_successor_closure_v1",
+                            directory.resolve("restore-successor-write"), "M6_FIXTURE_SUCCESSOR_WRITE_INTERRUPTED")
+                    : database;
             closure = installed.protectedRouteClosure(closureDatabase, custody, proxyKey, closureKey);
-            release = installed.protectedReleaseService(database, closure, proxyKey, closureKey);
+            var releaseDatabase = unreleasedRestart && boot.generation() == 1
+                    ? interruptWrite(database, "failguard_release_permit_v1", null, "M6_FIXTURE_RELEASE_WRITE_INTERRUPTED")
+                    : database;
+            release = installed.protectedReleaseService(releaseDatabase, closure, proxyKey, closureKey);
             if (closure.getClass().getClassLoader() != installed.getClass().getClassLoader()) {
                 throw new IllegalStateException("Route closure was not loaded from the Velocity plugin");
             }
@@ -181,6 +181,9 @@ public final class ProxyRouteFixture {
             admitted = null;
         }
         try {
+            if (release != null) {
+                release.close();
+            }
             if (standby != null) {
                 standby.close();
             }
@@ -214,7 +217,6 @@ public final class ProxyRouteFixture {
                 if (!"primary".equals(route) || admitted != frontend || watchedPrimary == connection) {
                     return;
                 }
-                watchedFrontend = frontend;
                 watchedPrimary = connection;
             }
             try {
@@ -291,12 +293,6 @@ public final class ProxyRouteFixture {
                 revoke();
                 return;
             }
-            if (!revoked || failed) {
-                if (!failed && !unreleasedRestart && (releasedHead == null || serialTransfers)) {
-                    authorizeRelease();
-                }
-                return;
-            }
         } catch (SQLException failure) {
             failClosed(failure);
         } finally {
@@ -304,8 +300,9 @@ public final class ProxyRouteFixture {
         }
     }
 
-    private DataSource interruptSuccessorWrite(DataSource delegate) {
+    private DataSource interruptWrite(DataSource delegate, String table, Path restored, String marker) {
         var reported = new AtomicBoolean();
+        String insert = "INSERT INTO " + table;
         return (DataSource) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { DataSource.class },
                 (proxy, method, args) -> {
                     var result = invoke(delegate, method, args);
@@ -315,12 +312,12 @@ public final class ProxyRouteFixture {
                     return Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] { Connection.class },
                             (wrapper, call, parameters) -> {
                                 if ("prepareStatement".equals(call.getName()) && parameters[0] instanceof String sql
-                                        && sql.stripLeading().startsWith("INSERT INTO failguard_proxy_successor_closure_v1")
-                                        && !Files.exists(directory.resolve("restore-successor-write"))) {
+                                        && sql.stripLeading().startsWith(insert)
+                                        && (restored == null || !Files.exists(restored))) {
                                     if (reported.compareAndSet(false, true)) {
-                                        logger.info("M6_FIXTURE_SUCCESSOR_WRITE_INTERRUPTED");
+                                        logger.info(marker);
                                     }
-                                    throw new SQLTransientConnectionException("Interrupted fixture closure write", "08006");
+                                    throw new SQLTransientConnectionException("Interrupted fixture authority write", "08006");
                                 }
                                 return invoke(connection, call, parameters);
                             });
@@ -332,30 +329,6 @@ public final class ProxyRouteFixture {
             return method.invoke(target, arguments);
         } catch (InvocationTargetException failure) {
             throw failure.getCause();
-        }
-    }
-
-    private void authorizeRelease() throws SQLException {
-        Channel frontend;
-        Channel backend;
-        synchronized (this) {
-            if (!"primary".equals(route) || admitted == null || watchedFrontend != admitted || watchedPrimary == null
-                    || backendWatch == null || primaryTransportLost()) {
-                return;
-            }
-            frontend = admitted;
-            backend = watchedPrimary.getChannel();
-        }
-        var current = ownership.current(stream).filter(owner -> owner.epoch() == 1
-                && (authorizedOwner == null || authorizedOwner.equals(owner)));
-        if (current.isPresent()) {
-            var owner = current.orElseThrow();
-            var grant = release.grant(frontend, backend, owner, Optional.ofNullable(releasedHead));
-            if (grant.isPresent()) {
-                authorizedOwner = owner;
-                releasedHead = grant.get();
-                logger.info("M6_PROXY_RELEASE_GRANTED sequence={}", releasedHead.tick());
-            }
         }
     }
 
@@ -401,7 +374,7 @@ public final class ProxyRouteFixture {
             old = admitted;
         }
         try {
-            closure.request(Objects.requireNonNull(old), 1, authorizedOwner);
+            closure.request(Objects.requireNonNull(old), 1, null);
         } catch (RuntimeException failure) {
             failed = true;
             logger.error("M6_FIXTURE_FAILED proxy route close failed", failure);

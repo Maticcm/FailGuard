@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Installed Velocity successor closure passed ten Windows and ten Ubuntu WSL cases. Every case and enclosing run recorded exit 0. Hosted liveness commit `458eb4d` passed all nine jobs. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48954606904) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: The installed Velocity release worker passed 12 connected cases on native Windows. Both serial clients observed separately authorized effects while the fixture poll was paused. The exact recovery-member verifier passed all 11 hosted checks. [Development log](docs/DEVELOPMENT_LOG.md) · [Recovery integration](https://github.com/Maticcm/FailGuard/pull/33)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, broader storage-fault qualification, and cross-host proxy custody remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Paper publishes simulation health. Installed Velocity withdraws bound routes, selects signed same-host successor closure and verifies signed read-only admission. Primary admission and release scheduling and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Paper publishes simulation health. Installed Velocity schedules signed releases, withdraws bound routes, selects signed same-host successor closure and verifies read-only admission. Configured primary admission and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

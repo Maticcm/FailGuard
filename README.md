@@ -15,7 +15,7 @@ FailGuard is a proprietary project developing active-passive clustering for stan
 
 - **Current development phase** · Integration research and replication foundations
 - **Current engineering milestone** · M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results** · Installed Velocity successor closure passed ten Windows and ten Ubuntu WSL cases. Every case and enclosing run recorded exit 0. Hosted liveness commit `458eb4d` passed all nine jobs. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48954606904) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results** · The installed Velocity release worker passed 12 connected cases on native Windows. Both serial clients observed separately authorized effects while the fixture poll was paused. The exact recovery-member verifier passed all 11 hosted checks. [Development log](docs/DEVELOPMENT_LOG.md) · [Recovery integration](https://github.com/Maticcm/FailGuard/pull/33)
 - **Known blockers** · Wider gameplay coverage, live writes after reconnect, broader storage-fault qualification, and cross-host proxy custody remain open.
 - **Production readiness** · Research and development. Protected operation is disabled.
 
