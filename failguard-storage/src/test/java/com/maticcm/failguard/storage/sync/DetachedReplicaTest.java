@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -46,6 +47,8 @@ class DetachedReplicaTest {
     private Path staged;
     private Path content;
     private DeploymentPipeline pipeline;
+    private LocalManifestStore manifests;
+    private InventoryPolicy policy;
     private String oldId;
     private String currentId;
 
@@ -54,13 +57,13 @@ class DetachedReplicaTest {
         Path root = temp.toRealPath();
         source = Files.createDirectory(root.resolve("source"));
         Files.createDirectory(source.resolve("plugins"));
-        Path manifests = Files.createDirectory(root.resolve("manifests"));
+        manifests = new LocalManifestStore(Files.createDirectory(root.resolve("manifests")));
         Path transfer = Files.createDirectory(root.resolve("transfer"));
         Path state = Files.createDirectory(root.resolve("state"));
         staged = Files.createDirectory(root.resolve("staged"));
         content = Files.createDirectory(root.resolve("content"));
-        pipeline = new DeploymentPipeline(new InventoryPolicy(Set.of(), Set.of(PAPER, PLUGIN), Set.of()),
-                new LocalManifestStore(manifests), staged, transfer, 16, 8, 1024, 4096);
+        policy = new InventoryPolicy(Set.of(), Set.of(PAPER, PLUGIN), Set.of());
+        pipeline = new DeploymentPipeline(policy, manifests, staged, transfer, 16, 8, 1024, 4096);
         Files.write(source.resolve(PAPER.value()), COMMON);
         Files.write(source.resolve(PLUGIN.value()), OLD);
         try (var queue = DirtyReconciliation.open(state)) {
@@ -143,6 +146,39 @@ class DetachedReplicaTest {
             try (var retried = rebuild(catalog).prepare(selection(currentId), transfer(), List.of(MEMBER),
                     member -> new ByteArrayInputStream(CANONICAL))) {
                 assertEquals(currentId, retried.checkedDeployment().manifestId());
+            }
+        }
+    }
+
+    @Test
+    void qualifiesReplicaAdmissionOnSeparateFilesystems() throws Exception {
+        String path = System.getenv("FAILGUARD_TEST_REPLICA_VOLUME");
+        Assumptions.assumeTrue(path != null, "Separate disposable replica volume not supplied");
+        Path transfer = Path.of(path).toRealPath();
+        assertNotEquals(Files.getFileStore(staged), Files.getFileStore(transfer));
+        try (var files = Files.list(transfer)) {
+            assertEquals(0, files.count(), "Transfer fixture directory must be empty");
+        }
+        var separatePipeline = new DeploymentPipeline(policy, manifests, staged, transfer, 16, 8, 1024, 4096);
+        var stageBudget = new RecoveryHeadroom(staged, new RecoveryHeadroom.Limits(0, 0, 1, 1));
+        var limitedTransfer = new RecoveryHeadroom(transfer, new RecoveryHeadroom.Limits(Long.MAX_VALUE, 0, 1, 1));
+        try (var catalog = catalog()) {
+            var refused = new DetachedReplica(separatePipeline, catalog, stageBudget, stageBudget, limitedTransfer);
+            assertThrows(IOException.class, () -> refused.prepare(selection(currentId), transfer(), List.of(MEMBER),
+                    member -> fail("Transfer admission should fail before opening journal payloads")));
+            assertEquals(0, stageBudget.snapshot().reservations());
+            try (var files = Files.list(transfer)) {
+                assertEquals(0, files.count());
+            }
+            assertTrue(Files.notExists(staged.resolve(currentId)));
+            var transferBudget = new RecoveryHeadroom(transfer, new RecoveryHeadroom.Limits(0, 0, 1, 1));
+            var replica = new DetachedReplica(separatePipeline, catalog, stageBudget, stageBudget, transferBudget);
+            try (var ready = replica.prepare(selection(currentId), transfer(), List.of(MEMBER),
+                    member -> new ByteArrayInputStream(CANONICAL))) {
+                assertArrayEquals(CURRENT, Files.readAllBytes(ready.checkedDeployment().directory().resolve(PLUGIN.value())));
+                assertEquals(DeploymentStaging.Durability.FILES_FORCED_AND_ATOMICALLY_PUBLISHED,
+                        ready.deploymentDurability());
+                assertEquals(0, transferBudget.snapshot().reservations());
             }
         }
     }
