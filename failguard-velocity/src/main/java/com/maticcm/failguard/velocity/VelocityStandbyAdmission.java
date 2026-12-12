@@ -72,8 +72,9 @@ public final class VelocityStandbyAdmission implements AutoCloseable {
     }
 
     private boolean eligibleBoot() {
-        return !stopped && !invalidated && custody.isValid()
-                && (custody.proof().generation() > 1 || closure.publication() == VelocityRouteClosure.Publication.PUBLISHED);
+        var publication = closure.publication();
+        return !stopped && !invalidated && custody.isValid() && publication != VelocityRouteClosure.Publication.FAILED
+                && (custody.proof().generation() > 1 || publication == VelocityRouteClosure.Publication.PUBLISHED);
     }
 
     private void advance() {
