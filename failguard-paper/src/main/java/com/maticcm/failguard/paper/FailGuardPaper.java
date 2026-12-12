@@ -1,7 +1,9 @@
 package com.maticcm.failguard.paper;
 
+import com.destroystokyo.paper.event.server.ServerTickEndEvent;
 import com.maticcm.failguard.common.diagnostics.FetchDisplay;
 import com.maticcm.failguard.common.diagnostics.LocalStatus;
+import com.maticcm.failguard.database.OwnershipStore.Fence;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
 import io.papermc.paper.ServerBuildInfo;
@@ -11,14 +13,21 @@ import java.security.PublicKey;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.net.ssl.SSLContext;
 import javax.sql.DataSource;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
 import org.bukkit.plugin.java.JavaPlugin;
 
-public final class FailGuardPaper extends JavaPlugin {
+public final class FailGuardPaper extends JavaPlugin implements Listener {
+    private final AtomicLong completedTicks = new AtomicLong();
     private long startedNanos;
     private PaperTransferPackets transferPackets;
     private PaperCheckpointCapture checkpointCapture;
+    private PaperSimulationHealth health;
+    private boolean stopping;
 
     @Override
     public void onEnable() {
@@ -28,8 +37,32 @@ public final class FailGuardPaper extends JavaPlugin {
         var command = Objects.requireNonNull(getCommand("failguard"));
         command.setExecutor(fetch);
         command.setTabCompleter(fetch);
+        getServer().getPluginManager().registerEvents(this, this);
         showBootBanner();
         getLogger().info("FailGuard Paper loaded. Cluster protection is unavailable in this build.");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void countCompletedTick(ServerTickEndEvent event) {
+        completedTicks.incrementAndGet();
+    }
+
+    /** Starts liveness publication after the active runtime acquires its exact fence. */
+    public synchronized void startProtectedSimulationHealth(DataSource database, Fence owner) {
+        requirePinnedPaper();
+        if (stopping || health != null) {
+            throw new IllegalStateException("Protected simulation health is already configured or stopping");
+        }
+        health = new PaperSimulationHealth(database, owner, completedTicks::get, getLogger());
+    }
+
+    @Override
+    public synchronized void onDisable() {
+        stopping = true;
+        if (health != null) {
+            health.close();
+            health = null;
+        }
     }
 
     /**
@@ -46,6 +79,22 @@ public final class FailGuardPaper extends JavaPlugin {
     public EncodedOutputHold protectedOutputHold(Channel channel, ChannelHandler playEncoder) {
         requirePinnedPaper();
         return new EncodedOutputHold(getLogger(), channel, playEncoder);
+    }
+
+    /** Installs liveness replies on the protected play pipeline paired with this output hold. */
+    public void installProtectedRouteHeartbeat(Channel channel, EncodedOutputHold output) {
+        requirePinnedPaper();
+        var pipeline = channel.pipeline();
+        if (output.channel() != channel || pipeline.context(output) == null
+                || !transferPackets().connection.isInstance(pipeline.get("packet_handler"))) {
+            throw new IllegalStateException("Pinned Paper heartbeat pipeline is unavailable");
+        }
+        try {
+            var heartbeat = new PaperRouteHeartbeat(getServer().getClass().getClassLoader(), output);
+            pipeline.addBefore("packet_handler", "failguard-route-heartbeat", heartbeat);
+        } catch (ReflectiveOperationException | LinkageError incompatible) {
+            throw new IllegalStateException("Pinned Paper heartbeat bindings are unavailable", incompatible);
+        }
     }
 
     public PaperReleaseService protectedReleaseService(DataSource database, UUID proxySession, PublicKey proxyKey) {

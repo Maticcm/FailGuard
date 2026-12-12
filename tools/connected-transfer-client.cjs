@@ -8,7 +8,7 @@ const deposit = direction === 'deposit'
 const drains = mode === 'drain' || mode === 'prefix'
 const serial = mode === 'serial'
 const probingRoute = mode === 'link-hold'
-const heartbeatChannel = 'failguard:fixture_route_alive'
+const heartbeatChannel = 'failguard:route_alive'
 const encodedHoldChannel = 'failguard:fixture_encoded_hold'
 const holdPressureChannel = 'failguard:fixture_hold_pressure'
 const holding = mode === 'hold' || mode === 'proxy-held' || probingRoute

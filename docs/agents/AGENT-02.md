@@ -1,24 +1,23 @@
 # AGENT-02 synchronization and storage
 
 ## Current handoff — 2026-12-12
-
 - **Host:** Shared native Windows host with an independent `~/FailGuard-agent02` checkout, `.local/gradle`, `.local/tmp`, and terminal/JUnit evidence in `.local/verification/`. TCP 22000–24999 is reserved for AGENT-02; no connected fixture, database, or performance benchmark ran. Ubuntu WSL is installed, but `java` is not on its default path.
-- **Base and review:** [PR #33](https://github.com/Maticcm/FailGuard/pull/33), `agent02/storage/recovery-member-receipts`, refreshed through foundation `4115fd2`. PRs #2–#30 were integrated before migration; no published handoff branch was found. [PR #31](https://github.com/Maticcm/FailGuard/pull/31) is the independent native watch retry. `agent02/sync/cancellable-inventory` (`db75b38`) has a separate locally qualified cancellation fix. AGENT-03 owns reliability qualification; [shared-host coordination is in issue #1](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648276981).
-- **Current task:** The [agreed first recovery profile](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648235222) is implemented as a standalone detached worker. It binds the immutable head and separate deployment digest to the recipe, scope and exact journal descriptors. It reserves required capacity, reuses verified objects, and emits local publication evidence with a live pin. Plain reopen emits integrity evidence. The installed Paper pin API remains compatible.
+- **Base and review:** [PR #33](https://github.com/Maticcm/FailGuard/pull/33), `agent02/storage/recovery-member-receipts`, refreshed through foundation `458eb4d`. [#31](https://github.com/Maticcm/FailGuard/pull/31) integrated at `1df18ed`. [#36](https://github.com/Maticcm/FailGuard/pull/36) is refreshed against that integration. AGENT-01 owns final integration and AGENT-03 owns independent reliability qualification.
+- **Recovery profile:** The [agreed first profile](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7648235222) binds the exact head, deployment, recipe, scope and journal descriptors. It reserves required capacity and verifies bytes and parent edges. A bounded preparation lease lets provider I/O run outside the catalog monitor. The installed Paper pin API remains compatible.
 - **Baseline:** The Windows focused storage baseline at `8166cd9` recorded exit 0 with 112 tests, eight skips and no failures or errors. The isolated clean build recorded exit 0 with 122 tests, eight skips and no failures or errors. A first run was invalidated by a `JAVA_TOOL_OPTIONS` banner in child-process probe output; the rerun used only isolated process temp roots.
-- **Latest verification:** Isolated Windows recovery/catalog suite at integration base `4115fd2` recorded exit 0 (24 tests, one skip), including rejection of digest-consistent missing genesis and interior edges. The earlier clean build at `6d6edfa` recorded exit 0 (128 tests, eight skips). Neither run had failures or errors. Hosted Linux and connected replica qualification are pending.
+- **Latest verification:** Windows recovery/catalog suite for `45f542b` recorded exit 0 (28 tests, one skip) including deliberately blocked provider callbacks, concurrent retention, interruption and failed publication. AGENT-03 independently verified the fix and reproduced the regression on the prior head. The earlier clean build at `6d6edfa` recorded exit 0 (128 tests, eight skips).
 - **Benchmarks:** No new measurements. Historical native samples favored 79,234-byte full zlib over 130,668-byte fixed and 130,518-byte rolling estimates for one 811,008-byte Paper region revision. [Delta evidence](../FIXED_BLOCK_DELTAS.md)
-- **Next:** Bind detached deployment verification and the journal receipt for the same selected generation in a replica-preparation handoff. Acquire lead agreement on stale-selection rechecks, independent peer and rebuild-attempt binding and explicit retirement. Connected failback, native restore and protected-write decisions require coordination with AGENT-01.
+- **Next:** Integrate #33 before promoting [draft #38](https://github.com/Maticcm/FailGuard/pull/38). `agent02/sync/replica-readiness` adds current-attempt binding and held deployment/journal custody. Authenticated handoff, retirement policy and the connected writable-replica scenario remain joint work.
 
 ## Historical work and evidence
 
-The entries below record earlier development snapshots. Their open-PR and next-action notes have been superseded.
+The historical entries below record prior branch snapshots and review queues. Their open-PR and next-action notes have been superseded by the handoff above.
 
-## Resume byte budget
+### Resume byte budget
 
 On `agent02/sync/resume-byte-budget` from integrated foundation `e241864`, the detached pipeline now budgets only requested data for missing chunks. The targeted pipeline and transfer-plan tests passed with JDK 25. The real receiver crash test retries the missing single byte without spending the allowance again on the persisted chunk. Native workflow result and review remain pending. Network backpressure and authoritative bandwidth priority are separate work.
 
-## Current work
+### Recovery-pin development
 
 The 15 prepared pull requests are merged through foundation `e241864`. FILES-01 is qualified on the integrated manifest. The README shows 18.1%.
 
@@ -29,7 +28,7 @@ Next, coordinate the exact recovery member coverage and staging receipt binding 
 A detached checkout at `e241864` overlaid `git diff e241864 <revision> -- failguard-storage/src` from `f7d1822`, `431b7c8` and `f6bac3d` in that order. `./gradlew --no-daemon clean build --warning-mode fail` passed 117 tests and skipped the Windows-only junction test. The Linux build used both private 2 MiB mounts and the stopped stock Paper fixture. The three follow-up PRs remain open for lead review.
 
 
-## Earlier verification
+### Earlier verification
 
 - **Scope** File inventory, hashing, manifests, transfer, staging, world indexing, priorities, caching, pruning analysis and storage retention. Shared checkpoint, transport and release interfaces require coordination in [issue #1](https://github.com/Maticcm/FailGuard/issues/1).
 - **Integration baseline** Inventory started at `efa636b`. Inventory PR #2 was integrated at `3294827`. The current manifest branch includes that commit and offline Anvil PR #4 at `49b05a8` and resumable staging PR #5 at `24d4cd5`.
@@ -41,7 +40,7 @@ A detached checkout at `e241864` overlaid `git diff e241864 <revision> -- failgu
 - **Integration dependency** AGENT-01 owns authoritative checkpoint binding, admission, activation and the recoverable journal. Review the [proposed read-only pin handle](https://github.com/Maticcm/FailGuard/issues/1#issuecomment-7597168053) before wiring it. The lead controls integration of every PR.
 - **Next action** Monitor and fix issues on ready manifest PR #3. Once it integrates, refresh #6, #8 and #12 and regenerate combined roadmap evidence. Keep wiring work pending the shared pinning, transport and activation contracts. Verify bounded hash worker admission and prepare live load and failure qualification with the lead.
 
-## Combined local test
+### Combined local test
 
 A detached checkout at `8240a85` overlaid changed production and test files under `failguard-storage/src`, in this order.
 
@@ -51,7 +50,7 @@ A detached checkout at `8240a85` overlaid changed production and test files unde
 
 `./gradlew --no-daemon clean test --warning-mode fail` passed 79 tests with zero failures, errors or skips. This included 71 storage tests. The combined run reused the ordinary test entry points. Connected Paper/Velocity and MariaDB qualification remain separate.
 
-## Current verification and review
+### Earlier verification and review
 
 - **Active branch** `agent02/sync/offline-pipeline` on [#21](https://github.com/Maticcm/FailGuard/pull/21). Prerequisites are #3, #7, #8, #12 and #19. The current integration tip tested together with storage work is `dd10d3f`. The branch refresh preserves shared roadmap evidence and keeps M8 activation open.
 - **Priority PRs** Manifest #3 fixed the directory-to-file tombstone review. Custody #19 fixes Linux same-process duplicate opens and passed the independent child-JVM probe. Reconciliation #7, catalog #13 and metadata #16 reuse that guard. Scoring #10 now checks fixed numeric weights and selection order.
@@ -67,7 +66,7 @@ A detached checkout at `8240a85` overlaid changed production and test files unde
 - **Current integration queue** #3 and #19 are mergeable with successful CI. #9, #10, #11, #14 and #17 also passed their latest hosted checks. #7 (`379848f`), #8 (`a20f075`), #12 (`c371249`), #13 (`ce2c05b`) and #16 (`fa58b54`) refreshed against `dd10d3f`, preserved lead changes and passed roadmap validation. #8 and #12 reran their targeted storage suites. #7, #13 and #16 preserved their previously verified inputs and also appear in the combined run. The foundation still requires lead integration.
 - **Next action** Refresh the FILES-01 native branch after manifest integration. Tighten dependents when #19 and #3 merge. Bind the storage reader handle to the lead's immutable head type only after it lands. Agree on exact identity, reference retirement and activation receipt compatibility before implementing the connected wire or live serving path.
 
-## Latest combined verification
+### Earlier combined verification
 
 The detached Linux checkout at `dd10d3f` passed 104 tests, including 96 storage tests, with zero failures, errors or skips. This uses the above 99-test overlays as a starting point and substitutes the following source files.
 
@@ -77,7 +76,7 @@ The detached Linux checkout at `dd10d3f` passed 104 tests, including 96 storage 
 
 Inside a private Linux mount namespace, mount two separate empty 2 MiB `tmpfs` directories with `nosuid,nodev,noexec`. Set `FAILGUARD_TEST_STAGING_TMPFS` and `FAILGUARD_TEST_HEADROOM_TMPFS` to the respective roots and run `./gradlew --no-daemon clean test --warning-mode fail`. Both real filesystem tests ran in this combined build. The individual reproducible commands are in #18 and #26.
 
-## December 11 integration qualification
+### December 11 integration qualification
 
 - The integration series starts at `073c625` and contains the existing focused branches in order #20, #18, #13, #6, #8, #12, #15, #16, #24, #25, #22, #23, #26, #21, #27. The lead already merged the manifest #3 and the custody repair #19. The lead has published the separate `CommittedHead` contract.
 - The combined branch at `0188591` passed a clean JDK 25 build and 112 tests with no failures. The Linux run set both private 2 MiB filesystem fixtures and used a stopped stock Paper directory. The NTFS-only test was skipped and passed independently in the Windows native job.
