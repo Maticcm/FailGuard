@@ -4,13 +4,30 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.maticcm.failguard.database.CommitStore;
 import com.maticcm.failguard.database.OwnershipStore.Fence;
+import com.maticcm.failguard.storage.CommittedHead;
+import com.maticcm.failguard.storage.MutationCodec;
 import com.maticcm.failguard.storage.TickJournal;
 import com.maticcm.failguard.storage.TickMutation;
+import com.maticcm.failguard.storage.content.ContentCatalog;
+import com.maticcm.failguard.storage.content.RecoveryMembers;
+import com.maticcm.failguard.storage.space.RecoveryHeadroom;
+import com.maticcm.failguard.storage.sync.ArtifactPath;
+import com.maticcm.failguard.storage.sync.DeploymentManifest;
+import com.maticcm.failguard.storage.sync.DeploymentPipeline;
+import com.maticcm.failguard.storage.sync.DetachedReplica;
+import com.maticcm.failguard.storage.sync.InventoryPolicy;
+import com.maticcm.failguard.storage.sync.LocalManifestStore;
+import com.maticcm.failguard.storage.sync.ReplicaReadiness;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPairGenerator;
 import java.sql.SQLException;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -81,5 +98,60 @@ class PaperReplicaReceiverTest {
             assertEquals(FIRST, journal.pending().orElseThrow());
             assertTrue(journal.replayAfter(0).isEmpty());
         }
+    }
+
+    @Test
+    void reconstructedReceiverUsesTheVerifiedJournalForTheFirstNewPrepare() throws Exception {
+        Path root = temp.toRealPath();
+        Path deployment = Files.createDirectory(root.resolve("preinstalled"));
+        var jarPath = new ArtifactPath("paper.jar");
+        byte[] jar = {1, 2, 3};
+        Files.write(deployment.resolve(jarPath.value()), jar);
+        var policy = new InventoryPolicy(Set.of(), Set.of(jarPath), Set.of());
+        var artifact = DeploymentManifest.Artifact.verify(policy, deployment, jarPath, digest(jar), 1024);
+        var manifests = new LocalManifestStore(Files.createDirectory(root.resolve("manifests")));
+        var manifest = DeploymentManifest.create(ACTIVE.session(), new UUID(3, 1), 1, Map.of(jarPath, artifact), null);
+        manifests.save(manifest);
+        var pipeline = new DeploymentPipeline(policy, manifests, Files.createDirectory(root.resolve("stage")),
+                Files.createDirectory(root.resolve("transfer")), 8, 8, 4096, 4096);
+        var budget = new RecoveryHeadroom(root, new RecoveryHeadroom.Limits(0, 0, 1, 1));
+        var previous = new TickMutation(STREAM, new UUID(1, 1), 2, 5, 0, new byte[]{1, 2});
+        byte[] canonical = MutationCodec.encode(previous);
+        var head = new CommittedHead(STREAM, previous.operation(), previous.epoch(), previous.tick(),
+                MutationCodec.blake3(canonical));
+        var member = new RecoveryMembers.Descriptor(
+                new RecoveryMembers.JournalKey(previous.epoch(), previous.tick(), previous.operation()),
+                new ContentCatalog.Blob(digest(canonical), canonical.length));
+        var selection = new RecoveryMembers.Selection(new ContentCatalog.RecoveryGeneration(head, manifest.id()),
+                RecoveryMembers.PAPER_SINGLE_CHEST_V1, new UUID(3, 2), "minecraft:overworld", "paper-26.3-273",
+                List.of(member));
+        var local = new DetachedReplica.DeploymentInput(null, List.of(manifest.id()), deployment, jar.length);
+        var storage = new PaperReplicaRebuild.JournalStorage(Files.createDirectory(root.resolve("seeds")), budget,
+                Files.createDirectory(root.resolve("receiver")), budget);
+        var keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        try (var catalog = ContentCatalog.open(Files.createDirectory(root.resolve("catalog")), 8, 1024, 4096);
+             var readiness = ReplicaReadiness.open(root, new UUID(3, 3),
+                     new DetachedReplica(pipeline, catalog, budget, budget, budget))) {
+            var attempt = new ReplicaReadiness.Attempt(new UUID(3, 4), ACTIVE.session(), ACTIVE.epoch(), selection,
+                    readiness.instance());
+            try (var rebuild = PaperReplicaRebuild.prepare(readiness, attempt, () -> attempt, local, List.of(member),
+                    descriptor -> new ByteArrayInputStream(canonical), storage);
+                 var receiver = rebuild.takeReceiver(() -> attempt)) {
+                var journal = receiver.journal();
+                assertEquals(List.of(previous), journal.replayAfter(0));
+                assertEquals(attempt, rebuild.evidence(() -> attempt).attempt());
+                assertThrows(IOException.class, () -> rebuild.takeReceiver(() -> attempt));
+                // Acts for the lead's fenced activation after successful independent SQL verification.
+                journal.adoptEpoch(ACTIVE.epoch());
+                var bridge = new PaperReplicaReceiver.JournalBridge(ACTIVE, journal, keys.getPrivate(),
+                        ignored -> fail("The first new prepare has no pending predecessor"));
+                assertTrue(bridge.prepare(NEXT).verifies(NEXT, keys.getPublic()));
+                assertEquals(NEXT, journal.pending().orElseThrow());
+            }
+        }
+    }
+
+    private static String digest(byte[] bytes) {
+        return HexFormat.of().formatHex(MutationCodec.blake3(bytes));
     }
 }
