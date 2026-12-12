@@ -23,3 +23,16 @@ class ClientDependencyQualificationTest(unittest.TestCase):
         for exit_code, report, expected in cases:
             with self.subTest(exit_code=exit_code, report=report):
                 self.assertEqual(qualification.audit_status(exit_code, report), expected)
+
+    def test_sbom_requires_exact_root_and_locked_component_multiset(self):
+        root = {"name": "fixture", "version": "0.0.0"}
+        package = {"name": "@fixture/codec", "version": "1.2.3"}
+        lock = {**root, "packages": {"": root, "node_modules/@fixture/codec": {"version": "1.2.3"},
+                                    "node_modules/outer/node_modules/@fixture/codec": {"version": "1.2.3"}}}
+        sbom = {"bomFormat": "CycloneDX", "metadata": {"component": root}, "components": [package, package]}
+        self.assertTrue(qualification.sbom_matches_lock(sbom, lock))
+        self.assertFalse(qualification.sbom_matches_lock({**sbom, "components": [package]}, lock))
+        self.assertFalse(qualification.sbom_matches_lock(
+            {**sbom, "components": [package, {**package, "version": "4.5.6"}]}, lock))
+        self.assertFalse(qualification.sbom_matches_lock(
+            {**sbom, "metadata": {"component": {**root, "name": "another-fixture"}}}, lock))
