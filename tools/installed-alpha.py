@@ -121,6 +121,7 @@ def provision_servers(root, args, ports, stream, password):
             f"replication.host=127.0.0.1\nreplication.port={ports['replication']}\n")
         if args.client_module and role != "proxy":
             extra += "chest.world=world\nchest.x=1\nchest.y=-60\nchest.z=0\n"
+            extra += f"deployment.sha256={digest(args.paper_plugin)}\n"
         (config / "alpha.properties").write_text(common + extra, encoding="ascii")
         if role == "proxy":
             (directory / "forwarding.secret").write_text(secret, encoding="ascii")

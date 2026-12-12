@@ -38,7 +38,7 @@ public final class VelocityProtectedAdmission {
 
     VelocityProtectedAdmission(FailGuardVelocity plugin, DataSource database, VelocityBootCustody custody,
                                VelocityRouteClosure closure, VelocityStandbyAdmission standby, RegisteredServer primary,
-                               UUID playerId, boolean link, boolean simulation, boolean authority, Logger logger,
+                               UUID playerId, boolean configured, boolean link, boolean simulation, boolean authority, Logger logger,
                                ClassLoader host) throws ReflectiveOperationException, SQLException {
         this.plugin = plugin;
         this.custody = custody;
@@ -46,8 +46,9 @@ public final class VelocityProtectedAdmission {
         this.standby = standby;
         this.primary = primary;
         this.playerId = Objects.requireNonNull(playerId);
+        var recorded = new OwnershipStore(database).recordedOwner(custody.proof().stream());
         this.primaryAtBoot = custody.proof().generation() == 1
-                && new OwnershipStore(database).recordedOwner(custody.proof().stream()).isEmpty();
+                && (recorded.isEmpty() || (configured && recorded.orElseThrow().epoch() == 1));
         this.link = link;
         this.simulation = simulation;
         this.authority = authority;

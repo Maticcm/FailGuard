@@ -34,6 +34,7 @@ public final class AlphaSettings {
 
     public record Identity(PrivateKey privateKey, PublicKey publicKey) {}
     public record Peer(SSLContext tls, Certificate expectedCertificate, InetSocketAddress endpoint) {}
+    public record Chest(String world, int x, int y, int z) {}
 
     private final Path directory;
     private final Properties config;
@@ -74,6 +75,24 @@ public final class AlphaSettings {
     public UUID player() { return player; }
     public String role() { return role; }
     public Path directory() { return directory; }
+
+    public boolean hasGameplay() {
+        return config.containsKey("chest.world") || config.containsKey("chest.x")
+                || config.containsKey("chest.y") || config.containsKey("chest.z");
+    }
+
+    public Chest chest() throws IOException {
+        try {
+            return new Chest(required("chest.world"), Integer.parseInt(required("chest.x")),
+                    Integer.parseInt(required("chest.y")), Integer.parseInt(required("chest.z")));
+        } catch (NumberFormatException malformed) {
+            throw new IOException("Invalid alpha chest position", malformed);
+        }
+    }
+
+    public PublicKey replicaSignatures() throws Exception {
+        return certificate("replica-signing.pem").getPublicKey();
+    }
 
     public boolean hasReplicationEndpoint() {
         return config.containsKey("replication.host") || config.containsKey("replication.port");

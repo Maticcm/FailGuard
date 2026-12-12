@@ -151,7 +151,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Paper publishes simulation health. Installed Velocity schedules signed releases, withdraws bound routes, selects signed same-host successor closure and verifies read-only admission. Configured primary admission and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
-| FAIL-03 | [ ] | Failback and redundancy restoration | A verified detached seed hands an exclusive journal to the Paper replica prepare endpoint. Authenticated activation and fenced protected-write recovery remain open. The [installed alpha acceptance](docs/TESTING.md#installed-alpha-acceptance) checks the later protected commit and second failover. |
+| FAIL-03 | [ ] | Failback and redundancy restoration | A verified detached seed hands an exclusive journal to the Paper prepare receiver. Configured gameplay and first read-only recovery are wired for connected verification. Authenticated reconstructed replica activation, recovered writes and the second failover remain open. [Alpha acceptance](docs/TESTING.md#installed-alpha-acceptance) |
 
 ## Planned maintenance and seamless player transfers
 

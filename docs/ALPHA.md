@@ -38,4 +38,20 @@ Give each Paper installation a TLS identity in `peer-tls.p12` and place its pass
 
 Once Velocity signs boot 1, the configured primary can acquire the first SQL epoch and log `FAILGUARD_ALPHA_WRITER_ACQUIRED`. The standby adopts that epoch in its private journal and logs `FAILGUARD_ALPHA_REPLICA_RECEIVER_ACTIVE` when the listener is available. The prepare path checks the exact peer certificate and current owner on each request. These markers establish initial custody and listener availability. The gameplay and replacement-activation gates still apply independently.
 
-The configured startup gate currently refuses gameplay. The supported menu, autonomous recovery, reconstructed replica activation, protected writes and second failover remain alpha acceptance gates. Use disposable worlds and a fresh schema for startup verification.
+## Configure the experimental gameplay candidate
+
+Use disposable worlds, a fresh schema and private backend listeners. Enable Velocity modern forwarding with the matching secret in Paper. Copy the standby's exported Ed25519 signing certificate to `replica-signing.pem` on primary and Velocity.
+
+On both Paper nodes select the same isolated single chest coordinates and pin the SHA-256 of the installed FailGuard Paper JAR.
+
+```properties
+chest.world=world
+chest.x=2
+chest.y=65
+chest.z=2
+deployment.sha256=replace-with-the-lowercase-paper-jar-sha256
+```
+
+In the primary world, prepare one single chest and one component-tagged stack of seven items. Put the stack in the chest for an initial withdrawal. Keep the configured player in survival mode near the chest, with empty visible inventory and cursor. The plugin opens the configured menu and offers one exact shift-left-click in the initial epoch. Other decoded gameplay inputs are refused. This profile assumes isolated stock servers and static test conditions.
+
+Wait for `FAILGUARD_ALPHA_PROXY_ADMISSION` and `FAILGUARD_ALPHA_GAMEPLAY_ADMISSION epoch=1 writable=true` as well as receiver activation before connecting. A committed transfer that reaches its signed serving permit logs `FAILGUARD_ALPHA_GAMEPLAY_RELEASED`. After Velocity has withdrawn the old route and Paper has acquired replacement ownership, Paper stages and verifies the committed head. The first replacement logs `FAILGUARD_ALPHA_GAMEPLAY_ADMISSION epoch=2 writable=false`. A follow-up connection can only observe the recovered chest. The connected acceptance suite must still verify this candidate, reconstructed replica activation, protected writes after recovery and the second failover.

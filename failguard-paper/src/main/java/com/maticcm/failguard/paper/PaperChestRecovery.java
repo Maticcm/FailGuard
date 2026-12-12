@@ -100,6 +100,11 @@ final class PaperChestRecovery {
                 (int) positionZ.invoke(position) >> 4);
     }
 
+    boolean matches(Target target, int x, int y, int z) throws ReflectiveOperationException {
+        return (int) positionX.invoke(target.position()) == x && (int) positionY.invoke(target.position()) == y
+                && (int) positionZ.invoke(target.position()) == z;
+    }
+
     void restore(Target target) throws Exception {
         visit(target, true);
     }

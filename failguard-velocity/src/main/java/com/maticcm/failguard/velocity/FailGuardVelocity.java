@@ -6,6 +6,8 @@ import com.maticcm.failguard.common.diagnostics.LocalStatus;
 import com.maticcm.failguard.database.AlphaSettings;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
+import com.velocitypowered.api.event.EventTask;
+import com.velocitypowered.api.event.player.ServerPostConnectEvent;
 import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
@@ -54,6 +56,10 @@ public final class FailGuardVelocity {
     private volatile boolean runtimeQualified;
     private volatile boolean alphaConfigured;
     private VelocityBootCustody alphaCustody;
+    private VelocityRouteClosure alphaClosure;
+    private VelocityReleaseService alphaRelease;
+    private VelocityStandbyAdmission alphaStandby;
+    private volatile VelocityProtectedAdmission alphaAdmission;
     private boolean stopping;
     private long startedNanos;
     private String version;
@@ -102,6 +108,19 @@ public final class FailGuardVelocity {
                     return;
                 }
                 alphaCustody = custody;
+                if (Files.isRegularFile(directory.resolve("replica-signing.pem"), LinkOption.NOFOLLOW_LINKS)) {
+                    if (!hasModernForwarding()) {
+                        throw new IOException("Alpha gameplay requires Velocity modern forwarding");
+                    }
+                    var replica = settings.replicaSignatures();
+                    alphaClosure = protectedRouteClosure(database, custody, identity.publicKey(), identity.privateKey());
+                    alphaStandby = protectedStandbyAdmission(database, custody, alphaClosure, standby, replica,
+                            identity.publicKey());
+                    alphaRelease = protectedReleaseService(database, alphaClosure, identity.publicKey(), identity.privateKey());
+                    alphaAdmission = new VelocityProtectedAdmission(this, database, custody, alphaClosure, alphaStandby,
+                            primary, settings.player(), true, false, true, true, logger, proxy.getClass().getClassLoader());
+                    logger.info("FAILGUARD_ALPHA_PROXY_ADMISSION generation={}", custody.proof().generation());
+                }
             }
             logger.info("FAILGUARD_ALPHA_BOOT_AUTHENTICATED generation={}", custody.proof().generation());
         } catch (InterruptedException stopped) {
@@ -112,19 +131,52 @@ public final class FailGuardVelocity {
     }
 
     @Subscribe
-    public void gateConfiguredAlpha(ServerPreConnectEvent event) {
+    public EventTask gateConfiguredAlpha(ServerPreConnectEvent event) {
         if (alphaConfigured) {
+            var admission = alphaAdmission;
+            if (admission != null) {
+                return admission.preConnect(event);
+            }
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
             event.getPlayer().disconnect(Component.text("FailGuard experimental cluster is not ready"));
         }
+        return null;
+    }
+
+    @Subscribe
+    public void bindConfiguredAlpha(ServerPostConnectEvent event) {
+        var admission = alphaAdmission;
+        if (admission != null) {
+            admission.postConnect(event);
+        }
+    }
+
+    private boolean hasModernForwarding() throws ReflectiveOperationException {
+        var loader = proxy.getClass().getClassLoader();
+        var configuration = Class.forName("com.velocitypowered.proxy.config.VelocityConfiguration", false, loader);
+        var method = configuration.getMethod("getPlayerInfoForwardingMode");
+        var value = method.invoke(configuration.cast(proxy.getConfiguration()));
+        return value instanceof Enum<?> mode && mode.name().equals("MODERN");
     }
 
     @Subscribe
     public synchronized void shutdownAlpha(ProxyShutdownEvent event) {
         stopping = true;
         if (alphaCustody != null) {
+            var admission = alphaAdmission;
+            alphaAdmission = null;
+            var frontend = admission == null ? null : admission.stopAdmission();
+            if (alphaRelease != null) {
+                alphaRelease.close();
+            }
+            if (alphaClosure != null) {
+                alphaClosure.close();
+            }
             try {
-                alphaCustody.closeAfterFrontend(null);
+                if (alphaStandby != null) {
+                    alphaStandby.close();
+                }
+                alphaCustody.closeAfterFrontend(frontend);
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
             } catch (IOException failure) {
@@ -160,7 +212,7 @@ public final class FailGuardVelocity {
             throws ReflectiveOperationException, SQLException {
         requirePinnedVelocity();
         var admission = new VelocityProtectedAdmission(this, database, custody, closure, standby, primary, playerId,
-                link, simulation, authority, logger, proxy.getClass().getClassLoader());
+                false, link, simulation, authority, logger, proxy.getClass().getClassLoader());
         proxy.getEventManager().register(this, admission);
         return admission;
     }
