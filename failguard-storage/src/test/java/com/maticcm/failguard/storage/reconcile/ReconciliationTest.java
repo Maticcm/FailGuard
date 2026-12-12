@@ -102,6 +102,42 @@ class ReconciliationTest {
     }
 
     @Test
+    void retriesTheSignalledKeyAfterDirtyMarkerWriteFailure() throws Exception {
+        Path server = Files.createDirectory(temp.resolve("server"));
+        Path state = Files.createDirectory(temp.resolve("state"));
+        Path marker = state.resolve("reconcile.dirty");
+        try (var queue = DirtyReconciliation.open(state);
+                var hints = new DirectoryWatchHints(server, 4, 32, 100, Duration.ofMinutes(5), queue)) {
+            consume(queue);
+            // A nonempty marker makes request fail before it queues the first dirty scan.
+            Files.writeString(marker, "invalid");
+            Files.createDirectory(server.resolve("plugins"));
+            long start = System.nanoTime();
+            IOException failure = null;
+            while (failure == null && System.nanoTime() - start < Duration.ofSeconds(5).toNanos()) {
+                try {
+                    hints.poll(32, 100);
+                    Thread.sleep(10);
+                } catch (IOException expected) {
+                    failure = expected;
+                }
+            }
+            assertNotNull(failure, "Expected the watch event to reach the dirty queue");
+            assertEquals("Reconciliation state entry is invalid", failure.getMessage());
+            assertTrue(queue.claim().isEmpty());
+
+            Files.delete(marker);
+            // No new file changes or periodic trigger are needed to retry the signalled key.
+            hints.poll(32, 100);
+            assertTrue(Files.isRegularFile(marker));
+            assertTrue(consume(queue).contains(WATCH_EVENT));
+
+            Files.writeString(server.resolve("plugins/plugin.jar"), "new content");
+            assertTrue(waitForHints(hints, queue).contains(WATCH_EVENT));
+        }
+    }
+
+    @Test
     void periodicRefreshReportsCoverageLimitsAndRequestsAFullScan() throws IOException {
         Path server = Files.createDirectory(temp.resolve("server"));
         Path state = Files.createDirectory(temp.resolve("state"));
