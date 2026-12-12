@@ -124,6 +124,8 @@ def provision_servers(root, args, ports, stream, password):
         if args.client_module and role != "proxy":
             extra += "chest.world=world\nchest.x=1\nchest.y=-60\nchest.z=0\n"
             extra += f"deployment.sha256={digest(args.paper_plugin)}\n"
+            extra += (f"lineage.host=127.0.0.1\nlineage.port={ports['lineage']}\n"
+                      f"replica-listen.host=127.0.0.1\nreplica-listen.port={ports['reverse']}\n")
         (config / "alpha.properties").write_text(common + extra, encoding="ascii")
         if role == "proxy":
             (directory / "forwarding.secret").write_text(secret, encoding="ascii")
@@ -186,7 +188,7 @@ def seed_world(root, args, runtime):
             b"setblock 1 -60 0 minecraft:chest[facing=west]\n"
             b'item replace block 1 -60 0 container.0 with minecraft:diamond[minecraft:custom_name={text:"FailGuard alpha"}] 7\n')
         process.stdin.flush()
-        wait_for(process, log, "Changed the block at", "Replaced a slot at", timeout=10)
+        wait_for(process, log, "Changed the block at 1, -60, 0", "Replaced 1 slot(s) at 1, -60, 0", timeout=10)
         process.stdin.write(b"stop\n")
         process.stdin.flush()
         if process.wait(timeout=45) != 0:
@@ -246,7 +248,7 @@ def startup(args, root):
         if expected and digests[name] != expected:
             raise ValueError(f"{name} archive does not match the pinned SHA-256")
     stream = uuid.uuid4()
-    ports = {role: free_port() for role in ("database", "primary", "standby", "proxy", "replication")}
+    ports = {role: free_port() for role in ("database", "primary", "standby", "proxy", "replication", "lineage", "reverse")}
     if len(set(ports.values())) != len(ports):
         raise RuntimeError("Port allocator repeated a configured listener")
     identity = {
