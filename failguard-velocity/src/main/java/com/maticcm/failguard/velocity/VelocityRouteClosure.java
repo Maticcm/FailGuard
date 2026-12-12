@@ -29,6 +29,7 @@ public final class VelocityRouteClosure implements AutoCloseable {
     public enum Publication { IDLE, CLOSING, PUBLISHED, FAILED }
 
     private record Request(Channel frontend, long epoch, Fence knownOwner) {}
+    record ReleaseTarget(Channel frontend, Channel backend, long epoch) {}
     private record Route(Channel frontend, Channel backend, long epoch, VelocityBackendHeartbeat heartbeat,
                          boolean simulation, boolean authority, Fence owner) {}
 
@@ -90,7 +91,12 @@ public final class VelocityRouteClosure implements AutoCloseable {
         if (epoch <= 0 || (knownOwner != null && (!stream().equals(knownOwner.stream()) || epoch != knownOwner.epoch()))) {
             throw new IllegalArgumentException("Invalid route closure scope");
         }
-        var previous = requested.compareAndExchange(null, new Request(frontend, epoch, knownOwner));
+        var binding = route.get();
+        Fence withdrawingOwner = knownOwner;
+        if (withdrawingOwner == null && binding != null && binding.frontend() == frontend && binding.epoch() == epoch) {
+            withdrawingOwner = binding.owner();
+        }
+        var previous = requested.compareAndExchange(null, new Request(frontend, epoch, withdrawingOwner));
         if (previous == null) {
             frontend.close();
         } else if (previous.frontend() != frontend || previous.epoch() != epoch) {
@@ -112,11 +118,21 @@ public final class VelocityRouteClosure implements AutoCloseable {
                 && (binding.owner() == null || binding.owner().equals(owner));
     }
 
+    ReleaseTarget releaseTarget() {
+        var binding = route.get();
+        if (stopped || terminal != null || requested.get() != null || !custody.isValid()
+                || custody.proof().generation() != 1 || binding == null || binding.epoch() != 1
+                || !binding.frontend().isActive() || !binding.backend().isActive()) {
+            return null;
+        }
+        return new ReleaseTarget(binding.frontend(), binding.backend(), binding.epoch());
+    }
+
     UUID proxySession() {
         return custody.proof().session();
     }
 
-    private UUID stream() {
+    UUID stream() {
         return custody.proof().stream();
     }
 
