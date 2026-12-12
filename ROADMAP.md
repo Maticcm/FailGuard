@@ -173,7 +173,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | FILES-01 | [x] | File inventory and deployment policy | Post-manifest Linux and Windows jobs verified stopped stock Paper categories, separate roots, exact-byte approvals, native symlinks and NTFS junction refusal. [Verification](docs/SYNCHRONIZATION.md#native-file-policy-qualification) · [Native qualification](https://github.com/Maticcm/FailGuard/actions/runs/48772250830) |
 | FILES-02 | 🟡 | Staged install, deletions and revision control | Standalone deployment reconciliation, lineage planning, staging, exact-member integrity receipts and guarded directory/file transitions passed together. Activation and rollback authorization remain open. [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
-| FILES-03 | 🟡 | Stable updates and reconciliation | Native Linux and Windows watch events drive exact-byte generation publication before reconciliation acknowledgment. Hosted pipeline tests verify restart and resume on both. Watch polling retries a signalled key after a failed dirty-marker write. Runtime scheduling and integration remain open. [Reconciliation](docs/RECONCILIATION.md) · [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
+| FILES-03 | 🟡 | Stable updates and reconciliation | Native Linux and Windows watch events drive exact-byte generation publication before reconciliation acknowledgment. Watch polling retries failed dirty-marker writes; interrupted discovery preserves the durable claim. Hosted pipeline tests verify restart and resume. Runtime scheduling and integration remain open. [Reconciliation](docs/RECONCILIATION.md) · [Offline pipeline](docs/OFFLINE_PIPELINE.md) |
 
 ## File hashing, Merkle trees and integrity verification
 
