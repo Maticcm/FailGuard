@@ -2,6 +2,7 @@ package com.maticcm.failguard.database;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -9,11 +10,16 @@ import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.PublicKey;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateFactory;
 import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.UUID;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManagerFactory;
 import javax.sql.DataSource;
 import org.mariadb.jdbc.MariaDbDataSource;
 
@@ -27,6 +33,7 @@ public final class AlphaSettings {
     };
 
     public record Identity(PrivateKey privateKey, PublicKey publicKey) {}
+    public record Peer(SSLContext tls, Certificate expectedCertificate, InetSocketAddress endpoint) {}
 
     private final Path directory;
     private final Properties config;
@@ -67,6 +74,46 @@ public final class AlphaSettings {
     public UUID player() { return player; }
     public String role() { return role; }
     public Path directory() { return directory; }
+
+    public boolean hasReplicationEndpoint() {
+        return config.containsKey("replication.host") || config.containsKey("replication.port");
+    }
+
+    public Peer peer() throws Exception {
+        String host = required("replication.host");
+        String port = required("replication.port");
+        if (!host.matches("[A-Za-z0-9][A-Za-z0-9.-]*") || !port.matches("[0-9]{1,5}")
+                || Integer.parseInt(port) < 1 || Integer.parseInt(port) > 65535) {
+            throw new IOException("Invalid alpha prepare endpoint");
+        }
+        var local = KeyStore.getInstance("PKCS12");
+        var trust = KeyStore.getInstance("PKCS12");
+        char[] password = secret("peer-tls.password").toCharArray();
+        try {
+            local.load(new ByteArrayInputStream(read(directory.resolve("peer-tls.p12"), 64 * 1024)), password);
+            trust.load(null, null);
+            var peer = certificate("peer-tls.pem");
+            trust.setCertificateEntry("peer", peer);
+            var keys = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            keys.init(local, password);
+            var peers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            peers.init(trust);
+            var context = SSLContext.getInstance("TLSv1.3");
+            context.init(keys.getKeyManagers(), peers.getTrustManagers(), null);
+            return new Peer(context, peer, new InetSocketAddress(host, Integer.parseInt(port)));
+        } finally {
+            Arrays.fill(password, '\0');
+        }
+    }
+
+    public PublicKey proxySignatures() throws Exception {
+        return certificate("proxy-signing.pem").getPublicKey();
+    }
+
+    private Certificate certificate(String filename) throws Exception {
+        return CertificateFactory.getInstance("X.509")
+                .generateCertificate(new ByteArrayInputStream(read(directory.resolve(filename), 64 * 1024)));
+    }
 
     public String required(String key) throws IOException {
         String value = config.getProperty(key, "").strip();

@@ -33,6 +33,7 @@ public final class FailGuardPaper extends JavaPlugin implements Listener {
     private PaperTransferPackets transferPackets;
     private PaperCheckpointCapture checkpointCapture;
     private PaperSimulationHealth health;
+    private PaperAlphaReplication alphaReplication;
     private boolean stopping;
     private volatile boolean alphaConfigured;
 
@@ -61,8 +62,17 @@ public final class FailGuardPaper extends JavaPlugin implements Listener {
             if (settings.role().equals("proxy")) {
                 throw new IOException("Expected a Paper role");
             }
-            settings.openDatabase();
+            var database = settings.openDatabase();
             getLogger().info("FAILGUARD_ALPHA_DATABASE_AUTHENTICATED role=" + settings.role());
+            if (settings.hasReplicationEndpoint()) {
+                var replication = new PaperAlphaReplication(this, settings, database);
+                synchronized (this) {
+                    if (!stopping) {
+                        alphaReplication = replication;
+                        replication.start();
+                    }
+                }
+            }
         } catch (Exception failure) {
             getLogger().warning("FailGuard alpha Paper initialization refused ("
                     + failure.getClass().getSimpleName() + ")");
@@ -94,6 +104,14 @@ public final class FailGuardPaper extends JavaPlugin implements Listener {
     @Override
     public synchronized void onDisable() {
         stopping = true;
+        if (alphaReplication != null) {
+            alphaReplication.close();
+            alphaReplication = null;
+        }
+        stopProtectedSimulationHealth();
+    }
+
+    synchronized void stopProtectedSimulationHealth() {
         if (health != null) {
             health.close();
             health = null;
