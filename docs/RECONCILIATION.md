@@ -8,8 +8,12 @@ The watcher registers directories within specified depth, directory-count and tr
 
 A dirty marker is forced before work begins and cleared after completion. The process-kill test exercises restart with pending work. Startup revalidation also covers cases where the marker is missing. Power-loss/filesystem qualification and native Windows watch behavior remain open.
 
+The poller keeps a signalled key until the dirty queue accepts its broad scan request. If writing the marker fails, the next poll retries the same key before draining its events. A failed registration refresh is also retried. Periodic full scans still cover events the OS never delivers.
+
 ## Verification
 
 On Zorin OS 18.2 with JDK 25, `./gradlew --no-daemon :failguard-storage:test --warning-mode fail` verified actual Linux WatchService file creation, new directories, atomic replacement and deletion, as well as periodic recovery with coverage limits. Queue controls exercise coalescing, a request during an in-flight scan, retry, stale-claim refusal and a forcibly terminated child JVM with an unfinished claim.
 
 The full storage suite also verified that a duplicate open in one JVM leaves custody held against an independent child JVM. This uses the shared lock-path reservation from PR #19.
+
+On native Windows with JDK 25, `gradlew.bat --no-daemon --max-workers=2 :failguard-storage:test --tests '*ReconciliationTest' --tests '*DeploymentPipelineTest' --warning-mode fail` recorded exit 0 for 11 storage cases with no skips. Before the fix, the new native regression failed after removing the invalid marker: the already delivered directory-create hint did not schedule a scan. With the fix, retry persists work without a new event or a periodic scan, then observes a file created inside the newly watched directory.
