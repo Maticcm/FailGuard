@@ -190,7 +190,7 @@ public final class RecoveryMembers {
         }
         var blobs = new LinkedHashSet<Blob>();
         var missing = new ArrayList<PendingMember>();
-        synchronized (catalog) {
+        try (var preparation = catalog.beginRecoveryPreparation()) {
             long bytes = ContentCatalog.referenceBytes(selection.expected().size());
             long parent = 0;
             for (Descriptor member : selection.expected()) {
@@ -211,11 +211,12 @@ public final class RecoveryMembers {
                     .orElseThrow(() -> new IOException("Insufficient required recovery capacity"))) {
                 for (PendingMember pending : missing) {
                     Descriptor member = pending.descriptor();
+                    byte[] bytesRead;
                     try (var input = source.open(member)) {
-                        byte[] bytesRead = input.readNBytes((int) member.blob().bytes() + 1);
-                        verifyJournalMember(selection, member, pending.parent(), bytesRead);
-                        catalog.put(member.blob(), new ByteArrayInputStream(bytesRead));
+                        bytesRead = input.readNBytes((int) member.blob().bytes() + 1);
                     }
+                    verifyJournalMember(selection, member, pending.parent(), bytesRead);
+                    catalog.put(member.blob(), new ByteArrayInputStream(bytesRead));
                 }
                 catalog.retain(selection.id(), blobs);
                 return verify(catalog, selection, Durability.CATALOG_FILES_FORCED_AND_ATOMICALLY_PUBLISHED);

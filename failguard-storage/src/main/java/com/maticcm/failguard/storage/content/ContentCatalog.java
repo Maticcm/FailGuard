@@ -244,6 +244,21 @@ public final class ContentCatalog implements AutoCloseable {
     private record Reachability(HashSet<String> digests, int references, int memberships) {
     }
 
+    /** Keeps custody across provider calls without occupying the catalog monitor. */
+    final class RecoveryPreparation implements AutoCloseable {
+        private RecoveryPreparation() {
+        }
+
+        @Override
+        public void close() {
+            synchronized (ContentCatalog.this) {
+                if (preparation == this) {
+                    preparation = null;
+                }
+            }
+        }
+    }
+
     private final Path objects;
     private final Path references;
     private final int maxObjects;
@@ -251,6 +266,7 @@ public final class ContentCatalog implements AutoCloseable {
     private final long maxPayloadBytes;
     private final LocalCustody custody;
     private final HashSet<ReadPin> pins = new HashSet<>();
+    private RecoveryPreparation preparation;
     private int pinnedMembers;
 
     private ContentCatalog(Path root, int maxObjects, long maxBlobBytes, long maxPayloadBytes, LocalCustody custody)
@@ -372,6 +388,15 @@ public final class ContentCatalog implements AutoCloseable {
         return new RecoveryPin(generation, pin(generation.referenceId()));
     }
 
+    synchronized RecoveryPreparation beginRecoveryPreparation() throws IOException {
+        requireOpen();
+        if (preparation != null) {
+            throw new IOException("Content catalog already has an active recovery preparation");
+        }
+        preparation = new RecoveryPreparation();
+        return preparation;
+    }
+
     static long referenceBytes(int members) {
         return 2L * Integer.BYTES + (members + 2L) * HASH_BYTES;
     }
@@ -456,6 +481,9 @@ public final class ContentCatalog implements AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
+        if (preparation != null) {
+            throw new IOException("Content catalog has an active recovery preparation");
+        }
         if (!pins.isEmpty()) {
             throw new IOException("Content catalog has open reader pins");
         }

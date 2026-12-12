@@ -14,13 +14,20 @@ import com.maticcm.failguard.storage.content.RecoveryMembers.Selection;
 import com.maticcm.failguard.storage.space.RecoveryHeadroom;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -193,6 +200,185 @@ class RecoveryMembersTest {
     }
 
     @Test
+    void blockedProviderOpenReadAndClosePermitUnrelatedPinsAndRetention() throws Exception {
+        for (ProviderBoundary boundary : ProviderBoundary.values()) {
+            Path root = Files.createDirectory(temp.toRealPath().resolve(boundary.name()));
+            try (var catalog = catalog(root); var threads = Executors.newFixedThreadPool(2)) {
+                var budget = headroom(root);
+                Blob other = new Blob(digest(new byte[]{1}), 1);
+                catalog.put(other, new ByteArrayInputStream(new byte[]{1}));
+                String retained = "ab".repeat(32);
+                String concurrent = "cd".repeat(32);
+                catalog.retain(retained, List.of(other));
+                var entered = new CountDownLatch(1);
+                var release = new CountDownLatch(1);
+                var preparation = threads.submit(() -> {
+                    try (var verified = RecoveryMembers.prepare(catalog, budget, SELECTED, SELECTED.expected(),
+                            member -> member.equals(PREDECESSOR)
+                                    ? blockedInput(boundary, entered, release, input(member)) : input(member))) {
+                        return verified.receipt();
+                    }
+                });
+                try {
+                    assertTrue(entered.await(10, TimeUnit.SECONDS), boundary.name());
+                    threads.submit(() -> {
+                        try (var pin = catalog.pin(retained); var read = pin.open(other.digest())) {
+                            assertEquals(1, read.read());
+                            catalog.retain(concurrent, List.of(other));
+                            assertEquals(2, catalog.inspect().references());
+                        }
+                        var closing = assertThrows(IOException.class, catalog::close);
+                        assertTrue(closing.getMessage().contains("active recovery preparation"));
+                        assertThrows(IOException.class, () -> catalog(root));
+                        assertEquals(1, budget.snapshot().reservations());
+                        return null;
+                    }).get(10, TimeUnit.SECONDS);
+                } finally {
+                    release.countDown();
+                }
+                assertEquals(SELECTED.id(), preparation.get(10, TimeUnit.SECONDS).selectionId());
+                assertEquals(0, budget.snapshot().reservations());
+                assertEquals(3, catalog.inspect().references());
+            }
+        }
+    }
+
+    @Test
+    void concurrentConflictingRetentionCannotBeOverwrittenByPreparation() throws Exception {
+        Path root = temp.toRealPath();
+        try (var catalog = catalog(root); var worker = Executors.newSingleThreadExecutor()) {
+            var entered = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var preparing = worker.submit(() -> {
+                try (var verified = RecoveryMembers.prepare(catalog, headroom(root), SELECTED, SELECTED.expected(),
+                        member -> member.equals(PREDECESSOR)
+                                ? blockedInput(ProviderBoundary.OPEN, entered, release, input(member)) : input(member))) {
+                    return verified.receipt();
+                }
+            });
+            try {
+                assertTrue(entered.await(10, TimeUnit.SECONDS));
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    catalog.put(HEAD.blob(), input(HEAD));
+                    catalog.retain(SELECTED.id(), List.of(HEAD.blob()));
+                });
+            } finally {
+                release.countDown();
+            }
+            var failure = assertThrows(ExecutionException.class, () -> preparing.get(10, TimeUnit.SECONDS));
+            assertInstanceOf(IOException.class, failure.getCause());
+            try (var pin = catalog.pin(SELECTED.id())) {
+                assertEquals(List.of(HEAD.blob()), List.copyOf(pin.members().values()));
+            }
+            assertThrows(IOException.class, () -> RecoveryMembers.reopen(catalog, SELECTED));
+        }
+    }
+
+    @Test
+    void interruptionClosesTheProviderAndReleasesCapacityWithoutLosingCompletedObjects() throws Exception {
+        Path root = temp.toRealPath();
+        try (var catalog = catalog(root); var worker = Executors.newSingleThreadExecutor()) {
+            var budget = headroom(root);
+            var entered = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            var active = new AtomicReference<Thread>();
+            var closed = new AtomicBoolean();
+            var preparing = worker.submit(() -> {
+                active.set(Thread.currentThread());
+                try (var verified = RecoveryMembers.prepare(catalog, budget, SELECTED, SELECTED.expected(),
+                        member -> member.equals(PREDECESSOR) ? input(member) : new InputStream() {
+                            @Override
+                            public int read() throws IOException {
+                                block(entered, release);
+                                return -1;
+                            }
+
+                            @Override
+                            public void close() {
+                                closed.set(true);
+                            }
+                        })) {
+                    return verified.receipt();
+                }
+            });
+            try {
+                assertTrue(entered.await(10, TimeUnit.SECONDS));
+                active.get().interrupt();
+                var failed = assertThrows(ExecutionException.class, () -> preparing.get(10, TimeUnit.SECONDS));
+                assertInstanceOf(InterruptedIOException.class, failed.getCause());
+            } finally {
+                release.countDown();
+            }
+            assertTrue(closed.get());
+            assertEquals(0, budget.snapshot().reservations());
+            assertEquals(0, catalog.inspect().references());
+            assertEquals(List.of(PREDECESSOR.blob()), catalog.inspect().withoutRecordedReferences());
+            try (var resumed = RecoveryMembers.prepare(catalog, budget, SELECTED, SELECTED.expected(), member -> {
+                assertEquals(HEAD, member);
+                return input(member);
+            })) {
+                assertEquals(SELECTED.id(), resumed.receipt().selectionId());
+            }
+        }
+    }
+
+    @Test
+    void failedReferencePublicationReleasesCustodyAndAllowsAnExactRetry() throws Exception {
+        Path root = temp.toRealPath();
+        var budget = headroom(root);
+        try (var catalog = catalog(root)) {
+            Path blocked = Files.createDirectory(root.resolve("refs/.write.part"));
+            Files.createFile(blocked.resolve("obstruction"));
+            assertThrows(IOException.class, () -> prepare(catalog, budget));
+            assertEquals(0, budget.snapshot().reservations());
+            assertEquals(0, catalog.inspect().references());
+            assertEquals(2, catalog.inspect().blobs());
+            Files.delete(blocked.resolve("obstruction"));
+            Files.delete(blocked);
+        }
+        try (var catalog = catalog(root);
+             var resumed = RecoveryMembers.prepare(catalog, budget, SELECTED, SELECTED.expected(),
+                     member -> fail("Already verified content was requested after publication failure"))) {
+            assertEquals(SELECTED.id(), resumed.receipt().selectionId());
+        }
+    }
+
+    private enum ProviderBoundary { OPEN, READ, CLOSE }
+
+    private static InputStream blockedInput(ProviderBoundary boundary, CountDownLatch entered,
+                                            CountDownLatch release, ByteArrayInputStream bytes) throws IOException {
+        if (boundary == ProviderBoundary.OPEN) {
+            block(entered, release);
+        }
+        return new InputStream() {
+            @Override
+            public int read() throws IOException {
+                if (boundary == ProviderBoundary.READ) {
+                    block(entered, release);
+                }
+                return bytes.read();
+            }
+
+            @Override
+            public void close() throws IOException {
+                if (boundary == ProviderBoundary.CLOSE) {
+                    block(entered, release);
+                }
+            }
+        };
+    }
+
+    private static void block(CountDownLatch entered, CountDownLatch release) throws IOException {
+        entered.countDown();
+        try {
+            release.await();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("Provider was interrupted");
+        }
+    }
+
+    @Test
     void interruptedPreparationReusesVerifiedBytesAndIndependentProcessReopensPublishedGeneration() throws Exception {
         Path root = temp.toRealPath();
         killAtBarrier(root, "partial");
@@ -309,6 +495,10 @@ class RecoveryMembersTest {
     private static Descriptor descriptor(TickMutation mutation) {
         byte[] bytes = MutationCodec.encode(mutation);
         return new Descriptor(new JournalKey(mutation.epoch(), mutation.tick(), mutation.operation()),
-                new Blob(HexFormat.of().formatHex(MutationCodec.blake3(bytes)), bytes.length));
+                new Blob(digest(bytes), bytes.length));
+    }
+
+    private static String digest(byte[] bytes) {
+        return HexFormat.of().formatHex(MutationCodec.blake3(bytes));
     }
 }
