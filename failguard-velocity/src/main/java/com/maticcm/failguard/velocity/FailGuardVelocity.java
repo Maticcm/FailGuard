@@ -3,10 +3,14 @@ package com.maticcm.failguard.velocity;
 import com.google.inject.Inject;
 import com.maticcm.failguard.common.diagnostics.FetchDisplay;
 import com.maticcm.failguard.common.diagnostics.LocalStatus;
+import com.maticcm.failguard.database.AlphaSettings;
 import com.velocitypowered.api.event.Subscribe;
 import com.velocitypowered.api.event.connection.PluginMessageEvent;
+import com.velocitypowered.api.event.player.ServerPreConnectEvent;
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent;
+import com.velocitypowered.api.event.proxy.ProxyShutdownEvent;
 import com.velocitypowered.api.plugin.Plugin;
+import com.velocitypowered.api.plugin.annotation.DataDirectory;
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
@@ -16,6 +20,7 @@ import io.netty.channel.ChannelHandler;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -28,6 +33,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.sql.DataSource;
+import net.kyori.adventure.text.Component;
 import org.slf4j.Logger;
 
 @Plugin(id = "failguard", name = "FailGuard", version = "0.1.0-SNAPSHOT")
@@ -43,15 +49,20 @@ public final class FailGuardVelocity {
     }
     private final ProxyServer proxy;
     private final Logger logger;
+    private final Path directory;
     private final AtomicBoolean rejectedClientHeartbeat = new AtomicBoolean();
     private volatile boolean runtimeQualified;
+    private volatile boolean alphaConfigured;
+    private VelocityBootCustody alphaCustody;
+    private boolean stopping;
     private long startedNanos;
     private String version;
 
     @Inject
-    public FailGuardVelocity(ProxyServer proxy, Logger logger) {
+    public FailGuardVelocity(ProxyServer proxy, Logger logger, @DataDirectory Path directory) {
         this.proxy = proxy;
         this.logger = logger;
+        this.directory = directory;
     }
 
     @Subscribe
@@ -63,12 +74,69 @@ public final class FailGuardVelocity {
                 new VelocityFetchCommand(this, proxy));
         showBootBanner();
         logger.info("FailGuard Velocity loaded. Cluster routing is unavailable in this build.");
+        alphaConfigured = !Files.notExists(directory.resolve(AlphaSettings.FILE), LinkOption.NOFOLLOW_LINKS);
+        if (alphaConfigured) {
+            proxy.getScheduler().buildTask(this, this::initializeAlpha).schedule();
+        }
+    }
+
+    private void initializeAlpha() {
+        try {
+            var settings = AlphaSettings.load(directory).orElseThrow();
+            if (!settings.role().equals("proxy")) {
+                throw new IOException("Expected the proxy role");
+            }
+            qualifyPinnedVelocity();
+            var primary = proxy.getServer(settings.required("primary")).orElseThrow();
+            var standby = proxy.getServer(settings.required("standby")).orElseThrow();
+            if (primary.equals(standby)) {
+                throw new IOException("Alpha requires distinct backends");
+            }
+            var database = settings.openDatabase();
+            var identity = settings.signingIdentity();
+            var custody = claimProtectedBoot(database, settings.directory(), settings.stream(), UUID.randomUUID(),
+                    identity.publicKey(), identity.privateKey()).orElseThrow();
+            synchronized (this) {
+                if (stopping) {
+                    custody.closeAfterFrontend(null);
+                    return;
+                }
+                alphaCustody = custody;
+            }
+            logger.info("FAILGUARD_ALPHA_BOOT_AUTHENTICATED generation={}", custody.proof().generation());
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        } catch (Exception failure) {
+            logger.warn("FailGuard alpha proxy initialization refused ({})", failure.getClass().getSimpleName());
+        }
+    }
+
+    @Subscribe
+    public void gateConfiguredAlpha(ServerPreConnectEvent event) {
+        if (alphaConfigured) {
+            event.setResult(ServerPreConnectEvent.ServerResult.denied());
+            event.getPlayer().disconnect(Component.text("FailGuard experimental cluster is not ready"));
+        }
+    }
+
+    @Subscribe
+    public synchronized void shutdownAlpha(ProxyShutdownEvent event) {
+        stopping = true;
+        if (alphaCustody != null) {
+            try {
+                alphaCustody.closeAfterFrontend(null);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            } catch (IOException failure) {
+                logger.warn("Could not release experimental proxy custody");
+            }
+        }
     }
 
     public VelocityReleaseService protectedReleaseService(DataSource database, VelocityRouteClosure closure,
                                                            PublicKey proxyKey, PrivateKey signingKey) {
         requirePinnedVelocity();
-        return new VelocityReleaseService(database, closure, proxyKey, signingKey);
+        return new VelocityReleaseService(database, closure, proxyKey, signingKey, proxy.getScheduler(), this, logger);
     }
 
     public VelocityRouteClosure protectedRouteClosure(DataSource database, VelocityBootCustody custody,
@@ -83,6 +151,18 @@ public final class FailGuardVelocity {
         requirePinnedVelocity();
         return new VelocityStandbyAdmission(database, custody, closure, standby, standbyKey, proxyKey,
                 proxy.getScheduler(), this, logger);
+    }
+
+    public VelocityProtectedAdmission installProtectedAdmission(DataSource database, VelocityBootCustody custody,
+                                                                 VelocityRouteClosure closure, VelocityStandbyAdmission standby,
+                                                                 RegisteredServer primary, UUID playerId,
+                                                                 boolean link, boolean simulation, boolean authority)
+            throws ReflectiveOperationException, SQLException {
+        requirePinnedVelocity();
+        var admission = new VelocityProtectedAdmission(this, database, custody, closure, standby, primary, playerId,
+                link, simulation, authority, logger, proxy.getClass().getClassLoader());
+        proxy.getEventManager().register(this, admission);
+        return admission;
     }
 
     public Optional<VelocityBootCustody> claimProtectedBoot(DataSource database, Path directory, UUID stream,

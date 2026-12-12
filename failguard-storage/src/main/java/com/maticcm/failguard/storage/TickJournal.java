@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HashMap;
@@ -55,6 +56,14 @@ public final class TickJournal implements AutoCloseable {
     private boolean closed;
 
     public static TickJournal open(Path path, UUID stream, long maxBytes) throws IOException {
+        return open(path, stream, maxBytes, false);
+    }
+
+    static TickJournal openSeed(Path path, UUID stream, long maxBytes) throws IOException {
+        return open(path, stream, maxBytes, true);
+    }
+
+    private static TickJournal open(Path path, UUID stream, long maxBytes, boolean strict) throws IOException {
         Objects.requireNonNull(stream);
         if (maxBytes <= 0 || maxBytes > DEFAULT_LIMIT) {
             throw new IllegalArgumentException("Invalid journal size cap");
@@ -62,12 +71,13 @@ public final class TickJournal implements AutoCloseable {
         Path reserved = reserveWriter(path);
         FileChannel channel = null;
         try {
-            channel = FileChannel.open(reserved, CREATE, READ, WRITE);
+            channel = strict ? FileChannel.open(reserved, READ, WRITE, LinkOption.NOFOLLOW_LINKS)
+                    : FileChannel.open(reserved, CREATE, READ, WRITE);
             if (channel.tryLock() == null) {
                 throw new IOException("Journal already has a writer");
             }
             var journal = new TickJournal(channel, reserved, stream, maxBytes);
-            journal.recover();
+            journal.recover(strict);
             return journal;
         } catch (IOException | RuntimeException | Error failure) {
             try {
@@ -236,7 +246,13 @@ public final class TickJournal implements AutoCloseable {
         pending = null;
     }
 
-    private void recover() throws IOException {
+    static long seedMemberBytes(long encodedBytes, boolean newEpoch) {
+        int envelope = HEADER_BYTES + MutationCodec.HASH_BYTES;
+        int metadataFrame = envelope + 25;
+        return envelope + 1 + encodedBytes + metadataFrame + (newEpoch ? metadataFrame : 0);
+    }
+
+    private void recover(boolean strict) throws IOException {
         long size = file.size();
         if (size > limit) {
             throw new IOException("Journal exceeds configured size cap");
@@ -244,7 +260,7 @@ public final class TickJournal implements AutoCloseable {
         while (file.position() < size) {
             long start = file.position();
             if (size - start < HEADER_BYTES) {
-                discardTail(start);
+                handleTail(start, strict);
                 break;
             }
             ByteBuffer header = read(HEADER_BYTES);
@@ -254,7 +270,7 @@ public final class TickJournal implements AutoCloseable {
                 throw new IOException("Invalid journal frame header at " + start);
             }
             if (size - file.position() < length + MutationCodec.HASH_BYTES) {
-                discardTail(start);
+                handleTail(start, strict);
                 break;
             }
             byte[] body = read(length).array();
@@ -326,7 +342,10 @@ public final class TickJournal implements AutoCloseable {
         return target.flip();
     }
 
-    private void discardTail(long offset) throws IOException {
+    private void handleTail(long offset, boolean strict) throws IOException {
+        if (strict) {
+            throw new EOFException("Detached journal seed contains an incomplete frame");
+        }
         file.truncate(offset);
         file.position(offset);
     }

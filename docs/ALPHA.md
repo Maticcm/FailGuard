@@ -1,0 +1,33 @@
+# Local experimental cluster
+
+Use isolated stock Paper 26.3 build 273 backends, stock Velocity 4.3.1 build 45, Java 25 and a dedicated MariaDB schema. Install the FailGuard Paper JAR on both backends and the FailGuard Velocity JAR on the proxy. The regular startup path remains inactive unless the plugin data directory contains the explicit experimental configuration.
+
+## Provision configured startup
+
+Set up TLS on MariaDB and create a dedicated schema and credentials before starting the servers. The bootstrap connection needs `CREATE`, `SELECT`, `INSERT` and `UPDATE` on that schema. Restrict its account to the intended hosts and require TLS. The installed plugins verify the server certificate and the configured hostname. Supply the intended CA certificate in `database.pem`. [MariaDB Connector/J TLS options](https://mariadb.com/docs/connectors/mariadb-connector-j/using-tls-ssl-with-mariadb-java-connector)
+
+In `plugins/FailGuard` on Paper and `plugins/failguard` on Velocity, create `alpha.properties` and `database.password`. The latter contains that installation's database password on one line. Keep it private.
+
+```properties
+mode=experimental-single-chest
+role=primary
+stream=replace-with-one-shared-stream-uuid
+player=replace-with-the-authorized-player-uuid
+database.host=localhost
+database.port=3306
+database.schema=failguard_alpha
+database.user=failguard_alpha
+```
+
+Give the second Paper installation `role=standby` and Velocity `role=proxy`. Keep the stream and player UUIDs identical on all three. Add `primary` and `standby` properties on Velocity with the distinct registered server names from `velocity.toml`. Replace or remove the stock example forced-hosts entries that target servers outside this installation.
+
+Provision an Ed25519 key in the proxy data directory as `signing.p12` with alias `local` and keep its passphrase in `signing.password`. Keep the same key across process restarts.
+
+```sh
+keytool -genkeypair -alias local -keyalg Ed25519 -dname "CN=FailGuard local proxy" \
+  -storetype PKCS12 -keystore signing.p12 -storepass:file signing.password
+```
+
+Start the stock servers normally. Both Paper installations should report `FAILGUARD_ALPHA_DATABASE_AUTHENTICATED` for their configured roles. Velocity should report `FAILGUARD_ALPHA_BOOT_AUTHENTICATED` after authenticating the database and persisting a signed boot. The installed plugins create the required tables and register the stream in the dedicated schema.
+
+The configured startup gate currently refuses gameplay. The supported menu, autonomous recovery, reconstructed replica activation, protected writes and second failover remain alpha acceptance gates. Use disposable worlds and a fresh schema for startup verification.
