@@ -254,7 +254,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 | --- | --- | --- | --- |
 | SEC-01 | [ ] | Secure pairing and deployable peer identity | Short-lived one-time bootstrap, TLS trust, rotation/revocation, limits and validated database TLS. |
 | SEC-02 | [ ] | Bounded input and least privilege | Constrain messages, file paths and root permissions. Protect credentials, logs, grants and dashboard sessions. |
-| SEC-03 | [ ] | Security review, dependency scan and supply chain | The test client validates its CycloneDX inventory and advisory evidence from the same lockfile snapshot. Release dependency verification, notices, SBOM, advisory remediation and broader access-path qualification remain open. [Dependency evidence](docs/DEPENDENCIES.md#connected-client-dependency-qualification) |
+| SEC-03 | [ ] | Security review, dependency scan and supply chain | Integration probes pin Connector/J 3.5.11 after advisory triage. The test client binds its CycloneDX inventory and advisory evidence to one lockfile snapshot. Release dependency verification, notices, release SBOM, advisory remediation and broader access-path qualification remain open. [Dependency evidence](docs/DEPENDENCIES.md) |
 
 ## Third-party plugin compatibility
 
