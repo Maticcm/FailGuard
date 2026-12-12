@@ -3,6 +3,7 @@ name: Native file policy
 on:
   pull_request:
     branches: [failguard/foundation]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/native-file-policy.yml'
       - 'failguard-storage/src/**/sync/**'
@@ -13,11 +14,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: file-policy-${{ github.ref }}
+  group: file-policy-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
   qualify:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     strategy:
       fail-fast: false
       matrix:
