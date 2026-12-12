@@ -56,7 +56,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 - **Current development phase**: Integration research and replication foundations
 - **Current engineering milestone**: M6, two-Paper crash recovery and independent serving fence
-- **Latest verified test results**: Installed Velocity verified signed standby admission across ten Windows cases and eight Ubuntu WSL cases. Both runs and all cases recorded exit 0. Hosted commit `a9a8794` passed all nine jobs. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48950420622) · [Development log](docs/DEVELOPMENT_LOG.md)
+- **Latest verified test results**: Installed Paper and Velocity liveness passed eight Windows and eight Ubuntu WSL cases with recorded exit 0 for every case and the enclosing runs. Hosted commit `8166cd9` passed all nine jobs. [Hosted CI](https://github.com/Maticcm/FailGuard/actions/runs/48952091234) · [Development log](docs/DEVELOPMENT_LOG.md)
 - **Known blockers**: Wider gameplay coverage, live writes after reconnect, broader storage-fault qualification, and cross-host proxy custody remain open.
 - **Production readiness**: Research and development. Protected operation is disabled.
 
@@ -149,7 +149,7 @@ The [development coordination guide](docs/COORDINATION.md) records ownership of 
 
 | ID | Status | Requirement | Evidence or remaining work |
 | --- | --- | --- | --- |
-| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Velocity owns withdrawal on socket loss, stall, link timeout and lost SQL authority in the qualified profiles. It verifies signed read-only admission after installed Paper acquires replacement ownership under the SQL lock. Runtime health publication and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
+| FAIL-01 | 🟡 | Failover detection, fencing and route validation | Installed Paper publishes simulation health, and the installed plugins exchange a bound backend heartbeat. Velocity owns withdrawal and checks signed read-only admission after Paper acquires replacement ownership. Autonomous successor closure and writable recovery remain open. [Fixture](docs/DISTRIBUTED_PAPER_FIXTURE.md) |
 | FAIL-02 | [ ] | Recovery timing and escalation | Measure percentiles and detection separately. Raise a critical incident at 30 seconds and continue safe recovery. |
 | FAIL-03 | [ ] | Failback and redundancy restoration | Isolate returning nodes, synchronize current history and use hysteresis and verified readiness before transfer. |
 

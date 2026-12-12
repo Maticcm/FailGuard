@@ -9,7 +9,6 @@ import io.netty.channel.ChannelPromise;
 import java.util.Objects;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
@@ -19,7 +18,7 @@ import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
 
-/** Allows only this fixture's two control packets to bypass the installed output hold. */
+/** Allows the fixture's release witness to bypass the installed output hold. */
 final class FixtureOutputControls extends ChannelOutboundHandlerAdapter {
     private final Channel channel;
     private final EncodedOutputHold hold;
@@ -29,11 +28,6 @@ final class FixtureOutputControls extends ChannelOutboundHandlerAdapter {
     FixtureOutputControls(Channel channel, EncodedOutputHold hold) {
         this.channel = channel;
         this.hold = hold;
-    }
-
-    void replyToProxyProbe(ClientboundCustomPayloadPacket response) {
-        writeControl(response);
-        channel.flush();
     }
 
     void writeReleaseWitness(long sequence) {
