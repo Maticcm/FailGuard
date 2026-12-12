@@ -36,13 +36,19 @@ public final class SerialTransferOracle {
     private SerialTransferOracle() {}
 
     public static void main(String[] args) throws Exception {
+        if (args.length != 8) {
+            throw new IllegalArgumentException("Expected stream, proxy, primary and replacement UUIDs, then two operation/digest pairs");
+        }
         UUID stream = UUID.fromString(args[0]);
+        var expected = new Expected(UUID.fromString(args[1]), UUID.fromString(args[2]), UUID.fromString(args[3]),
+                new Prepared(UUID.fromString(args[4]), args[5]), new Prepared(UUID.fromString(args[6]), args[7]));
+        System.out.println("Expected fixture inputs for stream " + stream + ": " + expected);
         List<Decision> decisions = new ArrayList<>();
         try (var connection = DriverManager.getConnection(System.getenv("FAILGUARD_TEST_MARIADB_URL"),
                 System.getenv("FAILGUARD_TEST_MARIADB_USER"), System.getenv("FAILGUARD_TEST_MARIADB_PASSWORD"))) {
             connection.setReadOnly(true);
             try (var query = connection.prepareStatement(EVIDENCE)) {
-                query.setString(1, stream.toString().replace("-", ""));
+                    query.setString(1, hex(stream));
                 query.setQueryTimeout(5);
                 try (var rows = query.executeQuery()) {
                     while (rows.next()) {
@@ -55,29 +61,43 @@ public final class SerialTransferOracle {
             }
         }
         System.out.println("SQL evidence for fixture stream " + stream + ": " + decisions);
-        verify(decisions, args[1].replace("-", ""));
+        verify(decisions, expected);
     }
 
-    static void verify(List<Decision> decisions, String expectedProxySession) {
+    static void verify(List<Decision> decisions, Expected expected) {
         require(decisions.size() == 2, "Expected exactly two committed mutations");
         Decision first = decisions.getFirst();
         Decision second = decisions.getLast();
         require(first.sequence() == 1 && first.parent() == 0
                         && second.sequence() == 2 && second.parent() == 1,
                 "Committed mutations do not extend genesis in order");
-        require(!first.operation().equals(second.operation()), "Expected distinct committed operations");
+        verifyPrepared(first, expected.first());
+        verifyPrepared(second, expected.second());
+        String proxy = hex(expected.proxy());
+        String primary = hex(expected.primary());
+        String replacement = hex(expected.replacement());
         for (Decision decision : decisions) {
-            require(decision.originEpoch() == 1 && decision.currentEpoch() == 2 && decision.owner() != null,
-                    "Expected the original writer's decisions and exactly one ownership transfer");
-            require(decision.bootGeneration() == 1 && expectedProxySession.equalsIgnoreCase(decision.proxySession())
+            require(decision.originEpoch() == 1 && decision.currentEpoch() == 2
+                            && replacement.equalsIgnoreCase(decision.owner()),
+                    "Expected the fixture replacement owner at epoch two");
+            require(decision.bootGeneration() == 1 && proxy.equalsIgnoreCase(decision.proxySession())
                             && decision.permits() == 1 && decision.bootPermit(),
                     "Expected exactly one release permit per decision for the original proxy boot");
+            require(primary.equalsIgnoreCase(decision.closedOwner()) && proxy.equalsIgnoreCase(decision.closingProxy()),
+                    "Expected durable route closure for the fixture primary and proxy");
         }
-        require(second.closedOwner() != null && !second.closedOwner().equals(second.owner())
-                        && expectedProxySession.equalsIgnoreCase(second.closingProxy()),
-                "Expected durable route closure for the original owner before recovery");
         require(first.readiness() == 0 && second.readiness() == 1 && second.exactReadiness(),
                 "Expected readiness for only the exact recovered SQL head, replacement owner and proxy");
+    }
+
+    private static void verifyPrepared(Decision decision, Prepared prepared) {
+        require(hex(prepared.operation()).equalsIgnoreCase(decision.operation())
+                        && prepared.digest().equalsIgnoreCase(decision.digest()),
+                "Committed operation or digest differs from the prepared fixture mutation at sequence " + decision.sequence());
+    }
+
+    private static String hex(UUID id) {
+        return id.toString().replace("-", "");
     }
 
     private static void require(boolean condition, String reason) {
@@ -89,4 +109,14 @@ public final class SerialTransferOracle {
     record Decision(long sequence, long parent, long originEpoch, String operation, String digest,
                     long currentEpoch, String owner, String proxySession, long bootGeneration, String closedOwner,
                     String closingProxy, int permits, boolean bootPermit, int readiness, boolean exactReadiness) {}
+
+    record Prepared(UUID operation, String digest) {
+        Prepared {
+            if (!digest.matches("[0-9a-fA-F]{64}")) {
+                throw new IllegalArgumentException("Expected a 32-byte prepared mutation digest");
+            }
+        }
+    }
+
+    record Expected(UUID proxy, UUID primary, UUID replacement, Prepared first, Prepared second) {}
 }

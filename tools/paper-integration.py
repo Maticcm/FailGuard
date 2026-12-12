@@ -880,6 +880,27 @@ def verify_recovered_source_tick(primary_log, standby_log, *, baseline=False, se
         raise RuntimeError(f"Recovered checkpoint did not carry the original Paper tick. See {primary_log} and {standby_log}")
 
 
+def verify_serial_prepares(primary_log, standby_log, operations):
+    def evidence(log, witness):
+        prefix = f"M6_SERIAL_PREPARE_{witness} "
+        output = log.read_text(encoding="utf-8", errors="replace")
+        observed = [line.split(prefix, 1)[1] for line in output.splitlines() if prefix in line]
+        if len(observed) != len(operations):
+            raise RuntimeError(f"Expected two serial {witness} witnesses. See {log}")
+        digests = []
+        for sequence, (line, operation) in enumerate(zip(observed, operations), start=1):
+            match = re.fullmatch(rf"sequence={sequence} operation={operation} digest=([0-9a-f]{{64}})", line)
+            if not match:
+                raise RuntimeError(f"Serial {witness} witness differs from fixture operation {sequence}. See {log}")
+            digests.append(match[1])
+        return digests
+
+    sent = evidence(primary_log, "INPUT")
+    if sent != evidence(standby_log, "DURABLE"):
+        raise RuntimeError(f"The standby receipt digests differ from the offered serial inputs. See {standby_log}")
+    return sent
+
+
 def distributed_case(root, java, paper, runtime, client, direction, boundary, delay_ms, velocity=None,
                      tampered_restart=False, database_control_root=None, journal_directory=None):
     label = boundary
@@ -915,6 +936,16 @@ def run_distributed_case(case, java, paper, runtime, client, direction, boundary
         properties += (f"-Dfailguard.fixture.proxySession={proxy_session}",)
         if boundary == "proxy-preclosure-restart":
             properties += (f"-Dfailguard.fixture.originalProxySession={proxy_session}",)
+    if boundary == "proxy-serial-transfers":
+        primary_owner, replacement_owner, *operations = (uuid.uuid4() for _ in range(4))
+        properties += (
+            f"-Dfailguard.fixture.primaryOwner={primary_owner}", f"-Dfailguard.fixture.replacementOwner={replacement_owner}",
+            f"-Dfailguard.fixture.operation1={operations[0]}", f"-Dfailguard.fixture.operation2={operations[1]}",
+        )
+        (case / "serial-fixture-inputs.log").write_text(json.dumps({
+            "stream": str(stream), "proxySession": str(proxy_session), "primaryOwner": str(primary_owner),
+            "replacementOwner": str(replacement_owner), "operations": [str(operation) for operation in operations],
+        }) + "\n", encoding="utf-8")
     marker = {
         "before-prepare": "M6_CLICK_HELD",
         "before-durability": "M6_STANDBY_READ_REQUEST",
@@ -985,9 +1016,12 @@ def run_distributed_case(case, java, paper, runtime, client, direction, boundary
                                        boundary, properties, tampered_restart, link_cut, authority_cut, database_url,
                                        database_control)
                 if boundary == "proxy-serial-transfers":
+                    first_digest, second_digest = verify_serial_prepares(primary_log, standby_log, operations)
                     probe, = (ROOT / "failguard-testing" / "build" / "libs").glob("FailGuard-NativeTransferProbe-*.jar")
                     run([java, "-cp", str(probe), "com.maticcm.failguard.testing.SerialTransferOracle",
-                         str(stream), str(proxy_session)], case, 20, case / "serial-sql-oracle.log")
+                         str(stream), str(proxy_session), str(primary_owner), str(replacement_owner),
+                         str(operations[0]), first_digest, str(operations[1]), second_digest],
+                        case, 20, case / "serial-sql-oracle.log")
                 return
             item = case / "wire-item.dat"
             client_log = case / "primary-client.log"
